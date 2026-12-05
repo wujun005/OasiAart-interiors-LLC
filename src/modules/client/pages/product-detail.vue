@@ -524,10 +524,12 @@
 </template>
 
 <script setup lang="ts">
+import { pickContentList, pickContentText } from "@/modules/client/locales/supported"
 import { ElMessage } from "element-plus"
 import { computed, ref, watch } from "vue"
 import { bizTagLabels } from "@/modules/client/utils/biz-tag"
 import { attachShownAt } from "@/modules/client/utils/order-addons"
+import { localizeOrderText } from "@/modules/client/utils/order-localization"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter } from "vue-router"
 import {
@@ -703,51 +705,11 @@ const attachQuantities = ref<Record<string, number>>({})
 const skuRequestSeq = ref(0)
 const isCreatingOrder = ref(false)
 
-const getPreferredLangs = () =>
-  locale.value === "zh"
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
+const pickI18nValue = (i18n?: I18nText, fallback = ""): string =>
+  pickContentText(i18n, locale.value, fallback)
 
-const pickI18nValue = (i18n?: I18nText, fallback = ""): string => {
-  const valueMap = i18n || {}
-  const preferredLangs = getPreferredLangs()
-  for (const lang of preferredLangs) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  if (typeof firstValue === "string") {
-    return firstValue.trim()
-  }
-  return fallback
-}
-
-const pickI18nList = (i18n?: I18nTextArray): string[] => {
-  const valueMap = i18n || {}
-  const preferredLangs = getPreferredLangs()
-  for (const lang of preferredLangs) {
-    const value = valueMap[lang]
-    if (Array.isArray(value)) {
-      const normalized = value
-        .map((item) => String(item ?? "").trim())
-        .filter(Boolean)
-      if (normalized.length) {
-        return normalized
-      }
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => Array.isArray(value) && value.length > 0,
-  )
-  if (Array.isArray(firstValue)) {
-    return firstValue.map((item) => String(item ?? "").trim()).filter(Boolean)
-  }
-  return []
-}
+const pickI18nList = (i18n?: I18nTextArray): string[] =>
+  pickContentList(i18n, locale.value)
 
 const escapeHtml = (value: string) =>
   value
@@ -1375,7 +1337,7 @@ const bookingSpecGroups = computed<BookingSpecGroup[]>(() => {
         return null
       }
       const priced = Number(record?.specTypePriced?.[typeId]) === 1
-      const label = pickI18nValue(record?.specTypeNameI18n?.[typeId], typeId)
+      const label = localizeOrderText(record?.specTypeNameI18n?.[typeId], typeId, locale.value, "type")
       const valueIds = Array.isArray(binding.specValueIds)
         ? binding.specValueIds
         : []
@@ -1386,10 +1348,11 @@ const bookingSpecGroups = computed<BookingSpecGroup[]>(() => {
             return null
           }
           const optionI18n = record?.specValueNameI18n?.[id]
-          const optionLabel = pickI18nValue(optionI18n as I18nText, id)
-          const remark = pickI18nValue(
+          const optionLabel = localizeOrderText(optionI18n as I18nText, id, locale.value)
+          const remark = localizeOrderText(
             record?.specValueRemarkI18n?.[id] || optionI18n?.remarkI18n,
             "",
+            locale.value,
           )
           const rawPrice = optionI18n && typeof optionI18n === "object" ? optionI18n.price : null
           const price = rawPrice == null || rawPrice === "" ? null : Number(rawPrice)

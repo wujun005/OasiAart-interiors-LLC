@@ -5,7 +5,7 @@
       ref="dialog"
       class="promo-popup"
       :class="{ 'promo-popup--mobile': mobile }"
-      :aria-label="title ? undefined : (zh ? '活动优惠' : 'Special offer')"
+      :aria-label="title ? undefined : (locale.startsWith('ar') ? 'عرض خاص' : zh ? '活动优惠' : 'Special offer')"
       :aria-labelledby="title ? titleId : undefined"
       :aria-describedby="subtitle ? subtitleId : undefined"
       @cancel.prevent="close"
@@ -15,7 +15,7 @@
         <button
           class="promo-popup__close"
           type="button"
-          :aria-label="zh ? '关闭' : 'Close'"
+          :aria-label="locale.startsWith('ar') ? 'إغلاق' : zh ? '关闭' : 'Close'"
           autofocus
           @click="close"
         >
@@ -28,6 +28,7 @@
           :class="{
             'promo-popup__body--no-hero': !hasImage || compactArtwork,
             'promo-popup__body--image-only': hasImage && !hasCopy,
+            'promo-popup__body--overlay': hasImage && hasCopy,
             'promo-popup__body--no-story': !hasImage && !hasCopy,
           }"
           tabindex="0"
@@ -46,7 +47,7 @@
         </div>
         <div v-if="button || popup.linkType" class="promo-popup__footer">
           <button class="promo-popup__action" type="button" @click="open">
-            <span>{{ button || (zh ? '查看' : 'View') }}</span>
+            <span>{{ button || (locale.startsWith('ar') ? 'عرض' : zh ? '查看' : 'View') }}</span>
             <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
               <path d="M3.5 9h10m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
@@ -409,6 +410,57 @@ watch([() => route.path, categoryKey], async ([path, category], _, onCleanup) =>
   --popup-art-height: 112px;
   --popup-inset-width: 96px;
   border-radius: 18px;
+}
+
+.promo-popup__body--overlay {
+  position: relative;
+  min-height: 360px;
+  padding: 0;
+}
+
+.promo-popup__body--overlay .promo-popup__story {
+  display: block;
+  min-height: 360px;
+}
+
+.promo-popup__body--overlay .promo-popup__media {
+  height: 360px;
+  border-radius: 0;
+}
+
+.promo-popup__body--overlay .promo-popup__media img {
+  object-fit: cover;
+}
+
+.promo-popup__body--overlay .promo-popup__copy {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 56px 16px 8px;
+  background: linear-gradient(transparent, rgb(5 21 43 / 92%));
+  color: #fff;
+}
+
+.promo-popup__body--overlay .promo-popup__eyebrow {
+  position: absolute;
+  top: 16px;
+  inset-inline-start: 16px;
+  z-index: 2;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #eaf6ef;
+  color: var(--popup-green);
+}
+
+.promo-popup__body--overlay .promo-popup__title,
+.promo-popup__body--overlay .promo-popup__subtitle {
+  color: #fff;
+}
+
+.promo-popup__body--overlay + .promo-popup__footer {
+  background: #05152b;
 }
 
 .promo-popup--mobile .promo-popup__story { gap: 10px; }

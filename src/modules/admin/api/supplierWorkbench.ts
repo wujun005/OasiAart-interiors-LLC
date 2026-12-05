@@ -410,8 +410,21 @@ export function supplierArrive(payload: { orderId: number; fulfillmentId?: numbe
   return http.post('/api/orderHeader/supplier/arrive', payload);
 }
 
-export function supplierComplete(payload: { orderId: number; fulfillmentId?: number; photos?: string[]; remark?: string | null }) {
+export function supplierComplete(payload: {
+  orderId: number
+  fulfillmentId?: number
+  completionEvidenceGroups: import('@/modules/admin/utils/completion-evidence').CompletionEvidenceGroup[]
+  remark?: string | null
+}) {
   return http.post('/api/orderHeader/supplier/complete', payload);
+}
+
+export function uploadCompletionEvidence(ids: { orderId: number; fulfillmentId?: number }, file: File) {
+  const form = new FormData();
+  form.append('orderId', String(ids.orderId));
+  if (ids.fulfillmentId != null) form.append('fulfillmentId', String(ids.fulfillmentId));
+  form.append('file', file);
+  return http.post('/api/orderHeader/supplier/completionEvidence/upload', form, { timeout: 120_000 });
 }
 
 export function uploadFile(file: File, onProgress?: (percent: number) => void) {

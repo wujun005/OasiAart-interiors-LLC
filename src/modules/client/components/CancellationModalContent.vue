@@ -6,7 +6,7 @@
           <h2>{{ titleText }}</h2>
           <p>{{ bookingSummary }}</p>
         </div>
-        <button type="button" class="cancellation-card__close" :disabled="submitting" aria-label="Close" @click="$emit('close')">×</button>
+        <button type="button" class="cancellation-card__close" :disabled="submitting" :aria-label="tx('Close', '关闭', 'إغلاق')" @click="$emit('close')">×</button>
       </header>
 
       <div class="cancellation-card__body">
@@ -45,7 +45,7 @@
             <span>{{ rescheduleHint }}</span>
           </div>
           <button type="button" :disabled="submitting" @click="$emit('reschedule')">
-            {{ isZh ? "改为调整时间" : "Reschedule Instead" }}
+            {{ tx("Reschedule Instead", "改为调整时间", "إعادة الجدولة بدلاً من ذلك") }}
           </button>
         </div>
 
@@ -55,10 +55,10 @@
 
       <footer class="cancellation-card__footer">
         <button type="button" class="is-secondary" :disabled="submitting" @click="$emit('close')">
-          {{ isZh ? "保留预订" : "Keep Booking" }}
+          {{ tx("Keep Booking", "保留预订", "الإبقاء على الحجز") }}
         </button>
         <button type="button" class="is-primary" :disabled="submitting" @click="$emit('confirm')">
-          {{ submitting ? (isZh ? "提交中…" : "Submitting…") : (isZh ? "确认取消" : "Cancel Booking") }}
+          {{ submitting ? tx("Submitting…", "提交中…", "جارٍ الإرسال…") : tx("Cancel Booking", "确认取消", "تأكيد الإلغاء") }}
         </button>
       </footer>
     </template>
@@ -67,15 +67,16 @@
       <div class="cancellation-card__confirmed-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>
       </div>
-      <h2>{{ isZh ? "您的预订已取消" : "Your booking has been cancelled" }}</h2>
+      <h2>{{ tx("Your booking has been cancelled", "您的预订已取消", "تم إلغاء حجزك") }}</h2>
       <p>{{ confirmedText }}</p>
-      <button type="button" @click="$emit('done')">{{ isZh ? "完成" : "Done" }}</button>
+      <button type="button" @click="$emit('done')">{{ tx("Done", "完成", "تم") }}</button>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue"
+import { localeText } from "@/modules/client/locales"
 
 export type CancellationReasonOption = {
   value: string
@@ -106,23 +107,28 @@ defineEmits<{
 }>()
 
 const isZh = computed(() => props.locale.startsWith("zh"))
+const tx = (en: string, zh: string, ar: string) => localeText(props.locale, { en, zh, ar })
 const selectedReason = computed(() =>
   props.reasons.find((item) => item.value === props.reason),
 )
 const showReschedule = computed(() =>
   ["CHANGE_DATE_OR_TIME", "SERVICE_TIME_NO_LONGER_WORKS"].includes(props.reason),
 )
-const titleText = computed(() => isZh.value ? "取消这个预订？" : "Cancel This Booking?")
+const titleText = computed(() => tx("Cancel This Booking?", "取消这个预订？", "إلغاء هذا الحجز؟"))
 const bookingSummary = computed(() =>
   [props.serviceName, props.schedule].map((item) => String(item || "").trim()).filter(Boolean).join(" · "),
 )
-const helperText = computed(() => isZh.value
-  ? "帮助我们改进——请告诉我们您取消的原因。"
-  : "Help us improve — tell us why you're cancelling.")
-const otherReasonPlaceholder = computed(() => isZh.value ? "请填写取消原因" : "Tell us why you are cancelling")
-const rescheduleHint = computed(() => isZh.value
-  ? "看起来更换日期或时间就能解决，无需取消后重新预订。"
-  : "Sounds like a new date/time would fix this — no need to cancel and rebook.")
+const helperText = computed(() => tx(
+  "Help us improve — tell us why you're cancelling.",
+  "帮助我们改进——请告诉我们您取消的原因。",
+  "ساعدنا على التحسين — أخبرنا بسبب الإلغاء.",
+))
+const otherReasonPlaceholder = computed(() => tx("Tell us why you are cancelling", "请填写取消原因", "أخبرنا بسبب الإلغاء"))
+const rescheduleHint = computed(() => tx(
+  "Sounds like a new date/time would fix this — no need to cancel and rebook.",
+  "看起来更换日期或时间就能解决，无需取消后重新预订。",
+  "يبدو أن تاريخاً أو وقتاً جديداً يحل الأمر، من دون إلغاء وإعادة حجز.",
+))
 const apologyText = computed(() => {
   const zh: Record<string, string> = {
     PLANS_CHANGED: "很遗憾您的计划发生了变化，希望很快能再次为您服务。",
@@ -136,18 +142,29 @@ const apologyText = computed(() => {
     PRICE_CONCERN: "Sorry the pricing didn't work for you this time.",
     OTHER: "Sorry to see you go — we'd love to hear more if you'd like to share.",
   }
-  const values = isZh.value ? zh : en
+  const values = props.locale.startsWith("ar")
+    ? {
+        PLANS_CHANGED: "نأسف لتغيّر خططك — نأمل أن نراك مرة أخرى قريباً.",
+        SERVICE_PROVIDER_CONCERN: "نأسف لأننا لم نكن الخيار المناسب هذه المرة — يسعدنا الحصول على فرصة أخرى.",
+        PRICE_CONCERN: "نأسف لأن السعر لم يناسبك هذه المرة.",
+        OTHER: "نأسف لرؤيتك تغادر — يسعدنا سماع المزيد إذا رغبت.",
+      }
+    : isZh.value ? zh : en
   return values[props.reason] || values.OTHER || ""
 })
 const confirmedText = computed(() => {
   if (props.mode === "cancel") {
-    return isZh.value
-      ? "取消确认信息将发送至您的邮箱。"
-      : "A cancellation confirmation will be sent to your email."
+    return tx(
+      "A cancellation confirmation will be sent to your email.",
+      "取消确认信息将发送至您的邮箱。",
+      "سيُرسل تأكيد الإلغاء إلى بريدك الإلكتروني.",
+    )
   }
-  return isZh.value
-    ? `退款 ${props.amountText || ""} 将在 5–7 个工作日内原路退回。`
-    : `A refund of ${props.amountText || ""} will be returned to your original payment method within 5–7 business days.`
+  return tx(
+    `A refund of ${props.amountText || ""} will be returned to your original payment method within 5–7 business days.`,
+    `退款 ${props.amountText || ""} 将在 5–7 个工作日内原路退回。`,
+    `سيُعاد مبلغ ${props.amountText || ""} إلى وسيلة الدفع الأصلية خلال 5–7 أيام عمل.`,
+  )
 })
 </script>
 

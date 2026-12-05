@@ -85,6 +85,26 @@ export function supplierVisitNotice(
   return empty
 }
 
+export type SupplierAppointmentVisit = {
+  serviceDate?: unknown
+  serviceTime?: unknown
+  previousServiceDate?: unknown
+  previousServiceTime?: unknown
+}
+
+export function supplierAppointmentTimes(visit: SupplierAppointmentVisit | null | undefined) {
+  const appointment = (...parts: unknown[]) =>
+    parts
+      .map((part) => typeof part === "string" ? part.trim() : "")
+      .filter((part) => part && part !== "—" && part !== "-")
+      .join(", ")
+
+  return {
+    current: appointment(visit?.serviceDate, visit?.serviceTime),
+    previous: appointment(visit?.previousServiceDate, visit?.previousServiceTime),
+  }
+}
+
 export function supplierScheduleNotices(page: unknown) {
   const record = page && typeof page === "object" ? (page as Record<string, unknown>) : {}
   const list = record.scheduleNotices

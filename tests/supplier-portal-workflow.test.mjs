@@ -78,6 +78,7 @@ const renderer = Vue.createRenderer({
 async function harness(t, section = 'pricing', mobile = false) {
   const calls = { drafts: [], packageDrafts: [], submissions: [], priceChanges: [], profileSaves: [], profileResubmits: [], coverage: [], messages: [], routes: [], scrolledFields: [], focusedFields: [], uploads: [], releaseUpload: null, exports: [], shelfNotices: [], shelfAcks: [], notifications: [], shelfNoticeResponse: { unread: false, services: [] } }
   calls.orders = []
+  calls.completedVisits = []
   calls.staffPages = []
   calls.categoryContacts = []
   calls.serviceRemovals = []
@@ -118,6 +119,12 @@ async function harness(t, section = 'pricing', mobile = false) {
     supplierAssignedOrders: async (payload) => {
       calls.orders.push(clone(payload))
       return { data: { list: [], total: 0 } }
+    },
+    supplierAssignedOrderDetail: async (orderId, fulfillmentId) =>
+      calls.orderDetail(orderId, fulfillmentId),
+    supplierComplete: async (payload) => {
+      calls.completedVisits.push(clone(payload))
+      return { data: true }
     },
     supplierStaffPage: async (payload) => {
       calls.staffPages.push(clone(payload))
@@ -240,6 +247,10 @@ async function harness(t, section = 'pricing', mobile = false) {
       }
       if (name === '@/modules/admin/components/AdminBreadcrumb.vue') return { default: {} }
       if (name === '@/modules/admin/components/SupplierDocumentPreview.vue') return { default: {} }
+      if (name === '@/modules/admin/components/SupplierRescheduleNotice.vue') return { default: {} }
+      if (name === '@/modules/admin/components/CompletionEvidenceGallery.vue') return { default: {} }
+      if (name === '@/modules/admin/components/CompletionEvidenceEditor.vue') return { default: {} }
+      if (name === '@/modules/admin/utils/completion-evidence') return loadModule('src/modules/admin/utils/completion-evidence.ts')
       if (name === '@/modules/admin/pages/supplier-management/availability.vue') return { default: {} }
       if (name === '@/modules/admin/pages/supplier-management/staff-board.vue') return { default: {} }
       if (name === '@element-plus/icons-vue') return {}
@@ -272,6 +283,42 @@ async function readyQuote(context, overrides = {}) {
   }
   await flush()
 }
+
+test('reading a desktop reschedule shows the current slot and refreshes New requests', async (t) => {
+  const { state, calls } = await harness(t, 'orders')
+  const row = {
+    orderId: 101,
+    fulfillmentId: 201,
+    serviceStatus: 4,
+    supplierStage: 'NEW',
+    serviceDate: 'Saturday, 5 Dec 2026',
+    serviceTime: '19:30–20:30',
+    rescheduled: true,
+    rescheduleRead: false,
+  }
+  calls.orderDetail = async (orderId, fulfillmentId) => {
+    assert.equal(orderId, row.orderId)
+    assert.equal(fulfillmentId, row.fulfillmentId)
+    return { data: {
+      ...row,
+      supplierStage: 'UPCOMING',
+      previousServiceDate: row.serviceDate,
+      previousServiceTime: row.serviceTime,
+      serviceDate: 'Tuesday, 1 Dec 2026',
+      serviceTime: '20:00–21:00',
+      rescheduleRead: true,
+    } }
+  }
+  state.orderStage = 'newRequests'
+  await flush()
+  calls.orders.length = 0
+  state.openAssignedOrder(row)
+  await flush()
+  assert.equal(state.selectedVisitRescheduled, true)
+  assert.equal(state.selectedAppointmentTime, 'Tuesday, 1 Dec 2026, 20:00–21:00')
+  assert.equal(state.selectedOrder.serviceStatus, 4)
+  assert.equal(calls.orders.at(-1)?.supplierStage, 'NEW')
+})
 
 test('add-ons start selected until the supplier has saved a price for some of them', async (t) => {
   const { state } = await harness(t)
@@ -1573,6 +1620,32 @@ test('owner mobile order cards retain package title, visit progress, and employe
   assert.deepEqual(calls.staffPages, [{ pageNum: 1, pageSize: 500 }])
   assert.equal(evaluate(directive(assign, 'if'), state, { row: { ...row, serviceStatus: 2 } }), false)
   assert.equal(evaluate(directive(assign, 'if'), state, { row: { ...row, orderStatus: 3 } }), false)
+})
+
+test('desktop completion checks the exact visit and submits required evidence', async (t) => {
+  const { state, calls } = await harness(t, 'orders')
+  const row = { orderId: 71, fulfillmentId: 702, orderNo: 'PACKAGE-71', serviceStatus: 1 }
+  calls.orderDetail = async () => ({ data: {
+    ...row, fulfillmentId: 703, requiresCompletionVideo: false,
+  } })
+  await state.openServiceAction(row, 'complete')
+  assert.equal(state.serviceAction.open, false)
+
+  calls.orderDetail = async () => ({ data: { ...row, requiresCompletionVideo: true } })
+  await state.openServiceAction(row, 'complete')
+  assert.equal(state.serviceAction.open, true)
+  const groups = [
+    { area: 'Kitchen', photoUrls: ['https://test.example/kitchen.jpg'], videoUrls: [] },
+    { area: 'Bath', photoUrls: ['https://test.example/bath.jpg'], videoUrls: [] },
+  ]
+  state.serviceAction.groups = groups
+  await state.submitServiceAction()
+  assert.deepEqual(calls.completedVisits, [])
+  state.serviceAction.groups[0].videoUrls.push('https://test.example/kitchen.mov')
+  await state.submitServiceAction()
+  assert.deepEqual(calls.completedVisits, [{
+    orderId: 71, fulfillmentId: 702, completionEvidenceGroups: groups, remark: null,
+  }])
 })
 
 test('an individual supplier runs the visit without staff management or assignment', async (t) => {

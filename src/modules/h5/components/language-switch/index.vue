@@ -19,18 +19,22 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { applyClientDocumentLocale, normalizeClientLocale } from '@/modules/client/locales';
 const { locale } = useI18n({ useScope: 'global' });
 const showLang = ref(false);
 const langOptions = [
   { label: '中文', value: 'zh' },
   { label: 'English', value: 'en' },
+  { label: 'العربية', value: 'ar' },
 ];
 const toggleLang = () => {
   showLang.value = !showLang.value;
 };
 const switchLocale = (val: string) => {
-  locale.value = val;
-  localStorage.setItem('h5-locale', val);
+  const next = normalizeClientLocale(val);
+  locale.value = next;
+  localStorage.setItem('h5-locale', next);
+  applyClientDocumentLocale(next);
   showLang.value = false;
 };
 const currentLangLabel = computed(
@@ -42,7 +46,7 @@ const currentLangLabel = computed(
   display: flex;
   align-items: center;
   width: 70px;
-  margin-left: auto;
+  margin-inline-start: auto;
   position: relative;
   img {
     width: 15.22px;

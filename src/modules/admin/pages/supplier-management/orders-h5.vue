@@ -114,7 +114,7 @@
               <span v-if="cancelled(row)" class="staff-notice staff-notice--cancelled">
                 {{ row.cancelReason ? t('admin.supplierOrders.cancelReason', { reason: row.cancelReason }) : t('admin.supplierOrders.orderCancelled') }}
               </span>
-              <span v-else-if="visitNoticeText(row)" class="staff-notice" :class="{ 'staff-notice--cancelled': supplierVisitNotice(row).kind === 'cancel' }">
+              <span v-else-if="visitNoticeText(row)" class="staff-notice" :class="{ 'staff-notice--cancelled': supplierVisitNotice(row).kind === 'cancel', 'staff-notice--badge': supplierVisitNotice(row).kind === 'reschedule' }">
                 {{ visitNoticeText(row) }}
               </span>
             </button>
@@ -172,6 +172,7 @@
           </p>
           <p class="staff-detail__no">{{ order?.orderNo || '—' }}</p>
           <p v-if="cancelled(order)" class="staff-notice staff-notice--cancelled">{{ order?.cancelReason ? t('admin.supplierOrders.cancelReason', { reason: order.cancelReason }) : t('admin.supplierOrders.orderCancelled') }}</p>
+          <SupplierRescheduleNotice v-else-if="visitRescheduled" :visit="order" />
           <p v-else-if="visitNoticeText(order, true)" class="staff-notice" :class="{ 'staff-notice--cancelled': supplierVisitNotice(order, true).kind === 'cancel' }">{{ visitNoticeText(order, true) }}</p>
         </section>
 
@@ -182,7 +183,7 @@
               <strong v-if="orderScheduleLead(order)" class="staff-day" :class="`staff-day--${orderDayKind(order)}`">{{ orderScheduleLead(order) }}</strong>
               <strong v-else>{{ order?.serviceDate || '—' }}</strong>
               <em v-if="orderScheduleLead(order)">{{ order?.serviceDate }}</em>
-              <span>{{ startTime(order?.serviceTime) || '—' }} <small>{{ t('admin.supplierOrders.timezone') }}</small></span>
+              <span>{{ order?.serviceTime || '—' }} <small>{{ t('admin.supplierOrders.timezone') }}</small></span>
             </div>
             <div class="staff-location">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>
@@ -260,6 +261,11 @@
             <p v-else class="staff-notice staff-notice--cancelled">{{ t('admin.supplierOrders.orderCancelled') }}</p>
             <p class="staff-section__hint">{{ t('admin.supplierOrders.progressHint') }}</p>
           </section>
+          <CompletionEvidenceGallery
+            class="staff-section"
+            :groups="order?.completionEvidenceGroups"
+            :legacy-photos="order?.completePhotos"
+          />
         </div>
 
         <footer class="staff-detail__foot" :aria-busy="actionBusy">
@@ -288,28 +294,36 @@
       :show-close="!action.saving && !action.uploading"
       append-to-body
     >
-      <p class="staff-action__hint">{{ t('admin.supplierOrders.evidenceHint') }}</p>
+      <p v-if="action.mode === 'arrive'" class="staff-action__hint">{{ evidenceRequirement }}</p>
       <label class="staff-action__note">
         <span>{{ t('admin.supplierOrders.remark') }}<small>{{ action.remark.length }}/512</small></span>
         <textarea v-model="action.remark" :disabled="action.saving" maxlength="512" rows="3" :placeholder="t('admin.supplierOrders.remarkPlaceholder')" />
       </label>
-      <div class="staff-action__photos-label"><strong>{{ t('admin.supplierOrders.photos') }}</strong><span>{{ t('admin.supplierOrders.photosHint') }} · {{ action.photos.length }}/20</span></div>
-      <ul v-if="action.photos.length" class="staff-action__photos">
-        <li v-for="(photo, index) in action.photos" :key="photo.url + index">
-          <img :src="photo.url" :alt="photo.name" />
-          <span :title="photo.name">{{ photo.name }}</span>
-          <button type="button" :disabled="action.saving || action.uploading" :aria-label="t('admin.supplierOrders.removePhoto', { name: photo.name })" @click="removePhoto(index)">×</button>
-        </li>
-      </ul>
-      <label class="staff-action__pick" :class="{ 'is-disabled': action.uploading || action.saving }">
-        <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple :disabled="action.uploading || action.saving" @change="addPhotos" />
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4" /></svg>
-        {{ t(action.uploading ? 'admin.supplierOrders.uploadingPhotos' : 'admin.supplierOrders.addPhoto') }}
-      </label>
-      <p class="staff-action__format">{{ t('admin.supplierOrders.photoFormatHint') }}</p>
+      <template v-if="action.mode === 'arrive'">
+        <div class="staff-action__photos-label">
+          <strong>{{ t('admin.supplierOrders.arrivePhotos') }}</strong>
+          <span>{{ action.photos.length }}/20</span>
+        </div>
+        <ul v-if="action.photos.length" class="staff-action__photos">
+          <li v-for="(photo, index) in action.photos" :key="photo.url + index">
+            <img :src="photo.url" :alt="photo.name" />
+            <span :title="photo.name">{{ photo.name }}</span>
+            <button type="button" :disabled="action.saving || action.uploading" :aria-label="t('admin.supplierOrders.removePhoto', { name: photo.name })" @click="removePhoto(index)">×</button>
+          </li>
+        </ul>
+        <label class="staff-action__pick" :class="{ 'is-disabled': action.uploading || action.saving }">
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple :disabled="action.uploading || action.saving" @change="addPhotos" />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4" /></svg>
+          {{ t(action.uploading ? 'admin.supplierOrders.uploadingPhotos' : 'admin.supplierOrders.addPhoto') }}
+        </label>
+        <p class="staff-action__format">{{ t('admin.supplierOrders.photoFormatHint') }}</p>
+      </template>
+      <CompletionEvidenceEditor v-else-if="action.open" v-model="action.groups" v-model:uploading="action.uploading"
+        :order-id="action.orderId" :fulfillment-id="action.fulfillmentId"
+        :requires-video="action.requiresVideo" :disabled="action.saving" />
       <template #footer>
         <el-button :disabled="action.saving || action.uploading" @click="closeAction">{{ t('admin.supplierPricing.cancel') }}</el-button>
-        <el-button v-if="canAction('btn:/admin/supplier-management/orders:progress')" type="primary" :loading="action.saving" :disabled="action.uploading" @click="submitAction">{{ t('admin.supplierOrders.confirm') }}</el-button>
+        <el-button v-if="canAction('btn:/admin/supplier-management/orders:progress')" type="primary" :loading="action.saving" :disabled="action.uploading || !actionEvidenceReady" @click="submitAction">{{ t('admin.supplierOrders.confirm') }}</el-button>
       </template>
     </el-dialog>
 
@@ -345,6 +359,10 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import SupplierRescheduleNotice from '@/modules/admin/components/SupplierRescheduleNotice.vue'
+import CompletionEvidenceEditor from '@/modules/admin/components/CompletionEvidenceEditor.vue'
+import { completionEvidencePayload, emptyCompletionEvidenceGroup, type CompletionEvidenceGroup } from '@/modules/admin/utils/completion-evidence'
+import CompletionEvidenceGallery from '@/modules/admin/components/CompletionEvidenceGallery.vue'
 import {
   assignOrderStaff,
   supplierAccept,
@@ -377,6 +395,7 @@ const loading = ref(false)
 const failed = ref(false)
 const orders = ref<any[]>([])
 const order = ref<any>(null)
+const visitRescheduled = computed(() => supplierVisitNotice(order.value, true).kind === 'reschedule')
 const detailOpen = ref(false)
 const detailLoading = ref(false)
 const detailFailed = ref(false)
@@ -404,9 +423,16 @@ const action = reactive({
   fulfillmentId: undefined as number | undefined,
   remark: '',
   photos: [] as Array<{ name: string; url: string }>,
+  groups: [] as CompletionEvidenceGroup[],
+  requiresVideo: false,
   uploading: false,
   saving: false,
 })
+const evidenceRequirement = computed(() => t(action.mode === 'arrive'
+  ? 'admin.supplierOrders.staffArrivalPhotoRequired'
+  : action.requiresVideo ? 'admin.supplierOrders.deepEvidenceRequired' : 'admin.supplierOrders.areaEvidenceRequired'))
+const completionGroups = computed(() => completionEvidencePayload(action.groups, action.requiresVideo))
+const actionEvidenceReady = computed(() => action.mode === 'arrive' ? action.photos.length > 0 : Boolean(completionGroups.value))
 
 const stageCounts = ref<Partial<Record<Stage, number>>>({})
 const stages = computed(() => [
@@ -625,7 +651,7 @@ const visitNoticeText = (row: any, includeRead = false) => {
       ? t('admin.orders.table.attentionCancel', { seq: notice.seq })
       : t('admin.supplierOrders.schedulePinCancelled')
   }
-  if (notice.kind === 'reschedule') return t('admin.supplierOrders.rescheduleNotice')
+  if (notice.kind === 'reschedule') return t('admin.supplierOrders.rescheduled')
   return ''
 }
 const pinLabel = (item: any) => {
@@ -935,6 +961,8 @@ const openAction = (row: any, mode: 'arrive' | 'complete') => {
   action.fulfillmentId = ids.fulfillmentId
   action.remark = ''
   action.photos = []
+  action.groups = mode === 'complete' ? [emptyCompletionEvidenceGroup(), emptyCompletionEvidenceGroup()] : []
+  action.requiresVideo = row?.requiresCompletionVideo === true
   action.open = true
 }
 const closeAction = () => {
@@ -953,6 +981,7 @@ watch(() => action.open, (open, previous) => {
   action.fulfillmentId = undefined
   action.remark = ''
   action.photos = []
+  action.groups = []
   action.uploading = false
   action.saving = false
 }, { flush: 'sync' })
@@ -960,7 +989,7 @@ const addPhotos = async (event: Event) => {
   const input = event.target as HTMLInputElement
   const picked = Array.from(input.files || [])
   input.value = ''
-  if (!action.open || action.uploading || action.saving || actionBusy.value || !picked.length) return
+  if (!action.open || action.mode !== 'arrive' || action.uploading || action.saving || actionBusy.value || !picked.length) return
   if (!canAct(order.value, action.mode === 'arrive' ? 3 : 1)) return
   const room = 20 - action.photos.length
   if (room <= 0 || picked.length > room) {
@@ -995,6 +1024,11 @@ const submitAction = async () => {
   const ids = idsOf(action)
   const mode = action.mode
   if (!validIds(ids) || !sameVisit(ids, detailTarget.value) || !canAct(order.value, mode === 'arrive' ? 3 : 1)) return
+  const groups = completionGroups.value
+  if (!actionEvidenceReady.value) {
+    ElMessage.warning(evidenceRequirement.value)
+    return
+  }
   if (action.photos.length > 20 || action.remark.trim().length > 512) {
     ElMessage.warning(t('admin.supplierOrders.actionFailed'))
     return
@@ -1004,12 +1038,11 @@ const submitAction = async () => {
   action.saving = true
   const payload = {
     ...ids,
-    photos: action.photos.map((photo) => photo.url),
     remark: action.remark.trim() || null,
   }
   try {
-    if (mode === 'arrive') await supplierArrive(payload)
-    else await supplierComplete(payload)
+    if (mode === 'arrive') await supplierArrive({ ...payload, photos: action.photos.map((photo) => photo.url) })
+    else if (groups) await supplierComplete({ ...payload, completionEvidenceGroups: groups })
     if (disposed) return
     ElMessage.success(t(mode === 'arrive' ? 'admin.supplierOrders.arriveSaved' : 'admin.supplierOrders.completeSaved'))
     if (session !== actionSession) {
@@ -1127,6 +1160,7 @@ onBeforeUnmount(() => {
 .staff-nav--icon svg { width: 17px; height: 17px; }
 .staff-notice { display: block; margin: 13px 0 0; padding: 9px 11px; border: 1px solid #f3e6cf; border-radius: 8px; background: #fdf8ed; color: #9a773d; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
 .staff-notice--cancelled { border-color: #f0dfdd; background: #fcf4f3; color: #aa6661; }
+.staff-notice--badge { display: inline-flex; width: fit-content; padding: 4px 9px; border-radius: 999px; background: #fff0d5; color: #805006; font-weight: 750; }
 .staff-orders__pager { display: flex; align-items: center; justify-content: center; gap: 24px; margin-top: 22px; }
 .staff-orders__pager button { min-height: 40px; padding: 0 14px; border: 1px solid #dce3eb; border-radius: 10px; background: white; color: #485e73; font-size: 12px; }
 .staff-orders__pager button:disabled { cursor: not-allowed; opacity: .4; }

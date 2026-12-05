@@ -4,18 +4,17 @@
     :class="{ 'client-order-detail--mobile': mobile }"
   >
     <div class="client-order-detail__container">
-      <nav class="client-order-detail__navigation" :aria-label="locale.startsWith('zh') ? '订单导航' : 'Booking navigation'">
+      <nav class="client-order-detail__navigation" :aria-label="locale.startsWith('ar') ? 'تنقل الحجوزات' : locale.startsWith('zh') ? '订单导航' : 'Booking navigation'">
         <button class="client-order-detail__back" type="button" @click="goBack">
           <span aria-hidden="true">←</span>
-          {{ locale.startsWith("zh") ? "返回全部订单" : "Back to My Bookings" }}
+          {{ locale.startsWith('ar') ? "العودة إلى كل الحجوزات" : locale.startsWith("zh") ? "返回全部订单" : "Back to My Bookings" }}
         </button>
-        <HomeReturn v-if="mobile" />
       </nav>
 
       <section v-if="loading" class="client-order-detail__state">
         <span class="client-order-detail__spinner" />
         {{
-          locale.startsWith("zh") ? "正在加载订单…" : "Loading your booking…"
+          locale.startsWith('ar') ? "جارٍ تحميل حجزك…" : locale.startsWith("zh") ? "正在加载订单…" : "Loading your booking…"
         }}
       </section>
       <section
@@ -23,17 +22,17 @@
         class="client-order-detail__state client-order-detail__state--empty"
       >
         <strong>{{
-          locale.startsWith("zh") ? "未找到该订单" : "Booking not found"
+          locale.startsWith('ar') ? "لم يتم العثور على الحجز" : locale.startsWith("zh") ? "未找到该订单" : "Booking not found"
         }}</strong>
         <p>
           {{
-            locale.startsWith("zh")
+            locale.startsWith('ar') ? "قد يكون الحجز ما زال قيد المزامنة. حدّث الصفحة بعد قليل أو ارجع إلى طلباتك." : locale.startsWith("zh")
               ? "订单可能仍在同步，请稍后刷新或返回订单列表。"
               : "The booking may still be syncing. Please refresh shortly or return to your orders."
           }}
         </p>
         <button type="button" @click="goBack">
-          {{ locale.startsWith("zh") ? "查看订单列表" : "View My Bookings" }}
+          {{ locale.startsWith('ar') ? "عرض حجوزاتي" : locale.startsWith("zh") ? "查看订单列表" : "View My Bookings" }}
         </button>
       </section>
 
@@ -44,13 +43,13 @@
               >HourX Home Services</span
             >
             <h1>
-              {{ locale.startsWith("zh") ? "订单详情" : "Booking Details" }}
+              {{ locale.startsWith('ar') ? "تفاصيل الحجز" : locale.startsWith("zh") ? "订单详情" : "Booking Details" }}
             </h1>
-            <p>{{ locale.startsWith("zh") ? "预约编号" : "Booking Reference" }}: {{ order.orderNo }}</p>
+            <p>{{ locale.startsWith('ar') ? "مرجع الحجز" : locale.startsWith("zh") ? "预约编号" : "Booking Reference" }}: {{ order.orderNo }}</p>
           </div>
           <div class="client-order-detail__hero-actions">
             <span class="client-order-detail__status" :class="`is-${statusTone}`">{{ statusText }}</span>
-            <div v-if="visibleActions.length" class="client-order-detail__actions">
+            <div v-if="!mobile && visibleActions.length" class="client-order-detail__actions">
               <button
                 v-for="action in visibleActions"
                 :key="action.key"
@@ -67,7 +66,7 @@
         <div class="client-order-detail__progress-panel">
           <section
             class="client-order-detail__progress"
-            aria-label="Booking progress"
+            :aria-label="locale.startsWith('ar') ? 'تقدم الحجز' : locale.startsWith('zh') ? '订单进度' : 'Booking progress'"
           >
             <div
               v-for="(step, index) in progressSteps"
@@ -89,7 +88,7 @@
             <span aria-hidden="true">✓</span>
             <div>
               <strong>{{ statusBoxTitle }}</strong>
-              <p>{{ statusBoxMessage }}</p>
+              <p v-if="statusBoxMessage">{{ statusBoxMessage }}</p>
             </div>
           </section>
         </div>
@@ -103,7 +102,7 @@
             >
               <div class="client-order-detail__section-title">
                 <span>{{
-                  locale.startsWith("zh") ? "服务内容" : "Booked Service"
+                  locale.startsWith('ar') ? "الخدمة المحجوزة" : locale.startsWith("zh") ? "服务内容" : "Booked Service"
                 }}</span>
               </div>
               <div class="client-order-detail__service-main">
@@ -113,7 +112,7 @@
                   <p v-if="naturalSpecText" class="client-order-detail__service-variant">
                     {{ naturalSpecText }}
                   </p>
-                  <p v-if="singlePackageService" class="client-order-detail__service-variant">
+                  <p v-if="!mobile && singlePackageService" class="client-order-detail__service-variant">
                     {{ singlePackageService.times }}
                   </p>
                 </div>
@@ -123,14 +122,14 @@
                 class="client-order-detail__service-description"
                 v-html="serviceDescriptionHtml"
               />
-              <ul v-if="packageItemViews.length && !singlePackageService" class="client-order-detail__package-items">
+              <ul v-if="!mobile && packageItemViews.length && !singlePackageService" class="client-order-detail__package-items">
                 <li v-for="item in packageItemViews" :key="item.id">
                   <strong>{{ item.name }}</strong>
                   <span>{{ item.times }}</span>
                 </li>
               </ul>
               <div v-if="purchasedAttaches.length" class="client-order-detail__attaches">
-                <b>{{ locale.startsWith("zh") ? "附加项" : "Add-ons" }}</b>
+                <b>{{ locale.startsWith('ar') ? "خدمات إضافية" : locale.startsWith("zh") ? "附加项" : "Add-ons" }}</b>
                 <ul>
                   <li v-for="item in purchasedAttaches" :key="item.id">
                     <div>
@@ -141,23 +140,23 @@
                     </div>
                     <dl>
                       <div v-if="item.unitPriceWithTax != null">
-                        <dt>{{ locale.startsWith("zh") ? "含税单价" : "Unit price incl. VAT" }}</dt>
+                        <dt>{{ locale.startsWith('ar') ? "سعر الوحدة شامل الضريبة" : locale.startsWith("zh") ? "含税单价" : "Unit price incl. VAT" }}</dt>
                         <dd>{{ formatAed(item.unitPriceWithTax) }}</dd>
                       </div>
                       <div v-else-if="item.unitPriceWithoutTax != null">
-                        <dt>{{ locale.startsWith("zh") ? "不含税单价" : "Unit price excl. VAT" }}</dt>
+                        <dt>{{ locale.startsWith('ar') ? "سعر الوحدة غير شامل الضريبة" : locale.startsWith("zh") ? "不含税单价" : "Unit price excl. VAT" }}</dt>
                         <dd>{{ formatAed(item.unitPriceWithoutTax) }}</dd>
                       </div>
                       <div v-if="item.amountWithoutTax != null">
-                        <dt>{{ locale.startsWith("zh") ? "不含税小计" : "Subtotal excl. VAT" }}</dt>
+                        <dt>{{ locale.startsWith('ar') ? "المجموع الفرعي غير شامل الضريبة" : locale.startsWith("zh") ? "不含税小计" : "Subtotal excl. VAT" }}</dt>
                         <dd>{{ formatAed(item.amountWithoutTax) }}</dd>
                       </div>
                       <div v-if="item.taxAmount != null">
-                        <dt>{{ locale.startsWith("zh") ? "税额" : "VAT" }}</dt>
+                        <dt>{{ locale.startsWith('ar') ? "ضريبة القيمة المضافة" : locale.startsWith("zh") ? "税额" : "VAT" }}</dt>
                         <dd>{{ formatAed(item.taxAmount) }}</dd>
                       </div>
                       <div v-if="item.amountWithTax != null">
-                        <dt>{{ locale.startsWith("zh") ? "含税金额" : "Total incl. VAT" }}</dt>
+                        <dt>{{ locale.startsWith('ar') ? "الإجمالي شامل الضريبة" : locale.startsWith("zh") ? "含税金额" : "Total incl. VAT" }}</dt>
                         <dd>{{ formatAed(item.amountWithTax) }}</dd>
                       </div>
                     </dl>
@@ -166,86 +165,106 @@
               </div>
             </section>
 
+            <section v-if="mobile && isPackageOrder" class="client-order-detail__panel">
+              <div class="client-order-detail__section-title">
+                <span>{{ t("client.home.packages.includedServices") }}</span>
+              </div>
+              <p v-if="packageValidText" class="client-order-detail__included-validity">{{ packageValidText }}</p>
+              <ul v-if="packageServiceSummaries.length" class="client-order-detail__included-services">
+                <li v-for="service in packageServiceSummaries" :key="service.key">
+                  <strong>{{ service.name }}</strong>
+                  <span v-if="service.spec">{{ service.spec }}</span>
+                  <span v-if="service.timesText">{{ service.timesText }}</span>
+                </li>
+              </ul>
+              <p v-else class="client-order-detail__included-validity">{{ packageRemainingText }}</p>
+            </section>
+
             <section
               v-if="isPackageOrder"
-              class="client-order-detail__panel client-order-detail__fulfillments"
+              class="client-order-detail__fulfillments"
+              :class="{ 'client-order-detail__panel': !mobile }"
             >
-              <div class="client-order-detail__section-title client-order-detail__visits-header">
-                <h2>{{ locale.startsWith("zh") ? "套餐预约" : "Package Visits" }}</h2>
-                <p v-if="packageVisitPlan.total" class="client-order-detail__visit-count">
-                  {{ locale.startsWith("zh")
-                    ? `您的套餐包含 ${packageVisitPlan.total} 次上门。`
-                    : `Your package includes ${packageVisitPlan.total} ${packageVisitPlan.total === 1 ? "visit" : "visits"}.` }}
-                </p>
-              </div>
-              <div v-if="packageVisitPlan.total" class="client-order-detail__visit-progress">
-                <dl class="client-order-detail__visit-stats" aria-live="polite">
-                  <div v-for="stat in packageVisitStats" :key="stat.state" :class="`is-${stat.state}`">
-                    <dt>{{ stat.label }}</dt>
-                    <dd>{{ stat.count }}</dd>
-                  </div>
-                </dl>
-                <ol
-                  ref="packageVisitTrack"
-                  class="client-order-detail__visit-track"
-                  :style="{ '--visit-count': packageVisitPlan.total }"
-                  :aria-label="locale.startsWith('zh') ? '套餐预约进度' : 'Package visit progress'"
-                  :tabindex="packageVisitPlan.total > 3 ? 0 : undefined"
-                >
-                  <li
-                    v-for="visit in packageVisitPlan.rounds"
-                    :key="visit.number"
-                    class="client-order-detail__visit-step"
-                    :class="[`is-${visit.state}`, { 'is-next': visit.number === packageVisitPlan.next }]"
-                    :aria-current="visit.number === packageVisitPlan.next ? 'step' : undefined"
-                  >
-                    <span class="client-order-detail__visit-step-marker" aria-hidden="true">
-                      {{ visit.state === "completed" ? "✓" : visit.number }}
-                    </span>
-                    <strong>{{ packageVisitLabel(visit.number) }}</strong>
-                    <small>{{ visitStepLabel(visit) }}</small>
-                  </li>
-                </ol>
-              </div>
-              <div class="client-order-detail__visit-actions">
-                <button
-                  v-if="canBookPackageVisit"
-                  type="button"
-                  class="client-order-detail__book-visit"
-                  :disabled="bookVisitSubmitting"
-                  @click="openBookVisit"
-                >
-                  {{ scheduleVisitLabel }}
-                </button>
-                <template v-else-if="packageVisitRefreshNeeded">
-                  <p role="status" class="client-order-detail__visit-count">
-                    {{ bookVisitSubmitting
-                      ? (locale.startsWith("zh") ? "正在更新预约进度…" : "Updating visit progress…")
-                      : (locale.startsWith("zh") ? "预约已提交，请刷新预约进度。" : "Visit booked. Refresh to see the latest progress.") }}
+              <div
+                v-if="!mobile || packageVisitPlan.total || !packageFulfillmentViews.length || canBookPackageVisit || packageVisitRefreshNeeded"
+                :class="{ 'client-order-detail__panel': mobile }"
+              >
+                <div class="client-order-detail__section-title client-order-detail__visits-header">
+                  <h2>{{ packageVisitsHeading }}</h2>
+                  <p v-if="packageVisitPlan.total" class="client-order-detail__visit-count">
+                    {{ packageVisitTotalText }}
                   </p>
+                </div>
+                <div v-if="packageVisitPlan.total" class="client-order-detail__visit-progress">
+                  <dl class="client-order-detail__visit-stats" aria-live="polite">
+                    <div v-for="stat in packageVisitStats" :key="stat.state" :class="`is-${stat.state}`">
+                      <van-icon v-if="mobile" :name="stat.icon" aria-hidden="true" />
+                      <dt>{{ stat.label }}</dt>
+                      <dd>{{ stat.count }}</dd>
+                    </div>
+                  </dl>
+                  <ol
+                    ref="packageVisitTrack"
+                    class="client-order-detail__visit-track"
+                    :style="{ '--visit-count': packageVisitPlan.total }"
+                    :aria-label="locale.startsWith('ar') ? 'تقدم زيارات الباقة' : locale.startsWith('zh') ? '套餐预约进度' : 'Package visit progress'"
+                    :tabindex="packageVisitPlan.total > 3 ? 0 : undefined"
+                  >
+                    <li
+                      v-for="visit in packageVisitPlan.rounds"
+                      :key="visit.number"
+                      class="client-order-detail__visit-step"
+                      :class="[`is-${visit.state}`, { 'is-next': visit.number === packageVisitPlan.next }]"
+                      :aria-current="visit.number === packageVisitPlan.next ? 'step' : undefined"
+                    >
+                      <span class="client-order-detail__visit-step-marker" aria-hidden="true">
+                        {{ visit.state === "completed" ? "✓" : visit.number }}
+                      </span>
+                      <strong>{{ packageVisitLabel(visit.number) }}</strong>
+                      <small>{{ visitStepLabel(visit) }}</small>
+                    </li>
+                  </ol>
+                </div>
+                <div class="client-order-detail__visit-actions">
                   <button
-                    v-if="!bookVisitSubmitting"
+                    v-if="canBookPackageVisit"
                     type="button"
                     class="client-order-detail__book-visit"
-                    @click="retryPackageVisitRefresh"
+                    :disabled="bookVisitSubmitting"
+                    @click="openBookVisit"
                   >
-                    {{ locale.startsWith("zh") ? "刷新预约进度" : "Refresh visits" }}
+                    {{ scheduleVisitLabel }}
                   </button>
-                </template>
+                  <template v-else-if="packageVisitRefreshNeeded">
+                    <p role="status" class="client-order-detail__visit-count">
+                      {{ bookVisitSubmitting
+                        ? (locale.startsWith('ar') ? "جارٍ تحديث تقدم الزيارات…" : locale.startsWith("zh") ? "正在更新预约进度…" : "Updating visit progress…")
+                        : (locale.startsWith('ar') ? "تم حجز الزيارة. حدّث الصفحة لرؤية أحدث التقدم." : locale.startsWith("zh") ? "预约已提交，请刷新预约进度。" : "Visit booked. Refresh to see the latest progress.") }}
+                    </p>
+                    <button
+                      v-if="!bookVisitSubmitting"
+                      type="button"
+                      class="client-order-detail__book-visit"
+                      @click="retryPackageVisitRefresh"
+                    >
+                      {{ locale.startsWith('ar') ? "تحديث الزيارات" : locale.startsWith("zh") ? "刷新预约进度" : "Refresh visits" }}
+                    </button>
+                  </template>
+                </div>
+
+                <p
+                  v-if="!packageFulfillmentViews.length"
+                  class="client-order-detail__fulfillment-empty"
+                >
+                  {{
+                    locale.startsWith('ar') ? "لم تُجدول أي زيارة بعد. ستظهر الحجوزات القادمة هنا." : locale.startsWith("zh")
+                      ? "暂无预约记录，后续预约会显示在这里。"
+                      : "No visits have been scheduled yet. Future bookings will appear here."
+                  }}
+                </p>
               </div>
 
-              <p
-                v-if="!packageFulfillmentViews.length"
-                class="client-order-detail__fulfillment-empty"
-              >
-                {{
-                  locale.startsWith("zh")
-                    ? "暂无预约记录，后续预约会显示在这里。"
-                    : "No visits have been scheduled yet. Future bookings will appear here."
-                }}
-              </p>
-
-              <div v-else class="client-order-detail__fulfillment-list">
+              <div v-if="packageFulfillmentViews.length" class="client-order-detail__fulfillment-list">
                 <article
                   v-for="visit in packageFulfillmentViews"
                   :key="visit.id"
@@ -274,7 +293,7 @@
                       <span aria-hidden="true">◷</span>
                       <p>
                         <small>{{
-                          locale.startsWith("zh") ? "预约时间" : "Scheduled time"
+                          locale.startsWith('ar') ? "الوقت المحدد" : locale.startsWith("zh") ? "预约时间" : "Scheduled time"
                         }}</small>
                         <strong>{{ visit.scheduleText }}</strong>
                       </p>
@@ -283,7 +302,7 @@
                       <span aria-hidden="true">⌖</span>
                       <p>
                         <small>{{
-                          locale.startsWith("zh") ? "服务地址" : "Service address"
+                          locale.startsWith('ar') ? "عنوان الخدمة" : locale.startsWith("zh") ? "服务地址" : "Service address"
                         }}</small>
                         <strong>{{ visit.addressText }}</strong>
                       </p>
@@ -292,7 +311,7 @@
                       <span aria-hidden="true">♙</span>
                       <p>
                         <small>{{
-                          locale.startsWith("zh") ? "预约联系人" : "Booking contact"
+                          locale.startsWith('ar') ? "جهة اتصال الحجز" : locale.startsWith("zh") ? "预约联系人" : "Booking contact"
                         }}</small>
                         <strong>{{ visit.contactText }}</strong>
                       </p>
@@ -301,7 +320,7 @@
                       <span aria-hidden="true">◇</span>
                       <p>
                         <small>{{
-                          locale.startsWith("zh") ? "服务商" : "Service provider"
+                          locale.startsWith('ar') ? "مقدم الخدمة" : locale.startsWith("zh") ? "服务商" : "Service provider"
                         }}</small>
                         <strong>{{ visit.supplierName }}</strong>
                       </p>
@@ -309,19 +328,19 @@
                   </div>
 
                   <p v-if="visit.remark" class="client-order-detail__fulfillment-note">
-                    <b>{{ locale.startsWith("zh") ? "预约备注" : "Booking notes" }}</b>
+                    <b>{{ locale.startsWith('ar') ? "ملاحظات الحجز" : locale.startsWith("zh") ? "预约备注" : "Booking notes" }}</b>
                     {{ visit.remark }}
                   </p>
                   <p
                     v-if="visit.cancelDetail"
                     class="client-order-detail__fulfillment-note is-cancelled"
                   >
-                    <b>{{ locale.startsWith("zh") ? "取消信息" : "Cancellation" }}</b>
+                    <b>{{ locale.startsWith('ar') ? "الإلغاء" : locale.startsWith("zh") ? "取消信息" : "Cancellation" }}</b>
                     {{ visit.cancelDetail }}
                   </p>
                   <div v-if="visit.canChange" class="client-order-detail__visit-actions">
                     <button type="button" @click="openVisitReschedule(visit)">
-                      {{ locale.startsWith("zh") ? "改期" : "Reschedule" }}
+                      {{ locale.startsWith('ar') ? "إعادة الجدولة" : locale.startsWith("zh") ? "改期" : "Reschedule" }}
                     </button>
                     <button
                       type="button"
@@ -329,7 +348,7 @@
                       :disabled="visitCancelling === visit.fulfillmentNo"
                       @click="cancelVisit(visit)"
                     >
-                      {{ locale.startsWith("zh") ? "取消这次上门" : "Cancel this visit" }}
+                      {{ locale.startsWith('ar') ? "إلغاء هذه الزيارة" : locale.startsWith("zh") ? "取消这次上门" : "Cancel this visit" }}
                     </button>
                   </div>
                 </article>
@@ -339,11 +358,11 @@
             <section class="client-order-detail__panel">
               <div class="client-order-detail__section-title">
                 <span>{{
-                  locale.startsWith("zh") ? "服务安排" : "Service Schedule"
+                  locale.startsWith('ar') ? "جدول الخدمة" : locale.startsWith("zh") ? "服务安排" : "Service Schedule"
                 }}</span>
               </div>
               <dl class="client-order-detail__facts">
-                <template v-if="isPackageOrder">
+                <template v-if="isPackageOrder && !mobile">
                   <div
                     v-for="service in packageServiceSummaries"
                     :key="service.key"
@@ -373,20 +392,20 @@
                     </dd>
                   </div>
                 </template>
-                <div v-if="!isPackageOrder">
+                <div v-if="!isPackageOrder || (mobile && order.serviceDateTime)">
                   <dt>◷</dt>
                   <dd>
                     <small>{{
-                      locale.startsWith("zh") ? "服务时间" : "Service Date & Time"
+                      locale.startsWith('ar') ? "تاريخ الخدمة ووقتها" : locale.startsWith("zh") ? "服务时间" : "Service Date & Time"
                     }}</small
                     ><strong>{{ formattedServiceSchedule }}</strong>
                   </dd>
                 </div>
-                <div v-if="!isPackageOrder">
+                <div v-if="!isPackageOrder || (mobile && serviceAddressText)">
                   <dt>⌖</dt>
                   <dd>
                     <small>{{
-                      locale.startsWith("zh") ? "服务地址" : "Service Address"
+                      locale.startsWith('ar') ? "عنوان الخدمة" : locale.startsWith("zh") ? "服务地址" : "Service Address"
                     }}</small
                     ><strong>{{ displayValue(serviceAddressText) }}</strong>
                   </dd>
@@ -395,7 +414,7 @@
                   <dt>▣</dt>
                   <dd>
                     <small>{{
-                      locale.startsWith("zh") ? "创建时间" : "Booked On"
+                      locale.startsWith('ar') ? "تاريخ الحجز" : locale.startsWith("zh") ? "创建时间" : "Booked On"
                     }}</small
                     ><strong>{{ formattedCreatedAt }}</strong>
                   </dd>
@@ -408,7 +427,7 @@
             <section class="client-order-detail__panel">
               <div class="client-order-detail__section-title">
                 <span>{{
-                  locale.startsWith("zh") ? "支付摘要" : "Payment Summary"
+                  locale.startsWith('ar') ? "ملخص الدفع" : locale.startsWith("zh") ? "支付摘要" : "Payment Summary"
                 }}</span>
               </div>
               <dl class="client-order-detail__info-list">
@@ -417,7 +436,7 @@
                   <dd>{{ paymentSummaryText }}</dd>
                 </div>
                 <div v-if="campaignCatalog != null">
-                  <dt>{{ locale.startsWith("zh") ? "活动前价格（不含税）" : "Price before deal excl. VAT" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "السعر قبل العرض غير شامل الضريبة" : locale.startsWith("zh") ? "活动前价格（不含税）" : "Price before deal excl. VAT" }}</dt>
                   <dd>{{ formatAed(campaignCatalog) }}</dd>
                 </div>
                 <div v-if="campaignDiscount > 0" class="is-discount">
@@ -428,28 +447,28 @@
                   <table>
                     <thead>
                       <tr>
-                        <th>{{ locale.startsWith("zh") ? "项目" : "Item" }}</th>
-                        <th>{{ locale.startsWith("zh") ? "原价" : "Original" }}</th>
-                        <th>{{ locale.startsWith("zh") ? "折后价" : "Discounted" }}</th>
-                        <th>{{ locale.startsWith("zh") ? "优惠" : "Saved" }}</th>
+                        <th>{{ locale.startsWith('ar') ? "البند" : locale.startsWith("zh") ? "项目" : "Item" }}</th>
+                        <th>{{ locale.startsWith('ar') ? "الأصلي" : locale.startsWith("zh") ? "原价" : "Original" }}</th>
+                        <th>{{ locale.startsWith('ar') ? "بعد الخصم" : locale.startsWith("zh") ? "折后价" : "Discounted" }}</th>
+                        <th>{{ locale.startsWith('ar') ? "التوفير" : locale.startsWith("zh") ? "优惠" : "Saved" }}</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr v-for="line in couponPriceLines" :key="line.key">
-                        <td :data-label="locale.startsWith('zh') ? '项目' : 'Item'">{{ line.name }}</td>
-                        <td :data-label="locale.startsWith('zh') ? '原价' : 'Original'">{{ formatAed(line.original) }}</td>
-                        <td :data-label="locale.startsWith('zh') ? '折后价' : 'Discounted'">{{ formatAed(line.discounted) }}</td>
-                        <td :data-label="locale.startsWith('zh') ? '优惠' : 'Saved'">− {{ formatAed(line.discount) }}</td>
+                        <td :data-label="locale.startsWith('ar') ? 'البند' : locale.startsWith('zh') ? '项目' : 'Item'">{{ line.name }}</td>
+                        <td :data-label="locale.startsWith('ar') ? 'الأصلي' : locale.startsWith('zh') ? '原价' : 'Original'">{{ formatAed(line.original) }}</td>
+                        <td :data-label="locale.startsWith('ar') ? 'بعد الخصم' : locale.startsWith('zh') ? '折后价' : 'Discounted'">{{ formatAed(line.discounted) }}</td>
+                        <td :data-label="locale.startsWith('ar') ? 'التوفير' : locale.startsWith('zh') ? '优惠' : 'Saved'">− {{ formatAed(line.discount) }}</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
                 <div v-else-if="couponOriginal != null">
-                  <dt>{{ locale.startsWith("zh") ? "商品原价（不含税）" : "Original price excl. VAT" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "السعر الأصلي غير شامل الضريبة" : locale.startsWith("zh") ? "商品原价（不含税）" : "Original price excl. VAT" }}</dt>
                   <dd>{{ formatAed(couponOriginal) }}</dd>
                 </div>
                 <div v-if="couponBefore != null">
-                  <dt>{{ locale.startsWith("zh") ? "用券前含税" : "Before voucher incl. VAT" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "قبل القسيمة شامل الضريبة" : locale.startsWith("zh") ? "用券前含税" : "Before voucher incl. VAT" }}</dt>
                   <dd>{{ formatAed(couponBefore) }}</dd>
                 </div>
                 <div v-if="couponDiscount > 0" class="is-discount">
@@ -461,11 +480,11 @@
                   <dd>{{ line.amountText }}</dd>
                 </div>
                 <div>
-                  <dt>{{ locale.startsWith("zh") ? "小计" : "Subtotal" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "المجموع الفرعي" : locale.startsWith("zh") ? "小计" : "Subtotal" }}</dt>
                   <dd>{{ formatAed(orderSubtotal) }}</dd>
                 </div>
                 <div>
-                  <dt>{{ locale.startsWith("zh") ? "增值税（VAT 5%）" : "VAT (5%)" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "ضريبة القيمة المضافة (5%)" : locale.startsWith("zh") ? "增值税（VAT 5%）" : "VAT (5%)" }}</dt>
                   <dd>{{ formatAed(orderTax) }}</dd>
                 </div>
                 <div
@@ -473,30 +492,50 @@
                   :class="{ 'has-refund-breakdown': showRefundBreakdown }"
                 >
                   <dt>
-                    {{ locale.startsWith("zh") ? "订单总计（含税）" : rawStatus === 1 || rawStatus === 2 ? "Total Paid" : "Total" }}
+                    {{ locale.startsWith("ar") ? (rawStatus === 1 || rawStatus === 2 ? "الإجمالي المدفوع شامل الضريبة" : "الإجمالي شامل الضريبة") : locale.startsWith("zh") ? "订单总计（含税）" : rawStatus === 1 || rawStatus === 2 ? "Total Paid" : "Total" }}
                   </dt>
                   <dd>{{ formatAed(order.orderAmount) }}</dd>
                 </div>
                 <div v-if="showRefundBreakdown" class="is-refund-deduction">
-                  <dt>{{ locale.startsWith("zh") ? "扣款金额" : "Deducted amount" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "المبلغ المخصوم" : locale.startsWith("zh") ? "扣款金额" : "Deducted amount" }}</dt>
                   <dd>− {{ formatAed(refundHandlingFeeAmount) }}</dd>
                 </div>
                 <div v-if="showRefundBreakdown" class="is-refund-amount">
-                  <dt>{{ locale.startsWith("zh") ? "退款金额" : "Refund amount" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "مبلغ الاسترداد" : locale.startsWith("zh") ? "退款金额" : "Refund amount" }}</dt>
                   <dd>{{ formatAed(refundedAmount) }}</dd>
                 </div>
               </dl>
+              <button
+                v-if="rawStatus !== 0"
+                class="client-order-detail__receipt-link"
+                type="button"
+                @click="openPaymentReceipt"
+              >
+                {{ locale.startsWith('ar') ? "إيصال الدفع" : locale.startsWith("zh") ? "付款收据" : "Payment receipt" }}
+              </button>
             </section>
+
+            <div v-if="mobile && visibleActions.length" class="client-order-detail__actions client-order-detail__receipt-actions">
+              <button
+                v-for="action in visibleActions"
+                :key="action.key"
+                type="button"
+                :class="action.tone"
+                @click="runAction(action.key)"
+              >
+                {{ action.label }}
+              </button>
+            </div>
 
             <section class="client-order-detail__panel">
               <div class="client-order-detail__section-title">
                 <span>{{
-                  locale.startsWith("zh") ? "联系人信息" : "Contact Details"
+                  locale.startsWith('ar') ? "بيانات الاتصال" : locale.startsWith("zh") ? "联系人信息" : "Contact Details"
                 }}</span>
               </div>
               <dl class="client-order-detail__info-list">
                 <div>
-                  <dt>{{ locale.startsWith("zh") ? "联系人" : "Customer" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "العميل" : locale.startsWith("zh") ? "联系人" : "Customer" }}</dt>
                   <dd>
                     {{
                       displayValue(formatContactName(order.firstName, order.lastName))
@@ -504,22 +543,22 @@
                   </dd>
                 </div>
                 <div>
-                  <dt>{{ locale.startsWith("zh") ? "联系电话" : "Phone" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "الهاتف" : locale.startsWith("zh") ? "联系电话" : "Phone" }}</dt>
                   <dd>{{ displayValue(order.phone) }}</dd>
                 </div>
                 <div>
-                  <dt>{{ locale.startsWith("zh") ? "邮箱" : "Email" }}</dt>
+                  <dt>{{ locale.startsWith('ar') ? "البريد الإلكتروني" : locale.startsWith("zh") ? "邮箱" : "Email" }}</dt>
                   <dd>{{ displayValue(orderEmail) }}</dd>
                 </div>
                 <div v-if="String(order.remark || '').trim()">
                   <dt>
-                    {{ locale.startsWith("zh") ? "预订备注" : "Booking notes" }}
+                    {{ locale.startsWith('ar') ? "ملاحظات الحجز" : locale.startsWith("zh") ? "预订备注" : "Booking notes" }}
                   </dt>
                   <dd>{{ displayValue(order.remark) }}</dd>
                 </div>
                 <div v-if="String(order.additionalNotes || '').trim()">
                   <dt>
-                    {{ locale.startsWith("zh") ? "地址额外备注" : "Address notes" }}
+                    {{ locale.startsWith('ar') ? "ملاحظات العنوان" : locale.startsWith("zh") ? "地址额外备注" : "Address notes" }}
                   </dt>
                   <dd>{{ displayValue(order.additionalNotes) }}</dd>
                 </div>
@@ -540,34 +579,34 @@
         class="client-order-detail__review-dialog"
         role="dialog"
         aria-modal="true"
-        :aria-label="locale.startsWith('zh') ? '留下评价' : 'Leave Feedback'"
+        :aria-label="locale.startsWith('ar') ? 'اترك تقييماً' : locale.startsWith('zh') ? '留下评价' : 'Leave Feedback'"
       >
         <button
           class="client-order-detail__review-close"
           type="button"
           :disabled="reviewSubmitting"
-          aria-label="Close"
+          :aria-label="locale.startsWith('ar') ? 'إغلاق' : locale.startsWith('zh') ? '关闭' : 'Close'"
           @click="closeReview"
         >
           ×
         </button>
         <span class="client-order-detail__review-kicker">{{
-          locale.startsWith("zh") ? "服务评价" : "SERVICE REVIEW"
+          locale.startsWith('ar') ? "تقييم الخدمة" : locale.startsWith("zh") ? "服务评价" : "SERVICE REVIEW"
         }}</span>
-        <h2>{{ locale.startsWith("zh") ? "留下评价" : "Leave Feedback" }}</h2>
+        <h2>{{ locale.startsWith('ar') ? "اترك تقييماً" : locale.startsWith("zh") ? "留下评价" : "Leave Feedback" }}</h2>
         <p>
           {{
-            locale.startsWith("zh")
+            locale.startsWith('ar') ? `كيف كانت خدمة ${serviceTitle}؟` : locale.startsWith("zh")
               ? `请评价本次${serviceTitle}服务。`
               : `How was your ${serviceTitle} service?`
           }}
         </p>
         <span class="client-order-detail__review-field-label">
-          {{ locale.startsWith("zh") ? "评分" : "Rating" }}
+          {{ locale.startsWith('ar') ? "التقييم" : locale.startsWith("zh") ? "评分" : "Rating" }}
         </span>
         <div
           class="client-order-detail__review-stars"
-          :aria-label="locale.startsWith('zh') ? '评分' : 'Rating'"
+          :aria-label="locale.startsWith('ar') ? 'التقييم' : locale.startsWith('zh') ? '评分' : 'Rating'"
         >
           <button
             v-for="star in 5"
@@ -588,7 +627,7 @@
         <div class="client-order-detail__review-tag-field">
           <span class="client-order-detail__review-field-label">
             {{
-              locale.startsWith("zh")
+              locale.startsWith('ar') ? "ما الذي أعجبك أكثر؟" : locale.startsWith("zh")
                 ? "你最满意什么？"
                 : "WHAT DID YOU LIKE MOST?"
             }}
@@ -606,13 +645,13 @@
           </div>
         </div>
         <span class="client-order-detail__review-field-label">
-          {{ locale.startsWith("zh") ? "评价内容" : "Comment" }}
+          {{ locale.startsWith('ar') ? "تعليق" : locale.startsWith("zh") ? "评价内容" : "Comment" }}
         </span>
         <textarea
           v-model.trim="reviewContent"
           maxlength="500"
           :placeholder="
-            locale.startsWith('zh') ? '写下您的服务体验…' : 'Write your review…'
+            locale.startsWith('ar') ? 'اكتب تقييمك…' : locale.startsWith('zh') ? '写下您的服务体验…' : 'Write your review…'
           "
         />
         <small class="client-order-detail__review-counter">
@@ -629,10 +668,10 @@
         >
           {{
             reviewSubmitting
-              ? locale.startsWith("zh")
+              ? locale.startsWith('ar') ? "جارٍ الإرسال…" : locale.startsWith("zh")
                 ? "提交中…"
                 : "Submitting…"
-              : locale.startsWith("zh")
+              : locale.startsWith('ar') ? "إرسال التقييم" : locale.startsWith("zh")
                 ? "提交评价"
                 : "Submit Review"
           }}
@@ -640,8 +679,28 @@
       </section>
     </div>
 
+    <H5BookingRescheduleSheet
+      v-if="mobile"
+      :view="rescheduleDialogVisible ? 'reschedule' : manageBookingVisible ? 'manage' : null"
+      :locale="locale"
+      :visit-label="rescheduleForm.visitLabel"
+      :date="rescheduleForm.serviceTime"
+      :minimum-date="minRescheduleDate"
+      :time-range="rescheduleForm.timeRange"
+      :slots="selectableRescheduleTimeOptions"
+      :loading="isRescheduleTimeLoading"
+      :failed="rescheduleTimeFailed"
+      :submitting="isRescheduleSubmitting"
+      @close="closeReschedule"
+      @open-reschedule="openReschedule"
+      @open-refund="openMobileRefund"
+      @change-date="changeMobileRescheduleDate"
+      @change-time="rescheduleForm.timeRange = $event"
+      @retry="fetchRescheduleAvailableTimes"
+      @submit="submitReschedule"
+    />
     <div
-      v-if="rescheduleDialogVisible"
+      v-if="!mobile && rescheduleDialogVisible"
       class="client-order-detail__review-backdrop"
       role="presentation"
       @click.self="closeReschedule"
@@ -650,27 +709,27 @@
         class="client-order-detail__review-dialog client-order-detail__reschedule-dialog"
         role="dialog"
         aria-modal="true"
-        :aria-label="locale.startsWith('zh') ? '管理预订' : 'Manage Booking'"
+        :aria-label="locale.startsWith('ar') ? 'إدارة الحجز' : locale.startsWith('zh') ? '管理预订' : 'Manage Booking'"
       >
         <button
           class="client-order-detail__review-close"
           type="button"
           :disabled="isRescheduleSubmitting"
-          aria-label="Close"
+          :aria-label="locale.startsWith('ar') ? 'إغلاق' : locale.startsWith('zh') ? '关闭' : 'Close'"
           @click="closeReschedule"
         >
           ×
         </button>
         <span class="client-order-detail__review-kicker">{{
-          locale.startsWith("zh") ? "管理预订" : "MANAGE BOOKING"
+          locale.startsWith('ar') ? "إدارة الحجز" : locale.startsWith("zh") ? "管理预订" : "MANAGE BOOKING"
         }}</span>
         <h2>
           {{
             rescheduleForm.visitLabel
-              ? locale.startsWith("zh")
+              ? locale.startsWith('ar') ? `إعادة جدولة ${rescheduleForm.visitLabel}` : locale.startsWith("zh")
                 ? `调整${rescheduleForm.visitLabel}`
                 : `Reschedule ${rescheduleForm.visitLabel}`
-              : locale.startsWith("zh")
+              : locale.startsWith('ar') ? "إعادة جدولة الحجز" : locale.startsWith("zh")
                 ? "调整服务时间"
                 : "Reschedule Booking"
           }}
@@ -679,7 +738,7 @@
         <div class="client-order-detail__reschedule-summary">
           <span>{{ serviceTitle }}</span>
           <small>{{
-            locale.startsWith("zh") ? "当前安排" : "Current Appointment"
+            locale.startsWith('ar') ? "الموعد الحالي" : locale.startsWith("zh") ? "当前安排" : "Current Appointment"
           }}</small>
           <strong>{{ rescheduleForm.summaryText || formattedServiceSchedule }}</strong>
         </div>
@@ -687,17 +746,9 @@
         <div class="client-order-detail__reschedule-grid">
           <label>
             <span>{{
-              locale.startsWith("zh") ? "新的服务日期" : "New Service Date"
+              locale.startsWith('ar') ? "تاريخ الخدمة الجديد" : locale.startsWith("zh") ? "新的服务日期" : "New Service Date"
             }}</span>
-            <input
-              v-if="mobile"
-              v-model="rescheduleForm.serviceTime"
-              class="client-order-detail__native-date"
-              type="date"
-              :min="minRescheduleDate"
-              @change="handleRescheduleDateChange"
-            />
-            <el-config-provider v-else :locale="rescheduleDatePickerLocale">
+            <el-config-provider :locale="rescheduleDatePickerLocale">
               <el-date-picker
                 v-model="rescheduleForm.serviceTime"
                 class="client-order-detail__reschedule-date"
@@ -708,7 +759,7 @@
                 :clearable="false"
                 :disabled-date="isRescheduleDateDisabled"
                 :placeholder="
-                  locale.startsWith('zh')
+                  locale.startsWith('ar') ? 'اختر تاريخ الخدمة' : locale.startsWith('zh')
                     ? '请选择服务日期'
                     : 'Select service date'
                 "
@@ -718,7 +769,7 @@
           </label>
           <label>
             <span>{{
-              locale.startsWith("zh") ? "新的服务时段" : "Available Time Slots"
+              locale.startsWith('ar') ? "الأوقات المتاحة" : locale.startsWith("zh") ? "新的服务时段" : "Available Time Slots"
             }}</span>
             <select
               v-model.number="rescheduleForm.timeRange"
@@ -733,7 +784,7 @@
                 :value="slot.timeRange"
                 :disabled="!slot.available || slot.isCurrent"
               >
-                {{ slot.time }}{{ slot.isCurrent ? (locale.startsWith("zh") ? "（当前时段）" : " (current slot)") : "" }}
+                {{ slot.time }}{{ slot.isCurrent ? (locale.startsWith('ar') ? " (الموعد الحالي)" : locale.startsWith("zh") ? "（当前时段）" : " (current slot)") : "" }}
               </option>
             </select>
           </label>
@@ -741,7 +792,7 @@
 
         <p class="client-order-detail__reschedule-note">
           {{
-            locale.startsWith("zh")
+            locale.startsWith('ar') ? "يتم التحقق من التوفر والحد الأدنى لوقت الحجز المسبق عند الإرسال." : locale.startsWith("zh")
               ? "提交后系统会检查时段容量及服务开始前的时间限制。"
               : "Availability and the minimum advance-time rule are checked when you submit."
           }}
@@ -758,10 +809,10 @@
           >
             {{
               isRescheduleSubmitting
-                ? locale.startsWith("zh")
+                ? locale.startsWith('ar') ? "جارٍ الإرسال…" : locale.startsWith("zh")
                   ? "提交中…"
                   : "Submitting…"
-                : locale.startsWith("zh")
+                : locale.startsWith('ar') ? "طلب إعادة الجدولة" : locale.startsWith("zh")
                   ? "确认改期"
                   : "Request Reschedule"
             }}
@@ -772,7 +823,7 @@
             :disabled="isRescheduleSubmitting"
             @click="cancelFromManage"
           >
-            {{ locale.startsWith("zh") ? "取消预订" : "Cancel Booking" }}
+            {{ locale.startsWith('ar') ? "إلغاء الحجز" : locale.startsWith("zh") ? "取消预订" : "Cancel Booking" }}
           </button>
         </div>
       </section>
@@ -828,18 +879,18 @@
           class="client-order-detail__review-close"
           type="button"
           :disabled="bookVisitSubmitting"
-          aria-label="Close"
+          :aria-label="locale.startsWith('ar') ? 'إغلاق' : locale.startsWith('zh') ? '关闭' : 'Close'"
           @click="closeBookVisit"
         >
           ×
         </button>
         <span class="client-order-detail__review-kicker">{{
-          locale.startsWith("zh") ? "套餐履约" : "PACKAGE VISIT"
+          locale.startsWith('ar') ? "زيارة الباقة" : locale.startsWith("zh") ? "套餐履约" : "PACKAGE VISIT"
         }}</span>
         <h2>{{ scheduleVisitLabel }}</h2>
         <p>
           {{
-            locale.startsWith("zh")
+            locale.startsWith('ar') ? "احجز زيارة واحدة لكل خدمة ما زالت لها زيارات متبقية، في الوقت نفسه. تحتفظ كل خدمة بعنوانها المثبت." : locale.startsWith("zh")
               ? "本次将为所有还有次数的服务各预约 1 次，使用同一上门时间。已有锁定地点的服务将各自沿用原地址。"
               : "Book one visit for every service with visits remaining, at the same time. Each service keeps its own locked address."
           }}
@@ -849,11 +900,11 @@
           <li v-for="item in packageBookableServices" :key="item.id">
             <div class="client-order-detail__book-service-heading">
               <strong>{{ item.name }}</strong>
-              <span>{{ locale.startsWith("zh") ? `1 次 · 剩余 ${item.remaining} 次` : `1 visit · ${item.remaining} left` }}</span>
+              <span>{{ locale.startsWith('ar') ? `زيارة واحدة · متبقٍ ${item.remaining}` : locale.startsWith("zh") ? `1 次 · 剩余 ${item.remaining} 次` : `1 visit · ${item.remaining} left` }}</span>
             </div>
             <small v-if="item.spec">{{ item.spec }}</small>
             <p v-if="item.lockedAddress" class="client-order-detail__book-lock">
-              <b>{{ locale.startsWith("zh") ? "沿用锁定地址" : "Keep the locked address" }}</b>
+              <b>{{ locale.startsWith('ar') ? "الإبقاء على العنوان المثبت" : locale.startsWith("zh") ? "沿用锁定地址" : "Keep the locked address" }}</b>
               {{ item.lockedAddress }}
             </p>
           </li>
@@ -861,7 +912,7 @@
 
         <div class="client-order-detail__reschedule-grid">
           <label>
-            <span>{{ locale.startsWith("zh") ? "上门日期" : "Visit date" }}</span>
+            <span>{{ locale.startsWith('ar') ? "تاريخ الزيارة" : locale.startsWith("zh") ? "上门日期" : "Visit date" }}</span>
             <input
               v-if="mobile"
               v-model="bookForm.serviceDate"
@@ -881,12 +932,12 @@
                 :clearable="false"
                 :disabled="bookVisitSubmitting"
                 :disabled-date="isRescheduleDateDisabled"
-                :placeholder="locale.startsWith('zh') ? '请选择日期' : 'Select a date'"
+                :placeholder="locale.startsWith('ar') ? 'اختر تاريخاً' : locale.startsWith('zh') ? '请选择日期' : 'Select a date'"
               />
             </el-config-provider>
           </label>
           <label>
-            <span>{{ locale.startsWith("zh") ? "上门时段" : "Time slot" }}</span>
+            <span>{{ locale.startsWith('ar') ? "الفترة الزمنية" : locale.startsWith("zh") ? "上门时段" : "Time slot" }}</span>
             <select
               v-model.number="bookForm.timeRange"
               :disabled="bookVisitSubmitting || bookTimeLoading"
@@ -908,20 +959,20 @@
         <p v-if="bookTimeError" class="client-order-detail__book-error" role="alert">
           {{ bookTimeError }}
           <button type="button" :disabled="bookTimeLoading" @click="fetchBookAvailableTimes">
-            {{ locale.startsWith("zh") ? "重试" : "Retry" }}
+            {{ locale.startsWith('ar') ? "إعادة المحاولة" : locale.startsWith("zh") ? "重试" : "Retry" }}
           </button>
         </p>
         <template v-if="needsBookAddress">
           <p class="client-order-detail__book-address-hint">
-            {{ locale.startsWith("zh")
+            {{ locale.startsWith('ar') ? "تستخدم الخدمات بلا عنوان مثبت العنوان أدناه. وتحتفظ الخدمات الأخرى بعناوينها." : locale.startsWith("zh")
               ? "尚未锁定地点的服务将使用下面填写的同一地址；已有锁定地点的服务继续使用各自原地址。"
               : "Services without a locked address will use the address below. Other services keep their own addresses." }}
           </p>
           <label v-if="savedAddresses.length" class="client-order-detail__book-field">
-            <span>{{ locale.startsWith("zh") ? "已保存地址" : "Saved address" }}</span>
+            <span>{{ locale.startsWith('ar') ? "عنوان محفوظ" : locale.startsWith("zh") ? "已保存地址" : "Saved address" }}</span>
             <select :disabled="bookVisitSubmitting" @change="applySavedAddress">
               <option value="">
-                {{ locale.startsWith("zh") ? "手动填写" : "Enter manually" }}
+                {{ locale.startsWith('ar') ? "إدخال يدوي" : locale.startsWith("zh") ? "手动填写" : "Enter manually" }}
               </option>
               <option v-for="item in savedAddresses" :key="item.id" :value="item.id">
                 {{ item.address }}
@@ -930,39 +981,39 @@
           </label>
           <div class="client-order-detail__reschedule-grid">
             <label>
-              <span>{{ locale.startsWith("zh") ? "名" : "First name" }}</span>
+              <span>{{ locale.startsWith('ar') ? "الاسم الأول" : locale.startsWith("zh") ? "名" : "First name" }}</span>
               <input v-model.trim="bookForm.firstName" :disabled="bookVisitSubmitting" />
             </label>
             <label>
-              <span>{{ locale.startsWith("zh") ? "姓" : "Last name" }}</span>
+              <span>{{ locale.startsWith('ar') ? "اسم العائلة" : locale.startsWith("zh") ? "姓" : "Last name" }}</span>
               <input v-model.trim="bookForm.lastName" :disabled="bookVisitSubmitting" />
             </label>
           </div>
           <label class="client-order-detail__book-field">
-            <span>{{ locale.startsWith("zh") ? "手机号" : "Phone" }}</span>
+            <span>{{ locale.startsWith('ar') ? "الهاتف" : locale.startsWith("zh") ? "手机号" : "Phone" }}</span>
             <input v-model.trim="bookForm.phone" :disabled="bookVisitSubmitting" />
           </label>
           <label class="client-order-detail__book-field">
-            <span>{{ locale.startsWith("zh") ? "服务地址" : "Service address" }}</span>
+            <span>{{ locale.startsWith('ar') ? "عنوان الخدمة" : locale.startsWith("zh") ? "服务地址" : "Service address" }}</span>
             <input v-model.trim="bookForm.serviceAddress" :disabled="bookVisitSubmitting" />
           </label>
           <div class="client-order-detail__reschedule-grid">
             <label>
-              <span>{{ locale.startsWith("zh") ? "楼栋" : "Building" }}</span>
+              <span>{{ locale.startsWith('ar') ? "المبنى" : locale.startsWith("zh") ? "楼栋" : "Building" }}</span>
               <input v-model.trim="bookForm.building" :disabled="bookVisitSubmitting" />
             </label>
             <label>
-              <span>{{ locale.startsWith("zh") ? "房号" : "Room" }}</span>
+              <span>{{ locale.startsWith('ar') ? "الغرفة" : locale.startsWith("zh") ? "房号" : "Room" }}</span>
               <input v-model.trim="bookForm.roomNo" :disabled="bookVisitSubmitting" />
             </label>
           </div>
           <label class="client-order-detail__book-field">
-            <span>{{ locale.startsWith("zh") ? "社区" : "Community" }}</span>
+            <span>{{ locale.startsWith('ar') ? "المجتمع السكني" : locale.startsWith("zh") ? "社区" : "Community" }}</span>
             <input v-model.trim="bookForm.community" :disabled="bookVisitSubmitting" />
           </label>
         </template>
         <label v-if="needsBookAddress" class="client-order-detail__book-field">
-          <span>{{ locale.startsWith("zh") ? "备注" : "Notes" }}</span>
+          <span>{{ locale.startsWith('ar') ? "ملاحظات" : locale.startsWith("zh") ? "备注" : "Notes" }}</span>
           <input v-model.trim="bookForm.remark" :disabled="bookVisitSubmitting" />
         </label>
 
@@ -975,10 +1026,10 @@
           >
             {{
               bookVisitSubmitting
-                ? locale.startsWith("zh")
+                ? locale.startsWith('ar') ? "جارٍ الإرسال…" : locale.startsWith("zh")
                   ? "提交中…"
                   : "Submitting…"
-                : locale.startsWith("zh")
+                : locale.startsWith('ar') ? "تأكيد الزيارة" : locale.startsWith("zh")
                   ? "确认预约"
                   : "Confirm visit"
             }}
@@ -989,7 +1040,7 @@
             :disabled="bookVisitSubmitting"
             @click="closeBookVisit"
           >
-            {{ locale.startsWith("zh") ? "取消" : "Cancel" }}
+            {{ locale.startsWith('ar') ? "إلغاء" : locale.startsWith("zh") ? "取消" : "Cancel" }}
           </button>
         </div>
       </section>
@@ -999,12 +1050,12 @@
       <span>🛒</span>
       <div>
         <strong>{{
-          locale.startsWith("zh")
+          locale.startsWith('ar') ? `${cartCount} ${cartCount > 1 ? "خدمات" : "خدمة"} بانتظارك في السلة` : locale.startsWith("zh")
             ? `购物车中有 ${cartCount} 项服务`
             : `${cartCount} service${cartCount > 1 ? "s" : ""} waiting in your cart`
         }}</strong
         ><small>{{
-          locale.startsWith("zh")
+          locale.startsWith('ar') ? "أتمم الدفع معاً عندما تكون جاهزاً" : locale.startsWith("zh")
             ? "可一起结算，减少重复填写"
             : "Checkout together when you are ready"
         }}</small>
@@ -1013,16 +1064,18 @@
         type="button"
         @click="router.push({ name: mobile ? 'h5-cart' : 'cart' })"
       >
-        {{ locale.startsWith("zh") ? "查看购物车" : "View Cart" }}
+        {{ locale.startsWith('ar') ? "عرض السلة" : locale.startsWith("zh") ? "查看购物车" : "View Cart" }}
       </button>
     </aside>
   </main>
 </template>
 
 <script setup lang="ts">
+import { pickContentText } from "@/modules/client/locales/supported"
 import { ElMessage } from "element-plus"
 import elLocaleEn from "element-plus/es/locale/lang/en"
 import elLocaleZhCn from "element-plus/es/locale/lang/zh-cn"
+import elLocaleAr from "element-plus/es/locale/lang/ar"
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter } from "vue-router"
@@ -1030,7 +1083,6 @@ import fallbackImage from "@/assets/images/client/kv.png"
 import CancellationPolicyGate from "@/modules/client/components/CancellationPolicyGate.vue"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
-import HomeReturn from "@/modules/h5/components/HomeReturn.vue"
 import {
   cancelOrder,
   cancelPackageFulfillment,
@@ -1039,6 +1091,7 @@ import {
   getAvailableSelectTime,
   getClientAddressList,
   getClientOrderDetail,
+  refreshOrderReceipt,
   getClientProfile,
   getOrderByOrderNo,
   getOrderList,
@@ -1054,6 +1107,7 @@ import {
   type RefundReasonRecord,
 } from "@/modules/client/api"
 import { useCart } from "@/modules/client/composables/useCart"
+import H5BookingRescheduleSheet from "@/modules/h5/components/H5BookingRescheduleSheet.vue"
 import { normalizeRichTextHtml } from "@/modules/client/utils/richText"
 import { loadPackageBookingTimes } from "@/modules/client/utils/package-booking-times"
 import { buildPackageVisitProgress } from "@/modules/client/utils/package-visit-progress"
@@ -1063,6 +1117,7 @@ import {
   formatServiceSchedule,
 } from "@/modules/client/utils/order-date-time"
 import {
+  customerOrderStatus,
   formatContactName,
   localizeOrderText,
   readPurchasedAttachLines,
@@ -1107,8 +1162,11 @@ const refundSummaryFallback = reactive({
 
 // Reschedule dialog state
 const rescheduleDialogVisible = ref(false)
+const manageBookingVisible = ref(false)
 const isRescheduleSubmitting = ref(false)
 const isRescheduleTimeLoading = ref(false)
+const rescheduleTimeFailed = ref(false)
+let rescheduleTimeRequest = 0
 const lastLoadedRescheduleKey = ref("")
 const rescheduleAvailableTimeRecords = ref<any[]>([])
 const rescheduleForm = reactive({
@@ -1132,18 +1190,8 @@ type AvailableTimeRecord = {
   timeRange?: number | string
 }
 
-const preferred = computed(() =>
-  locale.value.startsWith("zh")
-    ? ["zh-CN", "zh", "en"]
-    : ["en", "en-US", "zh-CN"],
-)
-const i18nText = (map?: Record<string, string>, fallback = ""): string => {
-  for (const lang of preferred.value) {
-    const value = map?.[lang]
-    if (value) return value
-  }
-  return Object.values(map || {}).find(Boolean) || fallback
-}
+const i18nText = (map?: Record<string, string>, fallback = ""): string =>
+  pickContentText(map, locale.value, fallback)
 const fallbackRefundReasons: RefundReasonRecord[] = [
   {
     code: "PLANS_CHANGED",
@@ -1219,11 +1267,11 @@ const serviceTitle = computed(() =>
       ? order.value?.packageNameI18n || order.value?.nameI18n
       : order.value?.spuNameI18n,
     isPackageOrder.value
-      ? locale.value.startsWith("zh")
+      ? locale.value.startsWith('ar') ? "باقة" : locale.value.startsWith("zh")
         ? "套餐"
         : "Package"
       : order.value?.spuName ||
-        (locale.value.startsWith("zh") ? "家居服务" : "Home service"),
+        (locale.value.startsWith('ar') ? "خدمة منزلية" : locale.value.startsWith("zh") ? "家居服务" : "Home service"),
   ),
 )
 const serviceDescriptionHtml = computed(() =>
@@ -1240,11 +1288,9 @@ const packageItemViews = computed(() =>
     id: String(item.skuId ?? item.spuId ?? index),
     name: i18nText(
       item.spuNameI18n,
-      locale.value.startsWith("zh") ? "服务" : "Service",
+      locale.value.startsWith('ar') ? "الخدمة" : locale.value.startsWith("zh") ? "服务" : "Service",
     ),
-    times: t("client.home.packages.itemTimes", {
-      count: Number(item.redeemTimes) || 0,
-    }),
+    times: t("client.home.packages.itemTimes", Number(item.redeemTimes) || 0),
   })),
 )
 const singlePackageService = computed(() => {
@@ -1292,18 +1338,18 @@ const packageFulfillmentViews = computed(() =>
       .join(" · ")
     const serviceStatusFallback =
       serviceStatus === 2
-        ? locale.value.startsWith("zh")
+        ? locale.value.startsWith('ar') ? "مكتمل" : locale.value.startsWith("zh")
           ? "已完成"
           : "Completed"
         : serviceStatus === 1
-          ? locale.value.startsWith("zh")
+          ? locale.value.startsWith('ar') ? "وصل" : locale.value.startsWith("zh")
             ? "已到达"
             : "Arrived"
           : serviceStatus === 3
-            ? locale.value.startsWith("zh")
+            ? locale.value.startsWith('ar') ? "في الطريق" : locale.value.startsWith("zh")
               ? "已出发"
               : "On the way"
-            : locale.value.startsWith("zh")
+            : locale.value.startsWith('ar') ? "تم القبول" : locale.value.startsWith("zh")
               ? "已接单"
               : "Accepted"
     const cancelDetail = cancelled
@@ -1333,19 +1379,19 @@ const packageFulfillmentViews = computed(() =>
       canChange: Boolean(fulfillmentNo) && scheduled && !completed && rawStatus.value === 1,
       visitLabel: visitNumber != null
         ? packageVisitLabel(visitNumber)
-        : locale.value.startsWith("zh") ? "套餐上门" : "Package visit",
+        : locale.value.startsWith('ar') ? "زيارة باقة" : locale.value.startsWith("zh") ? "套餐上门" : "Package visit",
       serviceName: i18nText(
         item.spuNameI18n,
-        locale.value.startsWith("zh") ? "套餐服务" : "Package service",
+        locale.value.startsWith('ar') ? "خدمة الباقة" : locale.value.startsWith("zh") ? "套餐服务" : "Package service",
       ),
       statusText: cancelled
-        ? scheduleStatusText || (locale.value.startsWith("zh") ? "已取消" : "Cancelled")
+        ? scheduleStatusText || (locale.value.startsWith('ar') ? "ملغى" : locale.value.startsWith("zh") ? "已取消" : "Cancelled")
         : completed || inProgress
           ? serviceStatusText || serviceStatusFallback
           : scheduled
-            ? scheduleStatusText || (locale.value.startsWith("zh") ? "已预约" : "Scheduled")
+            ? scheduleStatusText || (locale.value.startsWith('ar') ? "مجدول" : locale.value.startsWith("zh") ? "已预约" : "Scheduled")
             : scheduleStatusText ||
-              (locale.value.startsWith("zh") ? "待预约" : "Not scheduled"),
+              (locale.value.startsWith('ar') ? "غير مجدول" : locale.value.startsWith("zh") ? "待预约" : "Not scheduled"),
       statusTone: cancelled
         ? "cancelled"
         : completed
@@ -1359,14 +1405,14 @@ const packageFulfillmentViews = computed(() =>
         ? formatServiceSchedule(
             rawSchedule,
             locale.value,
-            locale.value.startsWith("zh") ? "暂未预约时间" : "Not scheduled yet",
+            locale.value.startsWith('ar') ? "لم يُجدول بعد" : locale.value.startsWith("zh") ? "暂未预约时间" : "Not scheduled yet",
           )
-        : locale.value.startsWith("zh")
+        : locale.value.startsWith('ar') ? "لم يُجدول بعد" : locale.value.startsWith("zh")
           ? "暂未预约时间"
           : "Not scheduled yet",
       addressText:
         addressText ||
-        (locale.value.startsWith("zh") ? "暂未填写服务地址" : "Service address not provided"),
+        (locale.value.startsWith('ar') ? "لم يُدخل عنوان الخدمة" : locale.value.startsWith("zh") ? "暂未填写服务地址" : "Service address not provided"),
       contactText,
       supplierName: String(item.supplierName || "").trim(),
       remark: String(item.remark || "").trim(),
@@ -1401,12 +1447,20 @@ const packageBookableServices = computed(() =>
       const skuId = String(spuBound ? snapshot?.chosenSkuId ?? "" : item.skuId ?? "")
       const specs = item.specI18n?.length ? item.specI18n : snapshot?.specs || snapshot?.specI18n || []
       const spec = specs
-        .map((row) => [i18nText(row.specTypeNameI18n), i18nText(row.specValueNameI18n)].filter(Boolean).join(": "))
+        .map((row) => {
+          const typeName = localizeOrderText(row.specTypeNameI18n, "", locale.value, "type")
+          const valueName = localizeOrderText(row.specValueNameI18n, "", locale.value)
+          if (!valueName) return typeName
+          if (locale.value.startsWith("zh")) return [typeName, valueName].filter(Boolean).join(": ")
+          if (!typeName || typeName.toLowerCase() === valueName.toLowerCase() || valueName.toLowerCase().startsWith(`${typeName.toLowerCase()}:`)) return valueName
+          if (/[\u4e00-\u9fff]/.test(typeName) && !/[\u4e00-\u9fff]/.test(valueName)) return valueName
+          return [typeName, valueName].filter(Boolean).join(": ")
+        })
         .filter(Boolean)
         .join(" / ")
       const name = i18nText(
         item.spuNameI18n,
-        locale.value.startsWith("zh") ? "套餐服务" : "Package service",
+        locale.value.startsWith('ar') ? "خدمة الباقة" : locale.value.startsWith("zh") ? "套餐服务" : "Package service",
       )
       const previousVisit = (order.value?.fulfillmentList || []).find((row) =>
         Number(row.scheduleStatus) !== 2 && String(row.serviceAddress || "").trim()
@@ -1442,34 +1496,46 @@ const canBookPackageVisit = computed(
   () => packageCanSchedule.value && !packageVisitRefreshNeeded.value,
 )
 const packageVisitLabel = (number: number) =>
-  locale.value.startsWith("zh") ? `第 ${number} 次` : `Visit ${number}`
+  locale.value.startsWith('ar') ? `الزيارة ${number}` : locale.value.startsWith("zh") ? `第 ${number} 次` : `Visit ${number}`
+const orderCopy = (en: string, zh: string, ar: string) =>
+  locale.value.startsWith("ar") ? ar : locale.value.startsWith("zh") ? zh : en
 const scheduleVisitLabel = computed(() => {
   const next = packageVisitPlan.value.next
-  const zh = locale.value.startsWith("zh")
-  if (next === null) return zh ? "预约上门" : "Schedule a visit"
-  return zh ? `预约第 ${next} 次` : `Schedule Visit ${next}`
+  if (next === null) return orderCopy("Schedule a visit", "预约上门", "جدولة زيارة")
+  return orderCopy(`Schedule Visit ${next}`, `预约第 ${next} 次`, `جدولة الزيارة ${next}`)
+})
+const packageVisitsHeading = computed(() => {
+  const historyOnly = props.mobile && packageVisitPlan.value.total === 0
+  if (historyOnly) return orderCopy("Visits & fulfilment", "预约与履约记录", "سجل الزيارات")
+  return orderCopy("Package Visits", "套餐预约", "زيارات الباقة")
+})
+const packageVisitTotalText = computed(() => {
+  const total = packageVisitPlan.value.total
+  return orderCopy(
+    `Your package includes ${total} ${total === 1 ? "visit" : "visits"}.`,
+    `您的套餐包含 ${total} 次上门。`,
+    total === 1 ? "تشمل باقتك زيارة واحدة." : `تشمل باقتك ${total} زيارات.`,
+  )
 })
 const packageVisitStats = computed(() => {
-  const zh = locale.value.startsWith("zh")
   const { completed, scheduled, available } = packageVisitPlan.value
   return [
-    { state: "completed", label: zh ? "已完成" : "Completed", count: completed },
-    { state: "scheduled", label: zh ? "已预约" : "Scheduled", count: scheduled },
-    { state: "available", label: zh ? "可预约" : "Available", count: available },
+    { state: "completed", icon: "passed", label: orderCopy("Completed", "已完成", "مكتمل"), count: completed },
+    { state: "scheduled", icon: "calendar-o", label: orderCopy("Scheduled", "已预约", "مجدول"), count: scheduled },
+    { state: "available", icon: "apps-o", label: orderCopy("Available", "可预约", "متاح"), count: available },
   ]
 })
 const visitStepLabel = (visit: ReturnType<typeof buildPackageVisitProgress>["rounds"][number]) => {
-  const zh = locale.value.startsWith("zh")
   switch (visit.state) {
-    case "completed": return zh ? "已完成" : "Completed"
-    case "scheduled": return zh ? "已预约" : "Scheduled"
-    case "partial": return zh ? "部分已预约" : "Partly scheduled"
-    case "pending": return zh ? "待确认" : "Pending"
-    case "unavailable": return zh ? "不可预约" : "Unavailable"
+    case "completed": return orderCopy("Completed", "已完成", "مكتمل")
+    case "scheduled": return orderCopy("Scheduled", "已预约", "مجدول")
+    case "partial": return orderCopy("Partly scheduled", "部分已预约", "مجدول جزئياً")
+    case "pending": return orderCopy("Pending", "待确认", "بانتظار التأكيد")
+    case "unavailable": return orderCopy("Unavailable", "不可预约", "غير متاح")
     case "available":
       return visit.number === packageVisitPlan.value.next
-        ? zh ? "待预约" : "To be scheduled"
-        : zh ? "可预约" : "Available"
+        ? orderCopy("To be scheduled", "待预约", "بانتظار الجدولة")
+        : orderCopy("Available", "可预约", "متاح")
   }
 }
 const packageVisitTrack = ref<HTMLOListElement | null>(null)
@@ -1486,7 +1552,7 @@ const packageServiceSummaries = computed(() =>
     ...line,
     name:
       line.name ||
-      (locale.value.startsWith("zh") ? "套餐服务" : "Package service"),
+      (locale.value.startsWith('ar') ? "خدمة الباقة" : locale.value.startsWith("zh") ? "套餐服务" : "Package service"),
     timesText: packageTimesText(line, (key, count) =>
       t(packageVisitLabels[key], { count }),
     ),
@@ -1536,7 +1602,7 @@ const naturalSpecText = computed(() =>
         .replace(/^(\d+)\s+(?:technicians?|people|persons?)$/i, (_, count) => `${count} person${Number(count) === 1 ? "" : "s"}`)
     })
     .filter(Boolean)
-    .join(locale.value.startsWith("zh") ? "，" : ", "),
+    .join(locale.value.startsWith('ar') ? "، " : locale.value.startsWith("zh") ? "，" : ", "),
 )
 const purchasedAttaches = computed(() =>
   readPurchasedAttachLines(order.value?.attachSelections, locale.value),
@@ -1551,13 +1617,13 @@ const addonChargeLines = computed(() =>
     if (!Number.isFinite(amount)) return []
     const name = i18nText(
       item.attachValueNameI18n,
-      item.attachValueName || (locale.value.startsWith("zh") ? "附加服务" : "Extra service"),
+      item.attachValueName || (locale.value.startsWith('ar') ? "خدمة إضافية" : locale.value.startsWith("zh") ? "附加服务" : "Extra service"),
     )
     const quantity = Number(item.quantity)
     const titled = Number.isFinite(quantity) && quantity > 1 ? `${name} × ${quantity}` : name
     return [{
       key: `${item.addonPaymentId || item.attachValueId || "addon"}-${index}`,
-      label: locale.value.startsWith("zh") ? `加购 ${titled}` : `Extra ${titled}`,
+      label: locale.value.startsWith('ar') ? `إضافة ${titled}` : locale.value.startsWith("zh") ? `加购 ${titled}` : `Extra ${titled}`,
       amountText: formatAed(amount),
     }]
   }),
@@ -1577,12 +1643,11 @@ const couponAmount = (value: unknown) => {
 const campaignCatalog = computed(() => couponAmount(orderCampaign.value?.catalogAmountWithoutTax))
 const campaignDiscount = computed(() => Math.max(0, couponAmount(orderCampaign.value?.discountAmountWithoutTax) || 0))
 const campaignLabel = computed(() => {
-  const zh = locale.value.startsWith("zh")
-  const names = orderCampaign.value?.nameI18n || {}
-  const name = String((zh ? names.zh : names.en) || orderCampaign.value?.name || "").trim()
-  const offers = orderCampaign.value?.offerI18n || {}
-  const offer = String((zh ? offers.zh : offers.en) || orderCampaign.value?.offerText || "").trim()
-  const prefix = zh ? "限时活动（不含税）" : "Limited-time deal excl. VAT"
+  const read = (map: object | null | undefined, fallback = "") =>
+    pickContentText(map as Record<string, string> | null | undefined, locale.value, fallback)
+  const name = read(orderCampaign.value?.nameI18n, String(orderCampaign.value?.name || "").trim())
+  const offer = read(orderCampaign.value?.offerI18n, String(orderCampaign.value?.offerText || "").trim())
+  const prefix = orderCopy("Limited-time deal excl. VAT", "限时活动（不含税）", "عرض لفترة محدودة غير شامل الضريبة")
   return [prefix, name, offer].filter(Boolean).join(" · ")
 })
 const couponOriginal = computed(() => couponAmount(orderCoupon.value?.productOriginalAmount))
@@ -1593,7 +1658,7 @@ const couponPriceLines = computed(() => {
   const zh = locale.value.startsWith("zh")
   return rows.map((line, index) => ({
     key: `${line.lineType || "line"}-${index}`,
-    name: String((zh ? line.name : line.nameEn || line.name) || "").trim() || (zh ? "项目" : "Item"),
+    name: String((zh ? line.name : line.nameEn || line.name) || "").trim() || orderCopy("Item", "项目", "البند"),
     original: couponAmount(line.originalWithTax),
     discounted: couponAmount(line.discountedWithTax),
     discount: couponAmount(line.discountAmount) || 0,
@@ -1601,10 +1666,12 @@ const couponPriceLines = computed(() => {
 })
 const couponLabel = computed(() => {
   const code = String(orderCoupon.value?.couponCode || "").trim()
-  const offer = orderCoupon.value?.offerI18n?.[locale.value.startsWith("zh") ? "zh" : "en"]
-    || orderCoupon.value?.offerText
-    || ""
-  const prefix = locale.value.startsWith("zh") ? "优惠券" : "Voucher"
+  const offer = pickContentText(
+    orderCoupon.value?.offerI18n,
+    locale.value,
+    orderCoupon.value?.offerText || "",
+  )
+  const prefix = locale.value.startsWith('ar') ? "قسيمة" : locale.value.startsWith("zh") ? "优惠券" : "Voucher"
   return [prefix, code, offer].filter(Boolean).join(" · ")
 })
 const couponMatchesTotal = computed(() => {
@@ -1666,8 +1733,9 @@ const normalizedStatus = computed(() => {
     ""
   return `${order.value?.statusName || ""} ${canonical}`.toLowerCase()
 })
-const rawStatus = computed(() => {
-  const value = Number(order.value?.orderStatus)
+const canonicalOrderStatus = computed(() => {
+  const explicit = order.value?.orderStatus ?? order.value?.status
+  const value = explicit == null || String(explicit).trim() === "" ? NaN : Number(explicit)
   if (Number.isFinite(value)) return value
   const text = normalizedStatus.value
   if (
@@ -1683,126 +1751,92 @@ const rawStatus = computed(() => {
   if (
     text.includes("unpaid") ||
     text.includes("待支付") ||
+    text.includes("未支付") ||
+    text.includes("pending payment") ||
     text.includes("draft")
   )
     return 0
-  return 1
+  if (
+    text.includes("confirmed") ||
+    text.includes("已确认") ||
+    text.includes("paid") ||
+    text.includes("已支付") ||
+    text.includes("in progress") ||
+    text.includes("进行中") ||
+    text.includes("action needed") ||
+    text.includes("待服务")
+  ) return 1
+  return null
 })
-const fallbackStatusText = computed(() => {
-  const zh = locale.value.startsWith("zh")
-  const labels: Record<number, string> = zh
-    ? {
-        0: "未支付",
-        1: "已确认",
-        2: "已完成",
-        3: "已取消",
-        4: "退款中",
-        5: "已退款",
-        6: "退款失败",
-      }
-    : {
-        0: "Unpaid",
-        1: "Confirmed",
-        2: "Completed",
-        3: "Cancelled",
-        4: "Refunding",
-        5: "Refunded",
-        6: "Refund Failed",
-      }
-  return labels[rawStatus.value] || (zh ? "未知状态" : "Unknown")
-})
-const teamAssigned = computed(
-  () => {
-    const current = order.value
-    if (!current) return false
-    const supplierId = current.supplierId ?? current.supplier?.id
-    const supplierName =
-      current.supplierName ||
-      current.supplier?.supplierName ||
-      current.supplier?.name ||
-      Object.values(current.supplierNameI18n || {}).find(Boolean) ||
-      ""
-    return Boolean(
-      current.supplierAssigned === true ||
-        current.teamAssigned ||
-        (supplierId !== null && supplierId !== undefined && supplierId !== "") ||
-        String(supplierName).trim() ||
-        normalizedStatus.value.includes("assigned") ||
-        normalizedStatus.value.includes("已分配"),
-    )
-  },
+const rawStatus = computed(() => canonicalOrderStatus.value ?? 1)
+const progressStatus = computed(() => order.value
+  ? customerOrderStatus(order.value, canonicalOrderStatus.value, locale.value)
+  : null,
 )
-const statusText = computed(() => {
-  if (rawStatus.value === 1 && teamAssigned.value) {
-    return locale.value.startsWith("zh") ? "团队已分配" : "Professional Assigned"
-  }
-  return fallbackStatusText.value
-})
+const statusText = computed(() =>
+  progressStatus.value?.label ?? orderCopy("Unknown", "未知状态", "حالة غير معروفة"),
+)
 const statusTone = computed(() => {
-  if (rawStatus.value === 2 || rawStatus.value === 5) return "success"
-  if (rawStatus.value === 6) return "danger"
-  if (rawStatus.value === 3) return "muted"
-  if (rawStatus.value === 0 || rawStatus.value === 4) return "warning"
-  return "primary"
+  switch (progressStatus.value?.state) {
+    case "completed":
+    case "refunded": return "success"
+    case "refund_failed": return "danger"
+    case "cancelled":
+    case "refund_not_issued": return "muted"
+    case "unpaid":
+    case "refunding":
+    case "unable_to_fulfil": return "warning"
+    default: return "primary"
+  }
 })
 const progressIndex = computed(() => {
-  if (rawStatus.value === 2 || rawStatus.value === 3 || rawStatus.value === 5)
-    return 2
-  if (rawStatus.value === 4 || teamAssigned.value) return 1
-  return 0
+  switch (progressStatus.value?.state) {
+    case "completed":
+    case "cancelled":
+    case "refund_not_issued":
+    case "refunded": return 2
+    case "confirmed":
+    case "package_active":
+    case "refunding":
+    case "refund_failed":
+    case "refund_unknown":
+    case "unable_to_fulfil": return 1
+    default: return 0
+  }
 })
 const progressSteps = computed(() => {
-  const zh = locale.value.startsWith("zh")
-  if (rawStatus.value === 4 || rawStatus.value === 5) {
-    return zh
-      ? ["预订已确认", "退款中", "已退款"]
-      : ["Booking Confirmed", "Refunding", "Refunded"]
+  const state = progressStatus.value?.state
+  const firstStep =
+    state === "unpaid" || state == null
+      ? orderCopy("Unpaid", "未支付", "غير مدفوع")
+      : orderCopy("Payment received", "已收到付款", "تم استلام الدفعة")
+  if (state === "refunding" || state === "refunded" || state === "refund_unknown" || state === "refund_failed") {
+    const middle = state === "refund_failed"
+      ? statusText.value
+      : orderCopy("Refunding", "退款中", "جارٍ الاسترداد")
+    return [firstStep, middle, orderCopy("Refunded", "已退款", "تم الاسترداد")]
   }
-  if (rawStatus.value === 3) {
-    return zh
-      ? ["预订已确认", "已取消", "流程结束"]
-      : ["Booking Confirmed", "Cancelled", "Closed"]
+  if (state === "cancelled" || state === "refund_not_issued") {
+    return [
+      firstStep,
+      orderCopy("Cancelled", "已取消", "ملغى"),
+      orderCopy("Closed", "流程结束", "أُغلق"),
+    ]
   }
-  return zh
-    ? ["预订已确认", "团队已分配", "服务已完成"]
-    : ["Booking Confirmed", "Professional Assigned", "Service Completed"]
+  return [
+    firstStep,
+    state === "unable_to_fulfil" || state === "package_active"
+      ? statusText.value
+      : orderCopy("Booking confirmed", "预订已确认", "تم تأكيد الحجز"),
+    orderCopy("Service completed", "服务已完成", "اكتملت الخدمة"),
+  ]
 })
 const statusBoxTitle = computed(
-  () =>
-    `${locale.value.startsWith("zh") ? "状态" : "Status"}: ${statusText.value}`,
+  () => `${orderCopy("Status", "状态", "الحالة")}: ${statusText.value}`,
 )
-const statusBoxMessage = computed(() => {
-  const zh = locale.value.startsWith("zh")
-  if (rawStatus.value === 1 && teamAssigned.value)
-    return zh
-      ? "服务团队已分配，正在为预定时间做准备。"
-      : "Our team has been assigned and is preparing for your scheduled time slot."
-  if (rawStatus.value === 1)
-    return zh
-      ? "预订已确认，我们正在安排服务团队。"
-      : "Your booking is confirmed and we are assigning the service team."
-  if (rawStatus.value === 2)
-    return zh
-      ? "本次服务已完成，感谢您选择 HourX。"
-      : "This service has been completed. Thank you for choosing HourX."
-  if (rawStatus.value === 3)
-    return zh ? "本次预订已取消。" : "This booking has been cancelled."
-  if (rawStatus.value === 4)
-    return zh
-      ? "退款正在处理，请留意后续状态更新。"
-      : "Your refund is being processed. Please watch for the next status update."
-  if (rawStatus.value === 5)
-    return zh ? "退款已处理完成。" : "Your refund has been completed."
-  if (rawStatus.value === 6)
-    return zh
-      ? "退款处理失败，请联系客服协助。"
-      : "The refund could not be completed. Please contact support."
-  return zh
-    ? "请继续完成付款以确认预订。"
-    : "Continue payment to confirm this booking."
-})
+const statusBoxMessage = computed(() => progressStatus.value?.message)
 const addonAction = () =>
-  canAddPaidOrderAddons(order.value, rawStatus.value)
+  canAddPaidOrderAddons(order.value, rawStatus.value, order.value?.serviceDateTime)
     ? [
         {
           key: "add-addons",
@@ -1819,7 +1853,7 @@ const actions = computed(() => {
       ...addonAction(),
       {
         key: "manage-booking",
-        label: locale.value.startsWith("zh") ? "管理预订" : "Manage Booking",
+        label: locale.value.startsWith('ar') ? "إدارة الحجز" : locale.value.startsWith("zh") ? "管理预订" : "Manage Booking",
         tone: "primary",
       },
     ]
@@ -1831,7 +1865,7 @@ const actions = computed(() => {
         ? [
             {
               key: "review",
-              label: locale.value.startsWith("zh")
+              label: locale.value.startsWith('ar') ? "تقييم العميل" : locale.value.startsWith("zh")
                 ? "客户评价"
                 : "Customer Review",
               tone: "secondary",
@@ -1840,7 +1874,7 @@ const actions = computed(() => {
         : []),
       {
         key: "rebook",
-        label: locale.value.startsWith("zh") ? "再次预订" : "Book Again",
+        label: locale.value.startsWith('ar') ? "احجز مرة أخرى" : locale.value.startsWith("zh") ? "再次预订" : "Book Again",
         tone: "primary",
       },
     ]
@@ -1850,7 +1884,7 @@ const actions = computed(() => {
         ? [
             {
               key: "review",
-              label: locale.value.startsWith("zh")
+              label: locale.value.startsWith('ar') ? "تقييم العميل" : locale.value.startsWith("zh")
                 ? "客户评价"
                 : "Customer Review",
               tone: "secondary",
@@ -1859,7 +1893,7 @@ const actions = computed(() => {
         : []),
       {
         key: "rebook",
-        label: locale.value.startsWith("zh") ? "再次预订" : "Book Again",
+        label: locale.value.startsWith('ar') ? "احجز مرة أخرى" : locale.value.startsWith("zh") ? "再次预订" : "Book Again",
         tone: "primary",
       },
     ]
@@ -1867,7 +1901,7 @@ const actions = computed(() => {
     return [
       {
         key: "rebook",
-        label: locale.value.startsWith("zh") ? "再次预订" : "Book Again",
+        label: locale.value.startsWith('ar') ? "احجز مرة أخرى" : locale.value.startsWith("zh") ? "再次预订" : "Book Again",
         tone: "primary",
       },
     ]
@@ -1882,11 +1916,11 @@ const visibleActions = computed(() =>
     return true
   }),
 )
-const canAddExtra = computed(() => canAddPaidOrderAddons(order.value, rawStatus.value))
+const canAddExtra = computed(() => canAddPaidOrderAddons(order.value, rawStatus.value, order.value?.serviceDateTime))
 
 const displayValue = (value?: string) =>
   String(value || "").trim() ||
-  (locale.value.startsWith("zh") ? "暂无" : "Not provided")
+  (locale.value.startsWith('ar') ? "غير متوفر" : locale.value.startsWith("zh") ? "暂无" : "Not provided")
 const formatAed = (value?: number | string) =>
   `AED ${Number(value || 0).toFixed(2)}`
 const orderEmail = computed(() => {
@@ -1900,6 +1934,27 @@ const orderEmail = computed(() => {
       "",
   ).trim()
 })
+const receiptOpening = ref(false)
+const openPaymentReceipt = async () => {
+  if (receiptOpening.value) return
+  const current = order.value
+  const orderNo = String(current?.orderNo || "").trim()
+  const orderId = current?.orderId
+  if (!orderNo && (orderId == null || String(orderId).trim() === "")) return
+  receiptOpening.value = true
+  try {
+    const url = await refreshOrderReceipt(orderNo, orderId)
+    if (!url) {
+      ElMessage.warning(locale.value.startsWith("zh") ? "暂时没有可打开的收据" : locale.value.startsWith("ar") ? "لا يوجد إيصال متاح" : "No receipt is available yet")
+      return
+    }
+    window.open(url, "_blank", "noopener")
+  } catch {
+    ElMessage.error(locale.value.startsWith("zh") ? "收据链接刷新失败" : locale.value.startsWith("ar") ? "تعذّر تحديث الإيصال" : "Could not refresh the receipt")
+  } finally {
+    receiptOpening.value = false
+  }
+}
 const formattedServiceSchedule = computed(() =>
   formatServiceSchedule(
     order.value?.serviceDateTime,
@@ -1911,7 +1966,7 @@ const formattedCreatedAt = computed(() =>
   formatCreatedAt(order.value?.createTime, locale.value, displayValue()),
 )
 const paymentSummaryLabel = computed(() =>
-  locale.value.startsWith("zh") ? "支付信息" : "Payment Method",
+  locale.value.startsWith('ar') ? "طريقة الدفع" : locale.value.startsWith("zh") ? "支付信息" : "Payment Method",
 )
 const paymentSummaryText = computed(() => {
   const current = order.value as
@@ -1923,19 +1978,19 @@ const paymentSummaryText = computed(() => {
     | null
   const detail = String(current?.paymentMethodDetail || "").trim()
   if (detail) {
-    return locale.value.startsWith("zh") ? `通过 ${detail} 支付` : `Paid via ${detail}`
+    return locale.value.startsWith('ar') ? `دُفع عبر ${detail}` : locale.value.startsWith("zh") ? `通过 ${detail} 支付` : `Paid via ${detail}`
   }
   const brand = String(current?.cardBrand || "").trim()
   const last4 = String(current?.cardLast4 || "").trim()
   if (last4) {
     const card = `${brand ? `${brand.charAt(0).toUpperCase()}${brand.slice(1).toLowerCase()} ` : ""}•••• ${last4}`
-    return locale.value.startsWith("zh") ? `通过 ${card} 支付` : `Paid via ${card}`
+    return locale.value.startsWith('ar') ? `دُفع عبر ${card}` : locale.value.startsWith("zh") ? `通过 ${card} 支付` : `Paid via ${card}`
   }
 
   const method = String(current?.paymentMethod || "").trim()
   const normalized = method.toLowerCase().replace(/[\s-]+/g, "_")
   if (!normalized || normalized === "stripe") {
-    return locale.value.startsWith("zh")
+    return locale.value.startsWith('ar') ? "تمت معالجة الدفع بأمان عبر Stripe" : locale.value.startsWith("zh")
       ? "支付由 Stripe 安全处理"
       : "Payment processed securely by Stripe"
   }
@@ -1951,7 +2006,7 @@ const paymentSummaryText = computed(() => {
       .filter(Boolean)
       .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1).toLowerCase()}`)
       .join(" ")
-  return locale.value.startsWith("zh")
+  return locale.value.startsWith('ar') ? `دُفع عبر ${methodLabel}` : locale.value.startsWith("zh")
     ? `通过 ${methodLabel} 支付`
     : `Paid via ${methodLabel}`
 })
@@ -1963,15 +2018,19 @@ const closeReview = () => {
   if (!reviewSubmitting.value) reviewDialogVisible.value = false
 }
 const reviewRatingLabel = computed(() => {
-  const labels = locale.value.startsWith("zh")
-    ? ["", "较差", "一般", "满意", "很好", "非常满意"]
-    : ["", "Poor", "Fair", "Good", "Very good", "Excellent"]
+  const labels = locale.value.startsWith("ar")
+    ? ["", "ضعيف", "مقبول", "جيد", "جيد جداً", "ممتاز"]
+    : locale.value.startsWith("zh")
+      ? ["", "较差", "一般", "满意", "很好", "非常满意"]
+      : ["", "Poor", "Fair", "Good", "Very good", "Excellent"]
   return labels[Math.round(reviewRating.value)] || ""
 })
 const reviewTagOptions = computed(() =>
-  locale.value.startsWith("zh")
-    ? ["准时到达", "服务专业", "沟通顺畅", "细致认真", "物有所值"]
-    : [
+  locale.value.startsWith("ar")
+    ? ["في الموعد", "خدمة احترافية", "تواصل ممتاز", "اهتمام بالتفاصيل", "قيمة جيدة"]
+    : locale.value.startsWith("zh")
+      ? ["准时到达", "服务专业", "沟通顺畅", "细致认真", "物有所值"]
+      : [
         "On time",
         "Professional",
         "Great communication",
@@ -1994,7 +2053,7 @@ const openFeedback = () => {
 const submitFeedback = async () => {
   if (reviewSubmitting.value || !order.value?.orderNo) return
   if (reviewRating.value < 1) {
-    reviewError.value = locale.value.startsWith("zh")
+    reviewError.value = locale.value.startsWith('ar') ? "يرجى اختيار تقييم من نجمة إلى 5 نجوم." : locale.value.startsWith("zh")
       ? "请选择 1–5 星评分。"
       : "Please select a 1–5 star rating."
     return
@@ -2004,7 +2063,7 @@ const submitFeedback = async () => {
     .filter(Boolean)
     .join(" — ")
   if (!content) {
-    reviewError.value = locale.value.startsWith("zh")
+    reviewError.value = locale.value.startsWith('ar') ? "يرجى اختيار وسم أو كتابة تقييم قصير." : locale.value.startsWith("zh")
       ? "请选择评价标签或填写评价内容。"
       : "Please select a feedback tag or write a short review."
     return
@@ -2022,7 +2081,7 @@ const submitFeedback = async () => {
   } catch (error: any) {
     reviewError.value =
       error?.message ||
-      (locale.value.startsWith("zh")
+      (locale.value.startsWith('ar') ? "تعذر إرسال التقييم. يرجى المحاولة مرة أخرى." : locale.value.startsWith("zh")
         ? "评价提交失败，请稍后重试。"
         : "Unable to submit your review. Please try again.")
   } finally {
@@ -2032,7 +2091,7 @@ const submitFeedback = async () => {
 
 // Reschedule computed & functions
 const rescheduleDatePickerLocale = computed(() =>
-  locale.value.startsWith("zh") ? elLocaleZhCn : elLocaleEn,
+  locale.value.startsWith("ar") ? elLocaleAr : locale.value.startsWith("zh") ? elLocaleZhCn : elLocaleEn,
 )
 const minRescheduleDate = computed(() => {
   const today = new Date()
@@ -2074,14 +2133,14 @@ const selectableRescheduleTimeOptions = computed(() =>
 )
 const rescheduleTimePlaceholder = computed(() => {
   if (!rescheduleForm.serviceTime)
-    return locale.value.startsWith("zh")
+    return locale.value.startsWith('ar') ? "يرجى اختيار التاريخ أولاً" : locale.value.startsWith("zh")
       ? "请先选择日期"
       : "Please select a date first"
   if (isRescheduleTimeLoading.value)
-    return locale.value.startsWith("zh") ? "时间加载中…" : "Loading times…"
+    return locale.value.startsWith('ar') ? "جارٍ تحميل الأوقات…" : locale.value.startsWith("zh") ? "时间加载中…" : "Loading times…"
   if (!selectableRescheduleTimeOptions.value.length)
-    return locale.value.startsWith("zh") ? "暂无可选时间" : "No available times"
-  return locale.value.startsWith("zh") ? "请选择时段" : "Select a time slot"
+    return locale.value.startsWith('ar') ? "لا توجد أوقات متاحة" : locale.value.startsWith("zh") ? "暂无可选时间" : "No available times"
+  return locale.value.startsWith('ar') ? "اختر فترة زمنية" : locale.value.startsWith("zh") ? "请选择时段" : "Select a time slot"
 })
 const fetchRescheduleAvailableTimes = async () => {
   const serviceTime = rescheduleForm.serviceTime.trim()
@@ -2093,20 +2152,25 @@ const fetchRescheduleAvailableTimes = async () => {
     rescheduleAvailableTimeRecords.value.length
   )
     return
+  const request = ++rescheduleTimeRequest
   isRescheduleTimeLoading.value = true
+  rescheduleTimeFailed.value = false
   try {
     const payload = await getAvailableSelectTime({
       spuId: Number.isFinite(Number(spuId)) ? Number(spuId) : spuId,
       serviceTime,
     })
+    if (request !== rescheduleTimeRequest) return
     rescheduleAvailableTimeRecords.value = Array.isArray(payload) ? payload : []
     lastLoadedRescheduleKey.value = cacheKey
   } catch (error) {
+    if (request !== rescheduleTimeRequest) return
+    rescheduleTimeFailed.value = true
     console.error("load reschedule available time failed:", error)
     rescheduleAvailableTimeRecords.value = []
     lastLoadedRescheduleKey.value = ""
   } finally {
-    isRescheduleTimeLoading.value = false
+    if (request === rescheduleTimeRequest) isRescheduleTimeLoading.value = false
   }
 }
 const handleRescheduleDateChange = () => {
@@ -2115,10 +2179,15 @@ const handleRescheduleDateChange = () => {
   lastLoadedRescheduleKey.value = ""
   void fetchRescheduleAvailableTimes()
 }
+const changeMobileRescheduleDate = (date: string) => {
+  if (date === rescheduleForm.serviceTime) return
+  rescheduleForm.serviceTime = date
+  handleRescheduleDateChange()
+}
 const handleRescheduleTimeOpen = () => {
   if (!rescheduleForm.serviceTime) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر تاريخ الخدمة الجديد أولاً" : locale.value.startsWith("zh")
         ? "请先选择新的服务日期"
         : "Select a new service date first",
     )
@@ -2127,6 +2196,7 @@ const handleRescheduleTimeOpen = () => {
   void fetchRescheduleAvailableTimes()
 }
 const openReschedule = () => {
+  manageBookingVisible.value = false
   const rawSchedule = String(order.value?.serviceDateTime || "").trim()
   const dateMatch = /\d{4}-\d{2}-\d{2}/.exec(rawSchedule)
   const timeMatch = /(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})/.exec(rawSchedule)
@@ -2138,7 +2208,9 @@ const openReschedule = () => {
   rescheduleForm.currentTimeText = timeMatch
     ? `${timeMatch[1]}-${timeMatch[2]}`
     : ""
-  rescheduleForm.serviceTime = rescheduleForm.currentServiceDate
+  rescheduleForm.serviceTime = rescheduleForm.currentServiceDate >= minRescheduleDate.value || !props.mobile
+    ? rescheduleForm.currentServiceDate
+    : minRescheduleDate.value
   rescheduleForm.timeRange = null
   rescheduleAvailableTimeRecords.value = []
   lastLoadedRescheduleKey.value = ""
@@ -2159,7 +2231,9 @@ const openVisitReschedule = (visit: {
   rescheduleForm.summaryText = visit.scheduleText
   rescheduleForm.currentServiceDate = visit.serviceDate
   rescheduleForm.currentTimeText = visit.currentTimeText
-  rescheduleForm.serviceTime = visit.serviceDate
+  rescheduleForm.serviceTime = visit.serviceDate >= minRescheduleDate.value || !props.mobile
+    ? visit.serviceDate
+    : minRescheduleDate.value
   rescheduleForm.timeRange = null
   rescheduleAvailableTimeRecords.value = []
   lastLoadedRescheduleKey.value = ""
@@ -2169,7 +2243,7 @@ const openVisitReschedule = (visit: {
 const cancelVisit = async (visit: { fulfillmentNo: string; visitLabel: string }) => {
   if (!visit.fulfillmentNo || visitCancelling.value) return
   const confirmed = window.confirm(
-    locale.value.startsWith("zh")
+    locale.value.startsWith('ar') ? `إلغاء ${visit.visitLabel}؟ تُلغى هذه الزيارة فقط ويُتاح موعدها من جديد.` : locale.value.startsWith("zh")
       ? `取消${visit.visitLabel}？只取消这一次，次数会退回。`
       : `Cancel ${visit.visitLabel}? Only this visit is cancelled, and its booking is released.`,
   )
@@ -2178,24 +2252,30 @@ const cancelVisit = async (visit: { fulfillmentNo: string; visitLabel: string })
   try {
     await cancelPackageFulfillment({
       fulfillmentNo: visit.fulfillmentNo,
-      cancelReason: locale.value.startsWith("zh") ? "客户取消这次上门" : "Customer cancelled this visit",
+      cancelReason: locale.value.startsWith('ar') ? "ألغى العميل هذه الزيارة" : locale.value.startsWith("zh") ? "客户取消这次上门" : "Customer cancelled this visit",
     })
     ElMessage.success(
-      locale.value.startsWith("zh") ? "这次上门已取消" : "This visit has been cancelled",
+      locale.value.startsWith('ar') ? "تم إلغاء هذه الزيارة" : locale.value.startsWith("zh") ? "这次上门已取消" : "This visit has been cancelled",
     )
     const orderNo = String(route.params.orderNo || "").trim()
     order.value = await loadOrderRecord(orderNo)
   } catch (error: any) {
     ElMessage.error(
       error?.message ||
-        (locale.value.startsWith("zh") ? "取消失败，请稍后重试" : "Unable to cancel this visit."),
+        (locale.value.startsWith('ar') ? "تعذر إلغاء هذه الزيارة." : locale.value.startsWith("zh") ? "取消失败，请稍后重试" : "Unable to cancel this visit."),
     )
   } finally {
     visitCancelling.value = ""
   }
 }
 const closeReschedule = () => {
-  if (!isRescheduleSubmitting.value) rescheduleDialogVisible.value = false
+  if (isRescheduleSubmitting.value) return
+  manageBookingVisible.value = false
+  rescheduleDialogVisible.value = false
+}
+const openMobileRefund = () => {
+  closeReschedule()
+  void cancelFromManage()
 }
 const loadOrderRecord = async (orderNo: string): Promise<OrderListRecord | null> => {
   if (!orderNo) return null
@@ -2229,7 +2309,7 @@ const submitReschedule = async () => {
   if (isRescheduleSubmitting.value) return
   if (!rescheduleForm.serviceTime) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر تاريخ خدمة جديد" : locale.value.startsWith("zh")
         ? "请选择新的服务日期"
         : "Select a new service date",
     )
@@ -2237,7 +2317,7 @@ const submitReschedule = async () => {
   }
   if (!rescheduleForm.timeRange) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر فترة زمنية جديدة" : locale.value.startsWith("zh")
         ? "请选择新的服务时段"
         : "Select a new time slot",
     )
@@ -2248,7 +2328,7 @@ const submitReschedule = async () => {
   )
   if (selectedSlot?.isCurrent) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر فترة مختلفة عن الموعد الحالي" : locale.value.startsWith("zh")
         ? "请选择不同于当前安排的新时段"
         : "Choose a time slot different from the current schedule",
     )
@@ -2271,7 +2351,7 @@ const submitReschedule = async () => {
     }
     rescheduleDialogVisible.value = false
     ElMessage.success(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "تمت إعادة جدولة خدمتك" : locale.value.startsWith("zh")
         ? "服务时间已更新"
         : "Your service has been rescheduled",
     )
@@ -2288,7 +2368,7 @@ const submitReschedule = async () => {
   } catch (error: any) {
     ElMessage.error(
       error?.message ||
-        (locale.value.startsWith("zh")
+        (locale.value.startsWith('ar') ? "تعذرت إعادة الجدولة. يرجى اختيار وقت آخر." : locale.value.startsWith("zh")
           ? "改期失败，请重新选择服务时间"
           : "Unable to reschedule. Please choose another time."),
     )
@@ -2328,7 +2408,7 @@ const cancelFromManage = async () => {
     if (!check?.canRefund && !check?.canCancelWithoutRefund) {
       ElMessage.warning(
         i18nText(check?.cannotRefundReason) ||
-          (locale.value.startsWith("zh")
+          (locale.value.startsWith('ar') ? "لا يمكن إلغاء هذا الحجز حالياً" : locale.value.startsWith("zh")
             ? "该订单当前不可取消"
             : "This booking cannot currently be cancelled"),
       )
@@ -2340,7 +2420,7 @@ const cancelFromManage = async () => {
     if (check.canRefund) {
       const refundAmount = await getOrderRefundAmount(orderNo)
       if (!refundAmount) throw new Error(
-        locale.value.startsWith("zh") ? "无法获取退款金额" : "Unable to load refund amount",
+        locale.value.startsWith('ar') ? "تعذر تحميل مبلغ الاسترداد" : locale.value.startsWith("zh") ? "无法获取退款金额" : "Unable to load refund amount",
       )
       cancelForm.amountText = formatAed(refundAmount.refundAmount)
       cancelForm.handlingFeeText = formatAed(refundAmount.handlingFee)
@@ -2355,7 +2435,7 @@ const cancelFromManage = async () => {
   } catch (error: any) {
     ElMessage.error(
       error?.message ||
-        (locale.value.startsWith("zh")
+        (locale.value.startsWith('ar') ? "تعذر التحقق من إمكانية الإلغاء" : locale.value.startsWith("zh")
           ? "无法检查取消资格"
           : "Unable to check cancellation eligibility"),
     )
@@ -2375,7 +2455,7 @@ const submitCancellation = async () => {
   if (!orderNo || !selectedReason) return
   if (selectedReason.remarkRequired && !otherReason) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "يرجى إخبارنا بسبب الإلغاء" : locale.value.startsWith("zh")
         ? "请填写取消原因"
         : "Please tell us why you are cancelling",
     )
@@ -2402,7 +2482,7 @@ const submitCancellation = async () => {
   } catch (error: any) {
     ElMessage.error(
       error?.message ||
-        (locale.value.startsWith("zh")
+        (locale.value.startsWith('ar') ? "تعذر الإلغاء. يرجى المحاولة مرة أخرى." : locale.value.startsWith("zh")
           ? "取消失败，请稍后重试"
           : "Unable to cancel. Please try again."),
     )
@@ -2454,16 +2534,16 @@ const bookTimeReady = computed(() => {
 })
 const bookTimePlaceholder = computed(() => {
   if (!bookForm.serviceDate)
-    return locale.value.startsWith("zh")
+    return locale.value.startsWith('ar') ? "يرجى اختيار التاريخ أولاً" : locale.value.startsWith("zh")
       ? "请先选择日期"
       : "Please select a date first"
   if (bookTimeLoading.value)
-    return locale.value.startsWith("zh") ? "时间加载中…" : "Loading times…"
+    return locale.value.startsWith('ar') ? "جارٍ تحميل الأوقات…" : locale.value.startsWith("zh") ? "时间加载中…" : "Loading times…"
   if (bookTimeError.value)
-    return locale.value.startsWith("zh") ? "时间加载失败，请重试" : "Unable to load times. Retry."
+    return locale.value.startsWith('ar') ? "تعذر تحميل الأوقات. أعد المحاولة." : locale.value.startsWith("zh") ? "时间加载失败，请重试" : "Unable to load times. Retry."
   if (!bookTimeOptions.value.length)
-    return locale.value.startsWith("zh") ? "暂无可选时间" : "No available times"
-  return locale.value.startsWith("zh") ? "请选择时段" : "Select a time slot"
+    return locale.value.startsWith('ar') ? "لا توجد أوقات متاحة" : locale.value.startsWith("zh") ? "暂无可选时间" : "No available times"
+  return locale.value.startsWith('ar') ? "اختر فترة زمنية" : locale.value.startsWith("zh") ? "请选择时段" : "Select a time slot"
 })
 const clearBookContact = () => {
   bookForm.firstName = ""
@@ -2508,7 +2588,7 @@ const fetchBookAvailableTimes = async () => {
     console.error("load package visit times failed:", error)
     bookTimeOptions.value = []
     lastBookTimeKey.value = ""
-    bookTimeError.value = locale.value.startsWith("zh")
+    bookTimeError.value = locale.value.startsWith('ar') ? "تعذر تحميل الأوقات لكل الخدمات. يرجى إعادة المحاولة." : locale.value.startsWith("zh")
       ? "无法加载所有服务共同可约的时段，请重试。"
       : "Unable to load time slots for all services. Please retry."
   } finally {
@@ -2601,19 +2681,19 @@ const submitBookVisit = async () => {
   if (bookVisitSubmitting.value) return
   if (!bookVisitVisible.value || !canBookPackageVisit.value) {
     ElMessage.warning(
-      locale.value.startsWith("zh") ? "当前没有可预约的套餐服务" : "No package services are available to book",
+      locale.value.startsWith('ar') ? "لا توجد خدمات باقة متاحة للحجز" : locale.value.startsWith("zh") ? "当前没有可预约的套餐服务" : "No package services are available to book",
     )
     return
   }
   if (!bookForm.serviceDate) {
     ElMessage.warning(
-      locale.value.startsWith("zh") ? "请选择上门日期" : "Select a visit date",
+      locale.value.startsWith('ar') ? "اختر تاريخ الزيارة" : locale.value.startsWith("zh") ? "请选择上门日期" : "Select a visit date",
     )
     return
   }
   if (!bookForm.timeRange) {
     ElMessage.warning(
-      locale.value.startsWith("zh") ? "请选择上门时段" : "Select a time slot",
+      locale.value.startsWith('ar') ? "اختر فترة زمنية" : locale.value.startsWith("zh") ? "请选择上门时段" : "Select a time slot",
     )
     return
   }
@@ -2623,7 +2703,7 @@ const submitBookVisit = async () => {
   if (bookTimeLoading.value || bookTimeError.value || !selectedSlot?.available
     || !bookTimeContextKey.value || lastBookTimeKey.value !== bookTimeContextKey.value) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "انتظر اكتمال تحميل أوقات كل الخدمات ثم اختر فترة متاحة" : locale.value.startsWith("zh")
         ? "请等待所有服务时段加载完成，并选择有效时段"
         : "Wait for all service times to load and select an available slot",
     )
@@ -2634,7 +2714,7 @@ const submitBookVisit = async () => {
     (!bookForm.firstName || !bookForm.phone || !bookForm.serviceAddress)
   ) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "أدخل الاسم والهاتف وعنوان الزيارة" : locale.value.startsWith("zh")
         ? "请填写姓名、手机号和上门地址"
         : "Enter the name, phone and visit address",
     )
@@ -2662,9 +2742,11 @@ const submitBookVisit = async () => {
     })
     if (String(route.params.orderNo || "").trim() !== orderNo) return
     ElMessage.success(
-      locale.value.startsWith("zh")
-        ? `已预约上门${fulfillmentNo ? `：${fulfillmentNo}` : ""}`
-        : `Visit booked${fulfillmentNo ? `: ${fulfillmentNo}` : ""}`,
+      locale.value.startsWith("ar")
+        ? `تم حجز الزيارة${fulfillmentNo ? `: ${fulfillmentNo}` : ""}`
+        : locale.value.startsWith("zh")
+          ? `已预约上门${fulfillmentNo ? `：${fulfillmentNo}` : ""}`
+          : `Visit booked${fulfillmentNo ? `: ${fulfillmentNo}` : ""}`,
     )
     packageVisitRefreshNeeded.value = true
     bookVisitVisible.value = false
@@ -2672,7 +2754,7 @@ const submitBookVisit = async () => {
   } catch (error: any) {
     ElMessage.error(
       error?.message ||
-        (locale.value.startsWith("zh")
+        (locale.value.startsWith('ar') ? "تعذر حجز هذه الزيارة. يرجى المحاولة مرة أخرى." : locale.value.startsWith("zh")
           ? "预约失败，请稍后重试"
           : "Unable to book this visit. Please try again."),
     )
@@ -2714,8 +2796,8 @@ const runAction = (action: string) => {
     return
   }
   if (action === "manage-booking") {
-    openReschedule()
-    return
+    if (props.mobile) manageBookingVisible.value = true
+    else openReschedule()
   }
 }
 
@@ -3043,6 +3125,11 @@ onMounted(async () => {
   gap: 24px;
   min-width: 0;
 }
+.client-order-detail--mobile .client-order-detail__grid,
+.client-order-detail--mobile .client-order-detail__column {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
 .client-order-detail__panel {
   min-width: 0;
   padding: 24px;
@@ -3072,6 +3159,28 @@ onMounted(async () => {
 .client-order-detail__visits-header h2 {
   margin: 0 0 5px;
   font: 700 var(--hourx-client-size-card)/1.3 var(--hourx-client-heading-font);
+}
+.client-order-detail__included-validity {
+  margin: 12px 0 0;
+  color: var(--hourx-client-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.client-order-detail__included-services {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.client-order-detail__included-services li {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.client-order-detail__included-services span {
+  color: var(--hourx-client-muted);
+  font-size: 0.8125rem;
 }
 .client-order-detail__visit-count {
   margin: 0;
@@ -3118,6 +3227,17 @@ onMounted(async () => {
   font-size: 1.25rem;
   font-weight: 800;
   line-height: 1.2;
+}
+.client-order-detail--mobile .client-order-detail__visit-stats > div {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  text-align: center;
+  padding-inline: 5px;
+}
+.client-order-detail--mobile .client-order-detail__visit-stats :deep(.van-icon) {
+  margin-bottom: 4px;
+  font-size: 1rem;
 }
 .client-order-detail__visit-track {
   position: relative;
@@ -3332,6 +3452,13 @@ onMounted(async () => {
   border-radius: 16px;
   background: linear-gradient(145deg, #ffffff, #fbfcfe);
 }
+.client-order-detail--mobile .client-order-detail__fulfillment-list {
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 12px;
+}
+.client-order-detail--mobile .client-order-detail__fulfillment-card {
+  background: #fff;
+}
 .client-order-detail__fulfillment-card > header {
   display: grid;
   gap: 9px;
@@ -3481,6 +3608,13 @@ onMounted(async () => {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+.client-order-detail--mobile .client-order-detail__visit-actions > .client-order-detail__book-visit {
+  min-height: 3rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: var(--hourx-client-text);
+  color: #fff;
+}
 .client-order-detail__visit-actions button.is-danger {
   border-color: #fecaca;
   color: #b91c1c;
@@ -3604,7 +3738,7 @@ onMounted(async () => {
   display: grid;
   gap: 2px;
   margin: 0;
-  text-align: right;
+  text-align: end;
 }
 .client-order-detail__attaches dl div {
   display: flex;
@@ -3677,7 +3811,7 @@ onMounted(async () => {
   color: var(--hourx-client-text);
   font-size: var(--hourx-client-size-action);
   font-weight: 600;
-  text-align: right;
+  text-align: end;
   overflow-wrap: anywhere;
 }
 .client-order-detail__info-list .is-total {
@@ -3715,17 +3849,17 @@ onMounted(async () => {
   gap: 12px;
   padding: 2px 0;
   border: 0;
-  text-align: right;
+  text-align: end;
 }
 .client-order-detail__price-lines td::before {
   content: attr(data-label);
   color: #6b7a90;
   font-weight: 600;
-  text-align: left;
+  text-align: start;
 }
 .client-order-detail__price-lines td:first-child {
   font-weight: 700;
-  text-align: left;
+  text-align: start;
 }
 .client-order-detail__price-lines td:first-child::before {
   content: none;
@@ -3796,6 +3930,34 @@ onMounted(async () => {
   border: 1px solid #fee2e2;
   background: #fff;
   color: #b42318;
+}
+.client-order-detail__receipt-link {
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1769c2;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.client-order-detail__receipt-actions {
+  justify-content: stretch;
+}
+.client-order-detail__receipt-actions button {
+  flex: 1 1 8.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.client-order-detail__receipt-actions .primary {
+  background: var(--hourx-client-text);
+  color: #fff;
+}
+.client-order-detail__receipt-actions .secondary {
+  border: 1px solid var(--hourx-client-border);
+  background: #fff;
+  color: var(--hourx-client-text);
 }
 .client-order-detail__cart-bar {
   position: fixed;
@@ -3953,7 +4115,7 @@ onMounted(async () => {
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  text-align: left;
+  text-align: start;
   text-transform: uppercase;
 }
 .client-order-detail__review-rating-label {
@@ -3964,7 +4126,7 @@ onMounted(async () => {
   text-align: center;
 }
 .client-order-detail__review-tag-field {
-  text-align: left;
+  text-align: start;
 }
 .client-order-detail__review-tags {
   display: flex;
@@ -4004,7 +4166,7 @@ onMounted(async () => {
   display: block;
   margin-top: 5px;
   color: #94a3b8;
-  text-align: right;
+  text-align: end;
 }
 .client-order-detail__review-dialog .client-order-detail__review-error {
   margin: 8px 0 0;
@@ -4030,7 +4192,7 @@ onMounted(async () => {
   width: min(620px, 100%);
   max-height: calc(100dvh - 36px);
   overflow-y: auto;
-  text-align: left;
+  text-align: start;
 }
 .client-order-detail__cancel-dialog > h2,
 .client-order-detail__cancel-dialog > p,
@@ -4207,7 +4369,7 @@ onMounted(async () => {
   .client-order-detail__attaches dl,
   .client-order-detail__attaches dl div {
     justify-content: flex-start;
-    text-align: left;
+    text-align: start;
   }
   .client-order-detail__info-list > div {
     grid-template-columns: 92px minmax(0, 1fr);
@@ -4254,7 +4416,7 @@ onMounted(async () => {
 .client-order-detail__reschedule-dialog {
   width: min(520px, 100%);
   max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  text-align: left;
+  text-align: start;
 }
 .client-order-detail__reschedule-dialog > .client-order-detail__review-kicker,
 .client-order-detail__reschedule-dialog > h2 {

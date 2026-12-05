@@ -21,7 +21,7 @@
                 <span>{{ items.length }}</span>
               </button>
             </div>
-            <p>{{ isLoading ? (locale === 'zh' ? '正在同步购物车…' : 'Syncing cart…') : (locale === 'zh' ? '购物车项目保留 20 分钟' : 'Cart items are reserved for 20 minutes') }}</p>
+            <p>{{ isLoading ? (locale.startsWith('ar') ? 'جارٍ مزامنة السلة…' : locale === 'zh' ? '正在同步购物车…' : 'Syncing cart…') : (locale.startsWith('ar') ? 'تُحجز عناصر السلة لمدة 20 دقيقة' : locale === 'zh' ? '购物车项目保留 20 分钟' : 'Cart items are reserved for 20 minutes') }}</p>
           </div>
 
           <div class="cart-group">
@@ -224,6 +224,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { pickContentText } from '@/modules/client/locales/supported';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -301,17 +302,8 @@ const promoNotice = computed(() => (
   promoDropped.value ? t('client.productDetail.booking.promoRemoved') : ''
 ));
 
-const pickLocalizedText = (value?: CartLocalizedText, fallback = '') => {
-  const source = value || {};
-  const preferred = locale.value === 'zh'
-    ? ['zh-CN', 'zh', 'en', 'en-US']
-    : ['en', 'en-US', 'zh-CN', 'zh'];
-  for (const lang of preferred) {
-    const text = source[lang];
-    if (typeof text === 'string' && text.trim()) return text.trim();
-  }
-  return Object.values(source).find((text) => typeof text === 'string' && text.trim()) || fallback;
-};
+const pickLocalizedText = (value?: CartLocalizedText, fallback = '') =>
+  pickContentText(value, locale.value, fallback);
 
 const itemTitle = (item: CartItem) => pickLocalizedText(
   item.titleI18n,
@@ -458,7 +450,7 @@ const confirmCheckout = async () => {
       orderId: (result?.orderIds || []).join(', '),
       service: checkoutItems.value.length === 1 && checkoutItems.value[0]
         ? itemTitle(checkoutItems.value[0])
-        : (locale.value === 'zh' ? `${checkoutItems.value.length} 项家居服务` : `${checkoutItems.value.length} home services`),
+        : (locale.value.startsWith('ar') ? `${checkoutItems.value.length} خدمات منزلية` : locale.value === 'zh' ? `${checkoutItems.value.length} 项家居服务` : `${checkoutItems.value.length} home services`),
       scheduled: checkoutItems.value.length === 1 ? itemSchedule(checkoutItems.value[0]!) : '',
       amount: String(result?.totalAmount || payableTotal.value || ''),
     };
@@ -476,14 +468,14 @@ const confirmCheckout = async () => {
       window.location.href = approvalUrl;
       return;
     }
-    if (!clientSecret) throw new Error(locale.value === 'zh' ? '未获取到支付参数' : 'Missing payment parameters');
+    if (!clientSecret) throw new Error(locale.value.startsWith('ar') ? 'معلمات الدفع غير مكتملة' : locale.value === 'zh' ? '未获取到支付参数' : 'Missing payment parameters');
     checkoutVisible.value = false;
     stripeClientSecret.value = clientSecret;
     stripeCustomerSessionClientSecret.value = String(payment?.customerSessionClientSecret || '').trim();
     stripeVisible.value = true;
   } catch (error: any) {
     checkedOutItemIds.value = [];
-    ElMessage.error(error?.message || (locale.value === 'zh' ? '购物车结算失败' : 'Cart checkout failed'));
+    ElMessage.error(error?.message || (locale.value.startsWith('ar') ? 'فشل إتمام السلة' : locale.value === 'zh' ? '购物车结算失败' : 'Cart checkout failed'));
   } finally {
     isCheckingOut.value = false;
   }
@@ -501,7 +493,7 @@ const handlePaymentSuccess = async () => {
     console.warn('Payment succeeded but refreshing the cart failed:', error);
     void refreshCart();
   }
-  ElMessage.success(locale.value === 'zh' ? '支付成功' : 'Payment successful');
+  ElMessage.success(locale.value.startsWith('ar') ? 'تم الدفع بنجاح' : locale.value === 'zh' ? '支付成功' : 'Payment successful');
   window.setTimeout(() => void router.push({ name: 'booking-success', query: checkoutSummary.value }), 2000);
 };
 
@@ -859,7 +851,7 @@ onMounted(async () => {
 }
 
 .cart-summary__breakdown {
-  text-align: right;
+  text-align: end;
 }
 
 .cart-summary__breakdown > span {
@@ -1136,7 +1128,7 @@ onMounted(async () => {
     position: relative;
     grid-column: 1 / 2;
     padding-top: 18px;
-    text-align: left;
+    text-align: start;
   }
 
   .cart-item__price::before {
@@ -1171,7 +1163,7 @@ onMounted(async () => {
   }
 
   .cart-summary__breakdown {
-    text-align: left;
+    text-align: start;
   }
 
   .cart-summary__prices > button {

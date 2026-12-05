@@ -296,9 +296,8 @@
         <strong>{{ t("admin.supplierStaff.appTitle") }}</strong>
         <p>{{ t("admin.supplierStaff.appBody") }}</p>
       </article>
-      <component :is="mobile ? 'details' : 'section'" class="rail-block">
-        <summary v-if="mobile">{{ t("admin.supplierStaff.moreActions") }}<span aria-hidden="true">⌄</span></summary>
-        <h3 v-else>{{ t("admin.supplierStaff.moreActions") }}</h3>
+      <section v-if="!mobile" class="rail-block">
+        <h3>{{ t("admin.supplierStaff.moreActions") }}</h3>
         <button type="button" :disabled="importing" @click="fileRef?.click()">
           <i class="rail-icon rail-icon--in"></i>
           <span><b>{{ t("admin.supplierStaff.importTitle") }}</b><small>{{ t("admin.supplierStaff.importHint") }}</small></span>
@@ -318,7 +317,7 @@
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           @change="importFile"
         />
-      </component>
+      </section>
     </aside>
 
     <el-dialog
@@ -1322,14 +1321,6 @@ td {
 .staff-rail--mobile .login-card { padding: 15px; border-color: #dce8e2; border-radius: 14px; background: #f3f9f5; color: #275340; box-shadow: none; }
 .staff-rail--mobile .login-card strong { color: #275340; font-size: 14px; }
 .staff-rail--mobile .login-card p { color: #637d70; font-size: 12px; line-height: 1.65; }
-.staff-rail--mobile .rail-block { padding: 0 14px 14px; border-color: #e4e9ef; border-radius: 14px; background: #fff; box-shadow: none; }
-.staff-rail--mobile .rail-block > summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; margin-bottom: -4px; padding: 4px 0; color: #213a50; font-size: 14px; font-weight: 650; list-style: none; cursor: pointer; }
-.staff-rail--mobile .rail-block > summary::-webkit-details-marker { display: none; }
-.staff-rail--mobile .rail-block > summary > span { font-size: 20px; color: #64748b; }
-.staff-rail--mobile .rail-block[open] > summary > span { transform: rotate(180deg); }
-.staff-rail--mobile .rail-block button { min-height: 62px; padding: 12px; border-color: #e8edf3; border-radius: 11px; background: #f7f9fb; }
-.staff-rail--mobile .rail-block b { font-size: 13px; }
-.staff-rail--mobile .rail-block small { color: #64748b; font-size: 11px; line-height: 1.5; }
 
 :global(.supplier-mobile-staff-dialog.el-dialog.is-fullscreen) { display: flex; flex-direction: column; box-sizing: border-box; width: 100% !important; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0 !important; padding: 0; border: 0; border-radius: 0; background: #f5f6f8; }
 :global(.supplier-mobile-staff-dialog .el-dialog__header) { flex: none; margin: 0; padding: calc(16px + env(safe-area-inset-top, 0px)) 52px 16px 18px; border-bottom: 1px solid #e4e9ef; background: #fff; }

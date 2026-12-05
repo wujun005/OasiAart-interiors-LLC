@@ -1,9 +1,10 @@
 <template>
-  <div v-if="hasContent" class="website-promos">
-    <section v-if="home.exclusiveOffers.length" class="website-promos__section">
+  <div v-if="hasContent" class="website-promos" :class="{ 'website-promos--compact': compact }">
+    <template v-for="section in sectionOrder" :key="section">
+    <section v-if="section === 'offers' && home.exclusiveOffers.length" class="website-promos__section">
       <header>
-        <p>EXCLUSIVE OFFERS</p>
-        <h2>{{ zh ? '专属优惠' : 'Exclusive Offers' }}</h2>
+        <p>{{ locale.startsWith('ar') ? 'عروض حصرية' : zh ? '专属优惠' : 'EXCLUSIVE OFFERS' }}</p>
+        <h2>{{ locale.startsWith('ar') ? 'عروض حصرية' : zh ? '专属优惠' : 'Exclusive Offers' }}</h2>
       </header>
       <div class="website-promos__grid">
         <button v-for="card in home.exclusiveOffers" :key="card.id" type="button" @click="open(card)">
@@ -15,14 +16,14 @@
       </div>
     </section>
 
-    <section v-if="deals.length" id="deals" class="website-promos__section" aria-labelledby="deals-title">
+    <section v-else-if="section === 'deals' && deals.length" id="deals" class="website-promos__section" aria-labelledby="deals-title">
       <header class="website-promos__deals-heading">
-        <h2 id="deals-title">{{ zh ? '限时优惠' : 'Limited-time Deals' }}</h2>
+        <h2 id="deals-title">{{ locale.startsWith('ar') ? 'عروض لفترة محدودة' : zh ? '限时优惠' : 'Limited-time Deals' }}</h2>
         <div v-if="canScrollBack || canScrollForward" class="website-promos__deals-nav">
           <button
             type="button"
             aria-controls="deals-rail"
-            :aria-label="zh ? '上一项优惠' : 'Previous deal'"
+            :aria-label="locale.startsWith('ar') ? 'العرض السابق' : zh ? '上一项优惠' : 'Previous deal'"
             :disabled="!canScrollBack"
             @click="scrollDeals(-1)"
           >
@@ -33,7 +34,7 @@
           <button
             type="button"
             aria-controls="deals-rail"
-            :aria-label="zh ? '下一项优惠' : 'Next deal'"
+            :aria-label="locale.startsWith('ar') ? 'العرض التالي' : zh ? '下一项优惠' : 'Next deal'"
             :disabled="!canScrollForward"
             @click="scrollDeals(1)"
           >
@@ -45,7 +46,7 @@
       </header>
       <ul
         id="deals-rail"
-        ref="dealRail"
+        :ref="assignDealRail"
         class="website-promos__deals-rail"
         :class="{
           'website-promos__deals-rail--more': deals.length > 2,
@@ -83,6 +84,7 @@
         </li>
       </ul>
     </section>
+    </template>
   </div>
 </template>
 
@@ -100,6 +102,8 @@ import {
   useWebsitePromotion,
 } from '@/modules/client/utils/website-promotion';
 
+const props = defineProps<{ compact?: boolean }>();
+const sectionOrder = computed(() => props.compact ? ['deals', 'offers'] : ['offers', 'deals']);
 const { locale } = useI18n();
 const router = useRouter();
 const zh = computed(() => locale.value.startsWith('zh'));
@@ -135,7 +139,7 @@ const deals = computed(() => [
       subtitle: text(deal.subtitleI18n),
       price,
       originalPrice: price && Number(deal.originalPrice) > Number(deal.campaignPrice) ? priceAmount(deal.originalPrice) : '',
-      inventory: deal.remainingQuota == null ? '' : (zh.value ? `剩余 ${deal.remainingQuota}` : `${deal.remainingQuota} left`),
+      inventory: deal.remainingQuota == null ? '' : (locale.value.startsWith('ar') ? `المتبقي ${deal.remainingQuota}` : zh.value ? `剩余 ${deal.remainingQuota}` : `${deal.remainingQuota} left`),
     };
   }),
 ]);
@@ -154,6 +158,10 @@ function priceAmount(value?: number) {
 }
 function open(card: PromotionCard | CampaignDealCard) {
   void openPromotion(card, router, promotionDevice() === 'mobile', home.value.limitedTimeDeals);
+}
+
+function assignDealRail(element: unknown) {
+  dealRail.value = element instanceof HTMLUListElement ? element : null;
 }
 
 function updateDealScroll() {
@@ -192,11 +200,21 @@ watch(home, (value) => {
 
 <style scoped>
 .website-promos { width: min(1200px, calc(100% - 48px)); margin: 28px auto 0; display: grid; gap: 28px; }
+.website-promos.website-promos--compact { width: calc(100% - 2rem); margin-top: 1.5rem; }
 .website-promos__section { min-width: 0; }
 .website-promos__section header p { margin: 0; color: #0a7a6a; font-size: 12px; font-weight: 700; letter-spacing: .14em; }
 .website-promos__section h2 { margin: 4px 0 14px; font-size: 28px; }
+.website-promos--compact .website-promos__section h2 {
+  margin: 0 0 0.625rem;
+  font-family: var(--hourx-client-heading-font);
+  font-size: 1.3125rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.website-promos--compact .website-promos__deals-heading h2 { margin-bottom: 0; }
 .website-promos__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.website-promos__grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 150px; padding: 18px; border: 0; border-radius: 16px; background: linear-gradient(135deg, #06182f, #16385f); color: #fff; text-align: left; cursor: pointer; }
+.website-promos__grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 150px; padding: 18px; border: 0; border-radius: 16px; background: linear-gradient(135deg, #06182f, #16385f); color: #fff; text-align: start; cursor: pointer; }
 .website-promos__grid button small { letter-spacing: .12em; font-size: 11px; font-weight: 700; opacity: .8; }
 .website-promos__grid button strong { font-size: 22px; line-height: 1.2; }
 .website-promos__grid button span { color: rgb(255 255 255 / 78%); font-size: 13px; }

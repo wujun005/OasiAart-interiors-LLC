@@ -61,6 +61,7 @@
               <el-select v-model="item.lang" :placeholder="text('admin.subcategory.form.languagePlaceholder')" style="width: 140px">
                 <el-option :label="t('admin.common.langZhCn')" value="zh-CN" />
                 <el-option :label="t('admin.common.langEnCode')" value="en" />
+                <el-option :label="t('admin.common.langAr')" value="ar" />
               </el-select>
               <el-input v-model="item.value" :placeholder="text('admin.subcategory.form.namePlaceholder')" />
               <el-button link type="danger" :disabled="nameI18nList.length===1" @click="removeI18n(idx)">
@@ -86,7 +87,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import * as serviceCategoryApi from '@/modules/admin/api/category';
 import * as packageCategoryApi from '@/modules/admin/api/packageServiceCategory';
-import { ADMIN_LANG_EN, pickI18nText } from '@/modules/admin/utils/i18n';
+import { ADMIN_LANG_EN, nextAdminContentLang, pickI18nText } from '@/modules/admin/utils/i18n';
 
 const props = withDefaults(defineProps<{ catalog?: 'service' | 'package' }>(), {
   catalog: 'service',
@@ -264,7 +265,10 @@ const remove = (row: SubCategoryRow) => {
 };
 
 const addI18n = () => {
-  nameI18nList.value.push(createEmptyI18nItem());
+  nameI18nList.value.push({
+    lang: nextAdminContentLang(nameI18nList.value.map((item) => item.lang)),
+    value: '',
+  });
 };
 
 const removeI18n = (idx: number) => {

@@ -197,6 +197,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import elLocaleEn from 'element-plus/es/locale/lang/en';
 import elLocaleZhCn from 'element-plus/es/locale/lang/zh-cn';
+import elLocaleAr from 'element-plus/es/locale/lang/ar';
 import { categoryIdPayload, isOtherService, listServiceCategories, serviceCategoryLabel, submitOnboarding, uploadOnboardingFile, type ServiceCategoryOption } from '@/modules/client/api/supplier-onboarding';
 import { DEFAULT_PHONE_DIAL, PHONE_DIAL_OPTIONS, joinPhone, nationalNumberOk, phoneDialLabel } from '@/utils/phone-dial';
 
@@ -204,7 +205,7 @@ type Bit = 0 | 1 | null;
 
 const { locale } = useI18n({ useScope: 'global' });
 const isZh = computed(() => locale.value.startsWith('zh'));
-const datePickerLocale = computed(() => (isZh.value ? elLocaleZhCn : elLocaleEn));
+const datePickerLocale = computed(() => (locale.value.startsWith('ar') ? elLocaleAr : isZh.value ? elLocaleZhCn : elLocaleEn));
 const saving = ref(false);
 const done = ref(false);
 const errorText = ref('');
@@ -268,7 +269,87 @@ const syncWhatsapp = () => {
 watch(() => [form.mobile, form.mobileCode], syncWhatsapp);
 
 const copy = computed(() =>
-  isZh.value
+  locale.value.startsWith('ar')
+    ? {
+        title: 'تسجيل شريك الخدمة',
+        lead: 'يراجع فريق HourX الطلبات قبل منح الوصول.',
+        channelLabel: 'نوع الطلب',
+        channelCompany: 'شركة',
+        channelIndividual: 'فرد',
+        individualLead: 'أضف اسمك وتاريخ الميلاد والجنسية والمدينة وبيانات الاتصال. تُضاف وثائق الهوية والتأشيرة والبيانات البنكية في مساحة العمل بعد الموافقة.',
+        stepPerson: 'البيانات الشخصية',
+        fullName: 'الاسم الكامل',
+        dateOfBirth: 'تاريخ الميلاد',
+        birthHint: 'لا يمكن أن يكون تاريخ الميلاد في المستقبل',
+        nationality: 'الجنسية',
+        residentialCity: 'مدينة الإقامة',
+        yearsPersonal: 'سنوات الخبرة',
+        stepCompany: 'الشركة',
+        stepContact: 'التواصل',
+        stepCapacity: 'القدرة',
+        companyName: 'اسم الشركة',
+        licenseNo: 'رقم الرخصة التجارية',
+        licenseExpiry: 'تاريخ انتهاء الرخصة',
+        licenseHint: 'يجب أن يكون تاريخ انتهاء الرخصة بعد اليوم',
+        datePlaceholder: 'اختر تاريخاً',
+        vat: 'رقم ضريبة القيمة المضافة / TRN (إن وجد)',
+        taxFile: 'مستند ضريبي',
+        taxFileHint: 'إذا أدخلت رقم ضريبة، ارفع مستنداً ضريبياً واحداً على الأقل.',
+        taxFileRequired: 'يرجى إرفاق مستند ضريبي واحد على الأقل عند إدخال رقم الضريبة',
+        uploadTax: 'رفع مستند ضريبي',
+        years: 'منذ كم سنة تعمل شركتك؟',
+        address: 'عنوان المكتب',
+        contact: 'الشخص المسؤول',
+        email: 'البريد الإلكتروني',
+        mobile: 'رقم الجوال',
+        whatsapp: 'رقم WhatsApp',
+        sameAsMobile: 'نفس رقم الجوال',
+        yes: 'نعم',
+        no: 'لا',
+        workers: 'كم عدد الموظفين لديكم؟',
+        leadTime: 'كم ساعة إشعار تحتاجون قبل المهمة؟',
+        workStart: 'في أي ساعة تبدؤون العمل؟',
+        workEnd: 'في أي ساعة تنهون العمل؟',
+        wearUniform: 'هل تقبلون ارتداء الزي الخاص بنا؟',
+        communities: 'هل أنتم مسجلون في المجتمعات التالية؟',
+        otherChip: 'أخرى (يرجى التوضيح)',
+        emaar: 'هل أنتم مسجلون في مجتمع Emaar؟',
+        emaarHint: 'هل أكملتم التسجيل أو قدمتم الخدمة في مجتمع Emaar',
+        nakheel: 'هل أنتم مسجلون في مجتمع Nakheel؟',
+        dubaiHoldings: 'هل أنتم مسجلون في مجتمع Dubai Holdings؟',
+        otherCommunity: 'هل أنتم مسجلون في مجتمعات أخرى؟',
+        otherCommunityHint: 'اختر نعم، ثم صف تلك المجتمعات',
+        applyRenmark: 'ملاحظة المجتمعات الأخرى',
+        applyRenmarkPlaceholder: 'اذكر المجتمعات الأخرى التي انضممتم إليها. بحد أقصى 512 حرفاً.',
+        submit: 'إرسال للمراجعة',
+        saving: 'جارٍ الإرسال',
+        doneTitle: 'تم إرسال الطلب بنجاح',
+        doneBody: 'شكراً لك! طلبك قيد المراجعة. بعد الموافقة سنرسل بيانات الدخول إلى بريدك. يرجى التحقق من الوارد والبريد غير المرغوب فيه.',
+        backJoin: 'العودة إلى الشركاء',
+        requiredHint: 'الحقول التي تحمل * مطلوبة. بقية الحقول اختيارية.',
+        optional: 'اختياري',
+        upload: 'رفع الوثائق',
+        addFiles: 'إضافة ملفات',
+        uploading: 'جارٍ الرفع',
+        removeFile: 'إزالة',
+        fileTypes: 'PDF أو JPG أو PNG. حتى 20 ملفاً.',
+        fileLimit: 'يسمح كل نوع تأمين بـ 20 ملفاً كحد أقصى.',
+        fileSize: 'يجب ألا يتجاوز كل ملف 20 ميغابايت.',
+        uploaded: 'تم الرفع',
+        required: 'يرجى إكمال الحقول المطلوبة',
+        insuranceFile: 'ارفع وثيقة واحدة على الأقل عندما تكون الإجابة نعم. يمكن رفع عدة ملفات.',
+        dialCode: 'رمز الدولة',
+        phone: 'أدخل الرقم بعد رمز الدولة',
+        communityNoteRequired: 'يرجى وصف المجتمعات الأخرى',
+        services: 'ما الخدمات التي تقدمونها؟',
+        servicesHint: 'اختر كل فئة رئيسية يمكنكم تقديمها. يمكن اختيار أكثر من فئة.',
+        servicesLoading: 'جارٍ تحميل الفئات',
+        servicesRequired: 'تعذر تحميل فئات الخدمة',
+        serviceNote: 'ملاحظة الخدمات الأخرى',
+        serviceNotePlaceholder: 'صف الخدمات الأخرى التي يمكنكم تقديمها. بحد أقصى 512 حرفاً.',
+        serviceNoteError: 'يرجى وصف الخدمات الأخرى',
+      }
+    : isZh.value
     ? {
         title: '服务伙伴注册',
         lead: '填写公司资料并提交，我们会审核。',
@@ -322,8 +403,8 @@ const copy = computed(() =>
         applyRenmarkPlaceholder: '请填写入驻过的其他社区，最多 512 字',
         submit: '提交审核',
         saving: '提交中',
-        doneTitle: 'Application Submitted Successfully',
-        doneBody: "Thank you! Your application is under review. Once approved, we'll email your login details. Please check your inbox and spam folder.",
+        doneTitle: '申请已提交',
+        doneBody: '谢谢！申请正在审核。通过后我们会把登录信息发到您的邮箱，请同时查看垃圾邮件文件夹。',
         backJoin: '返回合作页',
         requiredHint: '标有 * 的为必填，其余为选填。',
         optional: '选填',
@@ -430,10 +511,10 @@ const copy = computed(() =>
 );
 
 const capacityChoices = computed(() => [
-  { key: 'saturdayService' as const, label: isZh.value ? '您周六提供服务吗？' : 'Do you provide service on Saturdays?' },
-  { key: 'sundayService' as const, label: isZh.value ? '您周日提供服务吗？' : 'Do you provide service on Sundays?' },
-  { key: 'publicHolidayService' as const, label: isZh.value ? '您公共假期工作吗？' : 'Do you work on public holidays?' },
-  { key: 'emergencyService' as const, label: isZh.value ? '您可以接紧急订单吗？' : 'Can you take urgent / emergency jobs?' },
+  { key: 'saturdayService' as const, label: locale.value.startsWith('ar') ? 'هل تقدمون الخدمة يوم السبت؟' : isZh.value ? '您周六提供服务吗？' : 'Do you provide service on Saturdays?' },
+  { key: 'sundayService' as const, label: locale.value.startsWith('ar') ? 'هل تقدمون الخدمة يوم الأحد؟' : isZh.value ? '您周日提供服务吗？' : 'Do you provide service on Sundays?' },
+  { key: 'publicHolidayService' as const, label: locale.value.startsWith('ar') ? 'هل تعملون في العطل الرسمية؟' : isZh.value ? '您公共假期工作吗？' : 'Do you work on public holidays?' },
+  { key: 'emergencyService' as const, label: locale.value.startsWith('ar') ? 'هل يمكنكم قبول الطلبات العاجلة؟' : isZh.value ? '您可以接紧急订单吗？' : 'Can you take urgent / emergency jobs?' },
 ]);
 const setCapacity = (key: 'saturdayService' | 'sundayService' | 'publicHolidayService' | 'emergencyService', value: Bit) => {
   form[key] = value

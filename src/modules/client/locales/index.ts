@@ -1,8 +1,23 @@
 import enBase from './en.json';
 import zhBase from './zh.json';
+import arBase from './ar.json';
 import { accountDeletionMessages } from './account-deletion';
+import { arabicClientMessages } from './extra-ar';
+import { applyClientDocumentLocale, normalizeClientLocale, type ClientLocale } from './supported';
 
-export type ClientLocale = 'en' | 'zh';
+export type { ClientLocale } from './supported';
+export {
+  applyClientDocumentLocale,
+  clientHtmlLang,
+  clientTextDirection,
+  localeShortLabel,
+  localeText,
+  nextClientLocale,
+  normalizeClientLocale,
+  pickContentList,
+  pickContentText,
+  preferredContentLanguages,
+} from './supported';
 
 export const CLIENT_LOCALE_STORAGE_KEY = 'client-locale';
 export const CLIENT_DEFAULT_LOCALE: ClientLocale = 'en';
@@ -32,6 +47,7 @@ const clientExtraMessages = {
         language: 'Language',
         languageZh: '中文',
         languageEn: 'English',
+        languageAr: 'العربية',
       },
       footer: {
         tagline:
@@ -142,6 +158,7 @@ const clientExtraMessages = {
             'HourX is a Dubai-based platform for browsing, booking, and managing home services.',
           finalCtaTitle: 'Ready to Book a Home Service?',
           finalCtaSubtitle: 'Choose a Service online or contact HourX on WhatsApp.',
+          finalCtaSubtitleH5: 'Choose a service online and book a time that suits you.',
           finalCtaBrowse: 'Browse Services',
         },
         serviceCard: {
@@ -157,6 +174,11 @@ const clientExtraMessages = {
           browseBy: 'Explore by category',
           showing: '{count} plans available',
           dealPrice: 'Package price',
+          campaignPrice: 'Limited-time offer price',
+          campaignSavings: 'Extra offer savings {price}',
+          campaignTotalSavings: 'Total savings {price}',
+          basePriceBeforeCampaign: 'Package price before offer',
+          campaignDiscount: 'Limited-time discount',
           originalPrice: 'Original',
           off: '{percent}% OFF',
           previousPackage: 'Previous packages',
@@ -170,6 +192,7 @@ const clientExtraMessages = {
           multiVisitPackage: 'Multi-Visit Package',
           combinedVisit: '1 Combined Visit',
           cardVisits: '1 Visit | {count} Visits',
+          savePercent: 'Save {percent}%',
           serviceIncluded: 'Included',
           serviceFirstVisit: 'Included on Visit 1',
           exclVat: 'Excl. VAT',
@@ -188,7 +211,7 @@ const clientExtraMessages = {
           subtotal: 'Package subtotal',
           detailOriginalPrice: 'Original price',
           serviceFallback: 'Service {index}',
-          itemTimes: '{count} visits',
+          itemTimes: '1 visit | {count} visits',
           chooseSku: 'Choose an option',
           chooseSkuRequired: 'Select an option for every service',
           priceLoading: 'Calculating price…',
@@ -570,7 +593,7 @@ const clientExtraMessages = {
         packageOrder: 'Package order',
         regularOrder: 'One-Time Booking',
         packageServices: 'Included Services',
-        packageServiceCount: '{count} services',
+        packageServiceCount: '1 service | {count} services',
         visitTotal: '{count} total',
         visitCompleted: '{count} completed',
         visitInProgress: '{count} in progress',
@@ -657,7 +680,8 @@ const clientExtraMessages = {
         addedHistory: 'Already added · {count}',
         priceRoundingNote: 'VAT is rounded for each line.',
         title: 'Add extra services',
-        entryHint: 'Add more time or extra services to this booking.',
+        entryTitle: '+ Add-ons',
+        entryHint: 'Add more services to your existing booking.',
         entryAction: 'Choose extras',
         subtitle: 'Add optional extras to this paid booking, then pay the difference.',
         back: 'Back',
@@ -962,6 +986,7 @@ const clientExtraMessages = {
         language: '语言',
         languageZh: '中文',
         languageEn: 'English',
+        languageAr: 'العربية',
       },
       footer: {
         tagline: '为您提供专业可靠的家庭服务，覆盖保洁、维修及美护场景。',
@@ -1070,6 +1095,7 @@ const clientExtraMessages = {
             '专注迪拜本地家居服务需求，为您提供更便捷的在线预约体验。',
           finalCtaTitle: '准备预约居家服务？',
           finalCtaSubtitle: '在线选择服务，或通过 WhatsApp 联系 HourX。',
+          finalCtaSubtitleH5: '在线选择服务，预约合适的上门时间。',
           finalCtaBrowse: '浏览服务',
         },
         packages: {
@@ -1079,6 +1105,11 @@ const clientExtraMessages = {
           browseBy: '按分类浏览',
           showing: '共 {count} 款套餐',
           dealPrice: '套餐优惠价',
+          campaignPrice: '限时活动价',
+          campaignSavings: '活动再省 {price}',
+          campaignTotalSavings: '合计节省 {price}',
+          basePriceBeforeCampaign: '活动前套餐价',
+          campaignDiscount: '限时活动优惠',
           originalPrice: '原价',
           off: '省 {percent}%',
           previousPackage: '查看上一组套餐',
@@ -1092,6 +1123,7 @@ const clientExtraMessages = {
           multiVisitPackage: '多次上门套餐',
           combinedVisit: '每项服务各1次',
           cardVisits: '{count} 次',
+          savePercent: '省 {percent}%',
           serviceIncluded: '已包含',
           serviceFirstVisit: '首次上门包含',
           exclVat: '未含增值税（VAT）',
@@ -1573,7 +1605,8 @@ const clientExtraMessages = {
         addedHistory: '已购项目 · {count} 项',
         priceRoundingNote: 'VAT 按每项明细四舍五入计算',
         title: '添加额外服务',
-        entryHint: '为这次预约再加时长或附加服务。',
+        entryTitle: '+ 追加服务',
+        entryHint: '为已有预约添加更多服务。',
         entryAction: '去挑选',
         subtitle: '为这笔已支付订单追加附加项，确认后支付差额。',
         back: '返回',
@@ -1883,10 +1916,8 @@ const deepMerge = <T extends Record<string, any>>(
 const messages = {
   en: deepMerge(enBase, clientExtraMessages.en),
   zh: deepMerge(zhBase, clientExtraMessages.zh),
+  ar: deepMerge(arBase, arabicClientMessages),
 };
-
-const normalizeClientLocale = (value?: string): ClientLocale =>
-  value?.startsWith('zh') ? 'zh' : 'en';
 
 export const getClientLocale = (): ClientLocale => {
   if (typeof window === 'undefined') return CLIENT_DEFAULT_LOCALE;
@@ -1899,9 +1930,7 @@ export const setClientLocale = (value: string): ClientLocale => {
   if (typeof window !== 'undefined') {
     localStorage.setItem(CLIENT_LOCALE_STORAGE_KEY, locale);
   }
-  if (typeof document !== 'undefined') {
-    document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
-  }
+  applyClientDocumentLocale(locale);
   return locale;
 };
 

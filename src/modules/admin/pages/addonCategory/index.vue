@@ -58,6 +58,7 @@
               <el-select v-model="item.lang" :placeholder="t('admin.addonCategory.form.languagePlaceholder')" style="width: 140px">
                 <el-option :label="t('admin.common.langZhCn')" value="zh-CN" />
                 <el-option :label="t('admin.common.langEnCode')" value="en" />
+                <el-option :label="t('admin.common.langAr')" value="ar" />
               </el-select>
               <el-input v-model="item.value" :placeholder="t('admin.addonCategory.form.namePlaceholder')" />
               <el-button link type="danger" :disabled="nameI18nList.length===1" @click="removeI18n(idx)">
@@ -82,7 +83,7 @@ import type { FormInstance, FormRules } from 'element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import { getPage, addOrUpdate, deleteAttachType } from '../../api/addonType';
-import { ADMIN_LANG_EN, pickI18nText } from '@/modules/admin/utils/i18n';
+import { ADMIN_LANG_EN, nextAdminContentLang, pickI18nText } from '@/modules/admin/utils/i18n';
 
 type AddonCategory = {
   id: number;
@@ -241,7 +242,10 @@ const fetchList = async () => {
 };
 
 const addI18n = () => {
-  nameI18nList.value.push(createEmptyI18nItem());
+  nameI18nList.value.push({
+    lang: nextAdminContentLang(nameI18nList.value.map((item) => item.lang)),
+    value: '',
+  });
 };
 
 const removeI18n = (idx: number) => {

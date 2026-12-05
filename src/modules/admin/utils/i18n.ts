@@ -1,5 +1,19 @@
 export const ADMIN_LANG_ZH = 'zh-CN';
 export const ADMIN_LANG_EN = 'en';
+export const ADMIN_LANG_AR = 'ar';
+
+export function normalizeAdminContentLang(lang: string, chineseCode = ADMIN_LANG_ZH) {
+  const value = String(lang || '').trim().toLowerCase().replace(/_/g, '-');
+  if (value === 'zh' || value.startsWith('zh-')) return chineseCode;
+  if (value === 'en' || value.startsWith('en-')) return ADMIN_LANG_EN;
+  if (value === 'ar' || value.startsWith('ar-')) return ADMIN_LANG_AR;
+  return String(lang || '').trim();
+}
+
+export function nextAdminContentLang(used: Iterable<string>, chineseCode = ADMIN_LANG_ZH) {
+  const taken = new Set(Array.from(used, (lang) => String(lang || '').trim()).filter(Boolean));
+  return [ADMIN_LANG_EN, chineseCode, ADMIN_LANG_AR].find((lang) => !taken.has(lang)) || '';
+}
 
 export function resolveAdminNameLang(locale?: string) {
   return locale?.startsWith('en') ? ADMIN_LANG_EN : ADMIN_LANG_ZH;

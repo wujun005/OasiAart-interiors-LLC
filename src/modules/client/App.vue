@@ -19,6 +19,7 @@
 import { computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
+import { applyClientDocumentLocale } from '@/modules/client/locales';
 import SiteHeader from '@/modules/client/components/layout/SiteHeader.vue';
 import SiteFooter from '@/modules/client/components/layout/SiteFooter.vue';
 import PromotionPopup from '@/modules/client/components/PromotionPopup.vue';
@@ -32,7 +33,7 @@ const isPlainLayout = computed(() =>
 watch(
   () => locale.value,
   (value) => {
-    document.documentElement.lang = value === 'zh' ? 'zh-CN' : 'en';
+    applyClientDocumentLocale(value);
   },
   { immediate: true },
 );

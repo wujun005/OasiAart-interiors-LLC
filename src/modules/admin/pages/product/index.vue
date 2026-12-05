@@ -1191,7 +1191,7 @@ import {
 import { getSpecValuePage } from '@/modules/admin/api/spec';
 import { getPage as getAddonTypePage } from '@/modules/admin/api/addonType';
 import { getPage as getAddonPage } from '@/modules/admin/api/addon';
-import { ADMIN_LANG_EN, ADMIN_LANG_ZH, pickI18nText } from '@/modules/admin/utils/i18n';
+import { ADMIN_LANG_AR, ADMIN_LANG_EN, ADMIN_LANG_ZH, nextAdminContentLang, normalizeAdminContentLang, pickI18nText } from '@/modules/admin/utils/i18n';
 import {
   allowedSpecIds,
   countOf,
@@ -1439,10 +1439,7 @@ const confirmEnglishTag = () => {
   closeTagAdder();
 };
 const getDefaultI18nLang = () => ADMIN_LANG_EN;
-const getNextAvailableLang = (langs: string[]) => {
-  const used = new Set(langs.filter(Boolean));
-  return [ADMIN_LANG_EN, ADMIN_LANG_ZH].find((lang) => !used.has(lang)) || getDefaultI18nLang();
-};
+const getNextAvailableLang = (langs: string[]) => nextAdminContentLang(langs);
 const createEmptyProductI18n = (lang = ADMIN_LANG_EN): ProductI18n => ({
   langCode: lang,
   name: '',
@@ -1873,8 +1870,9 @@ const normalizeSpecGroups = (autoFillType = true) => {
 };
 
 const langOptions = computed(() => [
-  { label: t('admin.common.langZhCn'), value: 'zh-CN' },
-  { label: t('admin.common.langEnCode'), value: 'en' },
+  { label: t('admin.common.langZhCn'), value: ADMIN_LANG_ZH },
+  { label: t('admin.common.langEnCode'), value: ADMIN_LANG_EN },
+  { label: t('admin.common.langAr'), value: ADMIN_LANG_AR },
 ]);
 
 const shelfStatusOptions = computed(() => [
@@ -2959,7 +2957,9 @@ const removeSupplierQuoteDescLang = (idx: number) => {
 };
 
 const addServiceContentLang = () => {
-  form.serviceContentI18nList.push(createEmptyLangValue());
+  form.serviceContentI18nList.push(
+    createEmptyLangValue(getNextAvailableLang(form.serviceContentI18nList.map((item) => item.lang))),
+  );
 };
 
 const removeServiceContentLang = (idx: number) => {
@@ -2971,7 +2971,9 @@ const removeServiceContentLang = (idx: number) => {
 };
 
 const addBookingNoticeLang = () => {
-  form.bookingNoticeI18nList.push(createEmptyLangValue());
+  form.bookingNoticeI18nList.push(
+    createEmptyLangValue(getNextAvailableLang(form.bookingNoticeI18nList.map((item) => item.lang))),
+  );
 };
 
 const removeBookingNoticeLang = (idx: number) => {
@@ -3245,30 +3247,30 @@ const applyServiceDetail = (detail: any, row: Partial<ProductRow> = {}, copy = f
   const i18nList =
     Object.keys(nameI18n).length > 0
       ? Object.keys(nameI18n).map((lang) => ({
-          langCode: lang,
+          langCode: normalizeAdminContentLang(lang),
           name: nameI18n[lang],
-          details: descI18n?.[lang] || '',
+          details: descI18n?.[normalizeAdminContentLang(lang)] || descI18n?.[lang] || '',
         }))
       : defaultI18nList();
   form.productI18nList = i18nList;
   form.descI18nList = Object.keys(descI18n || {}).length
-    ? Object.keys(descI18n).map((lang) => ({ lang, value: descI18n[lang] }))
+    ? Object.keys(descI18n).map((lang) => ({ lang: normalizeAdminContentLang(lang), value: descI18n[lang] }))
     : [createEmptyLangValue()];
   form.serviceContentI18nList = Object.keys(serviceContentI18n || {}).length
     ? Object.keys(serviceContentI18n).map((lang) => ({
-        lang,
+        lang: normalizeAdminContentLang(lang),
         value: serviceContentI18n[lang],
       }))
     : [createEmptyLangValue()];
   form.bookingNoticeI18nList = Object.keys(bookingNoticeI18n || {}).length
     ? Object.keys(bookingNoticeI18n).map((lang) => ({
-        lang,
+        lang: normalizeAdminContentLang(lang),
         value: bookingNoticeI18n[lang],
       }))
     : [createEmptyLangValue()];
   form.supplierQuoteDescI18nList = Object.keys(supplierQuoteDescI18n || {}).length
     ? Object.keys(supplierQuoteDescI18n).map((lang) => ({
-        lang,
+        lang: normalizeAdminContentLang(lang),
         value: supplierQuoteDescI18n[lang],
       }))
     : [createEmptyLangValue()];

@@ -61,6 +61,14 @@
               <span class="orders-h5__amount">{{ row.amountText || "-" }}</span>
             </span>
             <span class="orders-h5__service">{{ row.productName || "-" }}</span>
+            <span v-if="row.paidAddonDetails.length" class="order-paid-addons">
+              <strong>{{ t("admin.orders.table.paidAddons") }}</strong>
+              <small
+                v-for="(item, index) in row.paidAddonDetails"
+                :key="index"
+                class="order-paid-addons__item"
+              >{{ item }}</small>
+            </span>
             <span class="orders-h5__sub">
               {{ row.customerName || "-" }}
               <span aria-hidden="true">·</span>
@@ -85,6 +93,9 @@
                 </el-select>
               </span>
               <span class="orders-h5__pill orders-h5__pill--quiet">{{ row.paymentStatusText }}</span>
+              <span v-if="isFulfilmentUnavailable(row)" class="orders-h5__pill orders-h5__pill--alert">
+                {{ t("admin.orders.fulfilmentAvailability.unavailable") }}
+              </span>
               <span
                 class="orders-h5__pill"
                 :class="row.packageOrder ? 'orders-h5__pill--package' : 'orders-h5__pill--quiet'"
@@ -101,8 +112,14 @@
               <span v-if="row.urgent" class="orders-h5__pill orders-h5__pill--urgent">
                 {{ t("admin.orders.table.urgent") }}
               </span>
-              <span v-if="hasUnreadReschedule(row)" class="orders-h5__pill orders-h5__pill--alert">
-                {{ attentionLabel(row) }}
+              <span v-if="row.attentionUnread" class="order-attention-badge">
+                <span
+                  class="orders-h5__pill"
+                  :class="hasUnreadPaidAddon(row) ? 'orders-h5__pill--addon' : 'orders-h5__pill--alert'"
+                >
+                  {{ attentionLabel(row) }}
+                </span>
+                <em v-if="row.attentionCount > 0">{{ row.attentionCount }}</em>
               </span>
               <span
                 v-for="supplier in trackedSuppliers(row)"
@@ -353,14 +370,16 @@
               <span v-if="row.urgent" class="order-urgent-mark">
                 {{ t("admin.orders.table.urgent") }}
               </span>
-              <el-tag
-                v-if="hasUnreadReschedule(row)"
-                class="order-reschedule-alert"
-                type="danger"
-                size="small"
-              >
-                {{ attentionLabel(row) }}
-              </el-tag>
+              <span v-if="row.attentionUnread" class="order-attention-badge">
+                <el-tag
+                  class="order-reschedule-alert"
+                  :type="hasUnreadPaidAddon(row) ? 'success' : 'danger'"
+                  size="small"
+                >
+                  {{ attentionLabel(row) }}
+                </el-tag>
+                <em v-if="row.attentionCount > 0">{{ row.attentionCount }}</em>
+              </span>
               <span v-if="!row.orderNo">-</span>
             </div>
           </template>
@@ -419,6 +438,14 @@
               <el-tooltip :content="row.productName || '-'" placement="top" :show-after="250">
                 <strong class="table-stack__ellipsis">{{ row.productName || "-" }}</strong>
               </el-tooltip>
+              <div v-if="row.paidAddonDetails.length" class="order-paid-addons">
+                <strong>{{ t("admin.orders.table.paidAddons") }}</strong>
+                <small
+                  v-for="(item, index) in row.paidAddonDetails"
+                  :key="index"
+                  class="order-paid-addons__item"
+                >{{ item }}</small>
+              </div>
               <el-tooltip :content="row.specDescText || '-'" placement="top" :show-after="250">
                 <span class="table-stack__ellipsis">{{ row.specDescText || "-" }}</span>
               </el-tooltip>
@@ -433,12 +460,12 @@
                 </small>
               </el-tooltip>
               <el-tooltip
-                v-if="row.attachDetailsText && row.attachDetailsText !== '-'"
-                :content="row.attachDetailsText"
+                v-if="row.initialAttachDetailsText"
+                :content="row.initialAttachDetailsText"
                 placement="top"
                 :show-after="250"
               >
-                <small class="table-stack__ellipsis">{{ row.attachDetailsText }}</small>
+                <small class="table-stack__ellipsis">{{ row.initialAttachDetailsText }}</small>
               </el-tooltip>
             </div>
           </template>
@@ -527,21 +554,26 @@
           width="136"
         >
           <template #default="{ row }">
-            <el-select
-              class="order-status-select"
-              :class="`order-status-select--${orderStatusTone(row.orderStatusCode)}`"
-              :model-value="row.orderStatusCode"
-              :disabled="!canAction('btn:/admin/orders:status') || !row.orderId || updatingStatusOrderId !== null"
-              :loading="updatingStatusOrderId === row.id"
-              @change="(value: number) => handleOrderStatusChange(row, value)"
-            >
-              <el-option
-                v-for="item in orderStatusOptions"
-                :key="item.value"
-                :label="item.label"
-                :value="item.value"
-              />
-            </el-select>
+            <div class="order-status-cell">
+              <el-select
+                class="order-status-select"
+                :class="`order-status-select--${orderStatusTone(row.orderStatusCode)}`"
+                :model-value="row.orderStatusCode"
+                :disabled="!canAction('btn:/admin/orders:status') || !row.orderId || updatingStatusOrderId !== null"
+                :loading="updatingStatusOrderId === row.id"
+                @change="(value: number) => handleOrderStatusChange(row, value)"
+              >
+                <el-option
+                  v-for="item in orderStatusOptions"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
+              <el-tag v-if="isFulfilmentUnavailable(row)" type="danger" size="small" round>
+                {{ t("admin.orders.fulfilmentAvailability.unavailable") }}
+              </el-tag>
+            </div>
           </template>
         </el-table-column>
         <el-table-column
@@ -722,6 +754,16 @@
       </button>
       <el-skeleton v-if="detailLoading" :rows="12" animated />
       <div v-else-if="detailRow" class="order-detail">
+        <section v-if="detailRow.attentionEvents.length" class="order-attention-events">
+          <strong>{{ t("admin.orders.detail.attentionEvents") }}</strong>
+          <p
+            v-for="event in detailRow.attentionEvents"
+            :key="event.eventId || `${event.kind}-${event.createdAt}`"
+          >
+            <em>{{ attentionEventLabel(event) }}</em>
+            <span v-if="event.createdAt">{{ formatDateTime(event.createdAt) }}</span>
+          </p>
+        </section>
         <header class="order-detail__hero">
           <div>
             <div class="order-detail__eyebrow">
@@ -808,7 +850,7 @@
               v-if="isOrdersH5"
               class="h5-status-select"
               :model-value="detailRow.orderStatusCode"
-              :disabled="!canAction('btn:/admin/orders:status') || !detailRow.orderId || updatingStatusOrderId !== null"
+              :disabled="!canAction('btn:/admin/orders:status') || !detailRow.orderId || updatingStatusOrderId !== null || fulfilmentAvailabilityOrderId !== null"
               :loading="updatingStatusOrderId === detailRow.id"
               @change="(value: number) => handleOrderStatusChange(detailRow, value)"
             >
@@ -822,6 +864,24 @@
             <el-tag v-else :type="orderStatusTag(detailRow.orderStatusCode)" round>
               {{ detailRow.orderStatusText }}
             </el-tag>
+            <el-tag v-if="isFulfilmentUnavailable(detailRow)" type="danger" round>
+              {{ t("admin.orders.fulfilmentAvailability.unavailable") }}
+            </el-tag>
+            <el-button
+              v-if="canChangeFulfilmentAvailability(detailRow)"
+              :type="isFulfilmentUnavailable(detailRow) ? 'primary' : 'danger'"
+              size="small"
+              plain
+              :disabled="fulfilmentAvailabilityOrderId !== null || updatingStatusOrderId !== null"
+              :loading="fulfilmentAvailabilityOrderId === detailRow.orderId"
+              @click="handleFulfilmentAvailabilityChange(detailRow)"
+            >
+              {{
+                t(isFulfilmentUnavailable(detailRow)
+                  ? "admin.orders.fulfilmentAvailability.restore"
+                  : "admin.orders.fulfilmentAvailability.mark")
+              }}
+            </el-button>
           </div>
         </section>
 
@@ -861,6 +921,20 @@
             <p v-else-if="visit.supplierName">
               <span>{{ t("admin.orders.table.supplierName") }}</span>{{ fulfillmentSupplierLabel(detailRow, { supplierName: visit.supplierName }) }}
             </p>
+            <template v-if="showVisitCompletionEvidence(detailRow)">
+              <CompletionEvidenceGallery
+                v-for="supplier in visit.suppliers"
+                :key="`evidence-${supplier.id}`"
+                :groups="supplier.completionEvidenceGroups"
+                :legacy-photos="supplier.completePhotos"
+                :context="fulfillmentSupplierLabel(detailRow, supplier)"
+              />
+              <CompletionEvidenceGallery
+                v-if="!visit.suppliers.some(hasCompletionEvidence)"
+                :groups="visit.completionEvidenceGroups"
+                :legacy-photos="visit.completePhotos"
+              />
+            </template>
             <div
               v-for="person in staffForVisit(detailRow, visit)"
               :key="person.key"
@@ -927,16 +1001,131 @@
               />
             </div>
             <p v-if="supplier.completeRemark"><span>{{ t("admin.orders.serviceProgress.completeNote") }}</span>{{ supplier.completeRemark }}</p>
-            <div v-if="supplier.completePhotos?.length" class="service-progress__photos">
-              <span>{{ t("admin.orders.serviceProgress.completePhotos") }}</span>
-              <el-image
-                v-for="url in supplier.completePhotos"
-                :key="url"
-                :src="url"
-                :preview-src-list="supplier.completePhotos"
-                fit="cover"
-              />
+            <CompletionEvidenceGallery
+              v-if="!detailRow.packageOrder || !detailRow.fulfillments.some(visitHasCompletionEvidence)"
+              :groups="supplier.completionEvidenceGroups"
+              :legacy-photos="supplier.completePhotos"
+            />
+          </article>
+        </section>
+
+        <section
+          v-if="detailRow.supplierSettlements.length"
+          class="order-detail__panel supplier-settlements"
+        >
+          <h3>{{ t("admin.orders.detail.supplierSettlement") }}</h3>
+          <article
+            v-for="settlement in detailRow.supplierSettlements"
+            :key="settlement.key"
+            class="supplier-settlements__supplier"
+          >
+            <header>
+              <strong>{{ settlement.supplierName || "—" }}</strong>
+              <small>{{ settlement.supplierMeta }}</small>
+            </header>
+            <div class="supplier-settlements__totals">
+              <div>
+                <span>{{ t("admin.orders.detail.settlementService") }}</span>
+                <b>{{ settlement.sku.withTax }}</b>
+                <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ settlement.sku.withoutTax }}</small>
+                <small>{{ t("admin.orders.detail.settlementTax") }} {{ settlement.sku.tax }}</small>
+              </div>
+              <div>
+                <span>{{ t("admin.orders.detail.settlementAddon") }}</span>
+                <b>{{ settlement.addon.withTax }}</b>
+                <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ settlement.addon.withoutTax }}</small>
+                <small>{{ t("admin.orders.detail.settlementTax") }} {{ settlement.addon.tax }}</small>
+              </div>
+              <div>
+                <span>{{ t("admin.orders.detail.settlementTotal") }}</span>
+                <b>{{ settlement.total.withTax }}</b>
+                <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ settlement.total.withoutTax }}</small>
+                <small>{{ t("admin.orders.detail.settlementTax") }} {{ settlement.total.tax }}</small>
+              </div>
             </div>
+            <h4>{{ t("admin.orders.detail.settlementItems") }}</h4>
+            <div
+              v-for="item in settlement.items"
+              :key="item.key"
+              class="supplier-settlements__item"
+            >
+              <strong>{{ item.lineLabel }}</strong>
+              <p v-if="item.quoteModeLabel">
+                <span>{{ t("admin.orders.detail.settlementQuoteMode") }}</span>{{ item.quoteModeLabel }}
+              </p>
+              <p v-if="item.quotePriceText">
+                <span>{{ t("admin.orders.detail.settlementQuotePrice") }}</span>{{ item.quotePriceText }}
+              </p>
+              <p v-if="item.unitPriceText">
+                <span>{{ t("admin.orders.detail.settlementUnitPrice") }}</span>{{ item.unitPriceText }}
+              </p>
+              <p v-if="item.unitPriceWithMaterialText">
+                <span>{{ t("admin.orders.detail.settlementUnitWithMaterial") }}</span>{{ item.unitPriceWithMaterialText }}
+              </p>
+              <p v-if="item.unitPriceWithoutMaterialText">
+                <span>{{ t("admin.orders.detail.settlementUnitWithoutMaterial") }}</span>{{ item.unitPriceWithoutMaterialText }}
+              </p>
+              <p v-if="item.unitRateText">
+                <span>{{ t("admin.orders.detail.settlementUnitRate") }}</span>{{ item.unitRateText }}
+              </p>
+              <p v-if="item.quantity != null">
+                <span>{{ t("admin.orders.detail.settlementQuantity") }}</span>{{ item.quantity }}
+              </p>
+              <p v-if="item.staffCount != null">
+                <span>{{ t("admin.orders.detail.settlementStaff") }}</span>{{ item.staffCount }}
+              </p>
+              <p v-if="item.serviceHours != null">
+                <span>{{ t("admin.orders.detail.settlementHours") }}</span>{{ item.serviceHours }}
+              </p>
+              <p v-if="item.withMaterialText">
+                <span>{{ t("admin.orders.detail.settlementMaterial") }}</span>{{ item.withMaterialText }}
+              </p>
+              <p>
+                <span>{{ t("admin.orders.detail.settlementWithTax") }}</span>{{ item.amountWithTaxText }}
+              </p>
+              <p>
+                <span>{{ t("admin.orders.detail.settlementWithoutTax") }}</span>{{ item.amountWithoutTaxText }}
+              </p>
+              <p>
+                <span>{{ t("admin.orders.detail.settlementTax") }}</span>{{ item.taxAmountText }}
+              </p>
+              <p v-if="item.formula">
+                <span>{{ t("admin.orders.detail.settlementFormula") }}</span>{{ item.formula }}
+              </p>
+            </div>
+            <template v-if="settlement.visits.length">
+              <h4>{{ t("admin.orders.detail.settlementVisits") }}</h4>
+              <div
+                v-for="visit in settlement.visits"
+                :key="visit.key"
+                class="supplier-settlements__visit"
+              >
+                <header>
+                  <strong>{{ visit.title }}</strong>
+                  <el-tag v-if="!visit.scheduled" type="info" effect="plain" size="small">
+                    {{ t("admin.orders.detail.settlementUnscheduled") }}
+                  </el-tag>
+                </header>
+                <p>
+                  <span>{{ t("admin.orders.detail.settlementVisitSku") }}</span>
+                  {{ visit.sku.withTax }}
+                  <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ visit.sku.withoutTax }}</small>
+                  <small>{{ t("admin.orders.detail.settlementTax") }} {{ visit.sku.tax }}</small>
+                </p>
+                <p>
+                  <span>{{ t("admin.orders.detail.settlementVisitAddon") }}</span>
+                  {{ visit.addon.withTax }}
+                  <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ visit.addon.withoutTax }}</small>
+                  <small>{{ t("admin.orders.detail.settlementTax") }} {{ visit.addon.tax }}</small>
+                </p>
+                <p>
+                  <span>{{ t("admin.orders.detail.settlementVisitTotal") }}</span>
+                  {{ visit.total.withTax }}
+                  <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ visit.total.withoutTax }}</small>
+                  <small>{{ t("admin.orders.detail.settlementTax") }} {{ visit.total.tax }}</small>
+                </p>
+              </div>
+            </template>
           </article>
         </section>
 
@@ -1912,14 +2101,6 @@
             <em v-if="assignStaffVisitTitle(person)">{{ assignStaffVisitTitle(person) }}</em>
           </p>
         </div>
-        <el-radio-group
-          v-model="assignSupplierKind"
-          class="assign-kind"
-          :disabled="assignSubmitting"
-        >
-          <el-radio value="company">{{ t("admin.orders.form.companySupplier") }}</el-radio>
-          <el-radio value="individual">{{ t("admin.orders.form.individualSupplier") }}</el-radio>
-        </el-radio-group>
         <el-select
           v-model="assignForm.supplierId"
           @change="assignRequiresSupplierChoice = false"
@@ -1999,16 +2180,6 @@
             </p>
           </div>
         </el-form-item>
-        <el-form-item :label="t('admin.orders.form.supplierKind')">
-          <el-radio-group
-            v-model="assignSupplierKind"
-            class="assign-kind"
-            :disabled="assignSubmitting"
-          >
-            <el-radio value="company">{{ t("admin.orders.form.companySupplier") }}</el-radio>
-            <el-radio value="individual">{{ t("admin.orders.form.individualSupplier") }}</el-radio>
-          </el-radio-group>
-        </el-form-item>
         <el-form-item :label="t('admin.orders.form.supplier')">
           <el-select
             v-model="assignForm.supplierId"
@@ -2070,6 +2241,11 @@
         </p>
         <el-form-item :label="t('admin.orders.dialog.recommendVisit')">
           <el-select v-model="recommendFulfillmentId" style="width: 100%">
+            <el-option
+              v-if="recommendPackageOrder"
+              :label="t('admin.orders.dialog.recommendAllOpenVisits')"
+              value="all"
+            />
             <el-option
               v-for="visit in recommendVisits"
               :key="visit.id || visit.key"
@@ -2146,7 +2322,9 @@
           :disabled="
             recommendSupplierId == null ||
             !recommendSuppliers.length ||
-            (recommendVisits.length > 1 && recommendFulfillmentId == null)
+            (recommendVisits.length > 1 &&
+              recommendFulfillmentId == null &&
+              !recommendPackageOrder)
           "
           @click="submitRecommendSupplier"
         >
@@ -2174,6 +2352,7 @@ import {
   stripeRefund as requestStripeRefund,
   updateOrderStatus,
   updateAdminRemark,
+  updateFulfilmentAvailability,
   updateSupplier,
   fulfillableSuppliers,
   assignFulfillableSupplier,
@@ -2189,6 +2368,7 @@ import {
 } from "@/modules/admin/utils/supplier-mine"
 import { detail as getSupplierDetail } from "@/modules/admin/api/supplier"
 import { page as pageServices } from "@/modules/admin/api/spu"
+import CompletionEvidenceGallery from "@/modules/admin/components/CompletionEvidenceGallery.vue"
 
 type I18nText = Record<string, string>
 type SpecValueI18nEntry = {
@@ -2214,7 +2394,12 @@ type RescheduleChangeItem = {
   serviceTime: string
 }
 
-type OrderFulfillmentSupplier = {
+type OrderCompletionEvidence = {
+  completePhotos?: string[]
+  completionEvidenceGroups?: unknown
+}
+
+type OrderFulfillmentSupplier = OrderCompletionEvidence & {
   id: number | string
   supplierName: string
   supplierType?: 1 | 2
@@ -2230,7 +2415,7 @@ type AssignedStaffMember = {
   supplierId: number | string | null
 }
 
-type OrderFulfillment = {
+type OrderFulfillment = OrderCompletionEvidence & {
   key: string
   id: number | null
   title: string
@@ -2244,6 +2429,60 @@ type OrderFulfillment = {
   assignable: boolean
 }
 
+type OrderAttentionEvent = {
+  eventId: number | null
+  kind: string
+  phase: string
+  seqNo: number | null
+  fulfillmentId: number | null
+  createdAt: string
+}
+
+type SettlementMoney = {
+  withTax: string
+  withoutTax: string
+  tax: string
+}
+
+type SupplierSettlementItem = {
+  key: string
+  lineLabel: string
+  quoteModeLabel: string
+  quotePriceText: string
+  unitPriceText: string
+  unitPriceWithMaterialText: string
+  unitPriceWithoutMaterialText: string
+  unitRateText: string
+  quantity: number | null
+  staffCount: number | null
+  serviceHours: number | null
+  withMaterialText: string
+  amountWithTaxText: string
+  amountWithoutTaxText: string
+  taxAmountText: string
+  formula: string
+}
+
+type SupplierSettlementVisit = {
+  key: string
+  title: string
+  scheduled: boolean
+  sku: SettlementMoney
+  addon: SettlementMoney
+  total: SettlementMoney
+}
+
+type SupplierSettlement = {
+  key: string
+  supplierName: string
+  supplierMeta: string
+  sku: SettlementMoney
+  addon: SettlementMoney
+  total: SettlementMoney
+  items: SupplierSettlementItem[]
+  visits: SupplierSettlementVisit[]
+}
+
 type OrderRow = {
   orderId: number | null
   id: string | number
@@ -2255,6 +2494,7 @@ type OrderRow = {
   serviceHours: number | null
   fulfillments: OrderFulfillment[]
   assignedStaff: AssignedStaffMember[]
+  supplierSettlements: SupplierSettlement[]
   userPhone: string
   contactPhone: string
   firstName: string
@@ -2274,8 +2514,12 @@ type OrderRow = {
   community: string
   rescheduled: boolean
   rescheduleRead: boolean
+  attentionUnread: boolean
+  attentionCount: number
   attentionKind: string
   attentionSeq: number | null
+  attentionPhase: string
+  attentionEvents: OrderAttentionEvent[]
   urgent: boolean
   rescheduleChanges: RescheduleChangeItem[]
   supplierId: number | string | null
@@ -2286,9 +2530,13 @@ type OrderRow = {
   specDescText: string
   specRemarkText: string
   attachDetailsText: string
+  initialAttachDetailsText: string
+  paidAddonDetails: string[]
   serviceTime: string
   timeRange: number | null
   orderStatusCode: number | null
+  bookingFulfilmentStatus: string | null
+  canMarkFulfilmentUnavailable: boolean
   paymentStatusCode: number | null
   orderStatusText: string
   paymentStatusText: string
@@ -2404,7 +2652,7 @@ type OrderLineItem = {
   addonPaymentId: string
 }
 
-type SupplierOption = {
+type SupplierOption = OrderCompletionEvidence & {
   id: number | string
   supplierName: string
   supplierType?: 1 | 2
@@ -2414,7 +2662,6 @@ type SupplierOption = {
   serviceStatusText?: string
   arrivePhotos?: string[]
   arriveRemark?: string
-  completePhotos?: string[]
   completeRemark?: string
 }
 
@@ -2528,6 +2775,7 @@ const selectedRows = ref<OrderRow[]>([])
 const serviceOptions = ref<Array<{ value: number; label: string }>>([])
 const copyingOrderId = ref<OrderRow["id"] | null>(null)
 const updatingStatusOrderId = ref<OrderRow["id"] | null>(null)
+const fulfilmentAvailabilityOrderId = ref<number | null>(null)
 const refundingOrderId = ref<number | null>(null)
 const refundDialogVisible = ref(false)
 const refundReasonsLoading = ref(false)
@@ -2547,6 +2795,7 @@ const detailDrawerVisible = ref(false)
 const detailRow = ref<OrderRow | null>(null)
 const detailLoading = ref(false)
 const detailRequestId = ref(0)
+const refreshAfterAttentionRead = ref(false)
 const detailEditVisible = ref(false)
 const detailEditSubmitting = ref(false)
 const detailEditForm = reactive({
@@ -2638,7 +2887,7 @@ const recommendOrderId = ref<number | null>(null)
 const recommendOrderNo = ref("")
 const recommendPackageOrder = ref(false)
 const recommendSupplierId = ref<number | null>(null)
-const recommendFulfillmentId = ref<number | null>(null)
+const recommendFulfillmentId = ref<number | "all" | null>(null)
 const recommendVisits = ref<OrderFulfillment[]>([])
 const recommendSuppliers = ref<RecommendSupplier[]>([])
 let recommendRequest = 0
@@ -2649,7 +2898,6 @@ const bulkAssignTargets = ref<OrderRow[]>([])
 const bulkCompleting = ref(false)
 const supplierLoading = ref(false)
 const supplierOptions = ref<SupplierOption[]>([])
-const assignSupplierKind = ref<"company" | "individual">("company")
 const assignForm = reactive({
   orderId: null as number | null,
   orderNo: "",
@@ -2664,27 +2912,13 @@ const supplierTypeOf = (value: unknown): 1 | 2 | undefined => {
 }
 const supplierIsIndividual = (supplier: { supplierType?: unknown } | null | undefined) =>
   Number(supplier?.supplierType) === 2
-const supplierMatchesAssignKind = (supplier: { supplierType?: unknown } | null | undefined) =>
-  supplierIsIndividual(supplier) === (assignSupplierKind.value === "individual")
 const visibleSupplierOptions = computed(() =>
-  supplierOptions.value.filter((item) => supplierMatchesAssignKind(item)),
+  supplierOptions.value.filter((item) => {
+    if (!supplierIsIndividual(item)) return true
+    return assignForm.supplierId != null && String(item.id) === String(assignForm.supplierId)
+  }),
 )
-const assignSupplierPlaceholder = computed(() =>
-  t(
-    assignSupplierKind.value === "individual"
-      ? "admin.orders.form.individualPlaceholder"
-      : "admin.orders.form.supplierPlaceholder",
-  ),
-)
-watch(assignSupplierKind, () => {
-  const selected = supplierOptions.value.find(
-    (item) => String(item.id) === String(assignForm.supplierId ?? ""),
-  )
-  if (selected && !supplierMatchesAssignKind(selected)) {
-    assignForm.supplierId = null
-    assignRequiresSupplierChoice.value = false
-  }
-})
+const assignSupplierPlaceholder = computed(() => t("admin.orders.form.supplierPlaceholder"))
 const clearLegacySupplierAssignment = () => {
   if (assignSubmitting.value) return
   assignForm.supplierId = null
@@ -2866,20 +3100,59 @@ const cancellationTimeText = (row: OrderRow) =>
 const hasUnreadReschedule = (row: OrderRow) =>
   row.rescheduled && !row.rescheduleRead
 
-const attentionLabel = (row: { attentionKind?: string; attentionSeq?: number | null }) => {
+const hasUnreadPaidAddon = (row: OrderRow) =>
+  row.attentionUnread && row.attentionKind === "addon_paid"
+
+const hasUnreadOrderAttention = (row: OrderRow) =>
+  row.attentionUnread || hasUnreadReschedule(row)
+
+const attentionLabel = (row: {
+  attentionKind?: string
+  attentionSeq?: number | null
+  attentionPhase?: string | null
+}) => {
+  const kind = String(row.attentionKind || "").trim()
   const seq = Number(row.attentionSeq)
-  if (row.attentionKind === "cancel") {
-    return Number.isFinite(seq) && seq > 0
-      ? t("admin.orders.table.attentionCancel", { seq })
-      : t("admin.orders.table.attentionCancelPlain")
+  const visit = Number.isFinite(seq) && seq > 0 ? seq : null
+  const phase = String(row.attentionPhase || "").trim()
+  if (kind === "addon_paid") return t("admin.orders.table.attentionAddonPaid")
+  if (kind === "refund") {
+    if (phase === "pending") return t("admin.orders.table.attentionRefundPending")
+    if (phase === "succeeded") return t("admin.orders.table.attentionRefundSucceeded")
+    if (phase === "rejected") return t("admin.orders.table.attentionRefundRejected")
+    if (phase === "failed") return t("admin.orders.table.attentionRefundFailed")
+    return t("admin.orders.table.attentionRefund")
   }
-  return t("admin.orders.table.attentionReschedule")
+  const label = kind === "cancel"
+    ? visit
+      ? t("admin.orders.table.attentionCancel", { seq: visit })
+      : t("admin.orders.table.attentionCancelPlain")
+    : kind === "supplier_reject"
+      ? t("admin.orders.table.attentionSupplierReject")
+      : kind === "package_rebook"
+        ? t("admin.orders.table.attentionPackageRebook")
+        : t("admin.orders.table.attentionReschedule")
+  return visit && kind !== "cancel"
+    ? t("admin.orders.table.attentionWithVisit", { seq: visit, label })
+    : label
 }
 
-const attentionNoticeLabel = (item: { kind?: string; seqNo?: number | null }) =>
+const attentionEventLabel = (event: OrderAttentionEvent) =>
   attentionLabel({
-    attentionKind: item.kind === "cancel" || item.kind === "cancelled" ? "cancel" : "reschedule",
+    attentionKind: event.kind,
+    attentionSeq: event.seqNo,
+    attentionPhase: event.phase,
+  })
+
+const attentionNoticeLabel = (item: {
+  kind?: string
+  seqNo?: number | null
+  phase?: string | null
+}) =>
+  attentionLabel({
+    attentionKind: item.kind === "cancelled" ? "cancel" : item.kind,
     attentionSeq: item.seqNo,
+    attentionPhase: item.phase,
   })
 
 const attentionNotices = ref<Array<{
@@ -2888,6 +3161,7 @@ const attentionNotices = ref<Array<{
   productName: string
   kind: string
   seqNo: number | null
+  phase: string
   serviceDate: string
 }>>([])
 
@@ -2909,7 +3183,9 @@ const orderRowTone = (row: OrderRow) => {
 
 const orderRowClassName = ({ row }: { row: OrderRow }) => {
   const classes = [`order-status--${orderRowTone(row)}`]
-  if (hasUnreadReschedule(row)) classes.push("order-row--rescheduled-unread")
+  if (row.attentionUnread || hasUnreadReschedule(row)) {
+    classes.push("order-row--rescheduled-unread")
+  }
   if (row.urgent) classes.push("order-row--urgent")
   return classes.join(" ")
 }
@@ -3044,7 +3320,7 @@ const downloadOperationLogPdf = async () => {
   }
 }
 
-const openAttention = (item: { orderId: number | null; orderNo?: string }) => {
+const openAttention = (item: { orderId: number | null; orderNo?: string; kind?: string }) => {
   const current = orders.value.find((row) => Number(row.orderId) === Number(item.orderId))
   if (current) {
     void openOrderDetail(current)
@@ -3053,8 +3329,10 @@ const openAttention = (item: { orderId: number | null; orderNo?: string }) => {
   void openOrderDetail({
     orderId: item.orderId,
     orderNo: String(item.orderNo || ""),
-    rescheduled: true,
+    rescheduled: item.kind === "reschedule" || item.kind === "cancel",
     rescheduleRead: false,
+    attentionUnread: true,
+    attentionKind: item.kind,
   } as OrderRow)
 }
 
@@ -3075,6 +3353,15 @@ const openOrderDetail = async (row: OrderRow) => {
       const source = orders.value.find((item) => item.orderId === row.orderId)
       if (source?.rescheduled) source.rescheduleRead = true
       if (normalized.rescheduled) normalized.rescheduleRead = true
+      if (source?.attentionUnread || normalized.attentionEvents.length) {
+        refreshAfterAttentionRead.value = true
+      }
+      if (source) {
+        source.attentionUnread = false
+        source.attentionCount = 0
+      }
+      normalized.attentionUnread = false
+      normalized.attentionCount = 0
       attentionNotices.value = attentionNotices.value.filter(
         (item) => Number(item.orderId) !== Number(row.orderId),
       )
@@ -3105,6 +3392,9 @@ const closeOrderDetail = () => {
   detailRequestId.value += 1
   detailLoading.value = false
   detailRow.value = null
+  if (!refreshAfterAttentionRead.value) return
+  refreshAfterAttentionRead.value = false
+  void fetchOrders()
 }
 
 const normalizeCustomerNamePart = (value: unknown) => {
@@ -3454,6 +3744,74 @@ const handleOrderStatusChange = async (row: OrderRow, nextStatus: number) => {
   }
 }
 
+const isFulfilmentUnavailable = (row: OrderRow) =>
+  row.orderStatusCode === 1 && row.bookingFulfilmentStatus === "unable_to_fulfil"
+
+const canChangeFulfilmentAvailability = (row: OrderRow) =>
+  Boolean(row.orderId) &&
+  row.orderStatusCode === 1 &&
+  canAction("btn:/admin/orders:status") &&
+  (row.canMarkFulfilmentUnavailable || isFulfilmentUnavailable(row))
+
+const handleFulfilmentAvailabilityChange = async (row: OrderRow) => {
+  const orderId = row.orderId
+  if (
+    !orderId ||
+    !canChangeFulfilmentAvailability(row) ||
+    fulfilmentAvailabilityOrderId.value !== null ||
+    updatingStatusOrderId.value !== null
+  ) return
+
+  const requestId = detailRequestId.value
+  const unavailable = !isFulfilmentUnavailable(row)
+  const action = unavailable ? "mark" : "restore"
+  const messageKey = `admin.orders.fulfilmentAvailability.${action}`
+  fulfilmentAvailabilityOrderId.value = orderId
+  try {
+    try {
+      await ElMessageBox.confirm(
+        t(`${messageKey}Confirm`, { orderNo: row.orderNo }),
+        t(messageKey),
+        {
+          type: "warning",
+          confirmButtonText: t(messageKey),
+          cancelButtonText: t("admin.orders.actions.cancel"),
+        },
+      )
+    } catch {
+      return
+    }
+    if (requestId !== detailRequestId.value || !detailDrawerVisible.value) return
+
+    try {
+      await updateFulfilmentAvailability({ orderId, unavailable })
+      const status = unavailable ? "unable_to_fulfil" : null
+      row.bookingFulfilmentStatus = status
+      const listRow = orders.value.find((item) => item.orderId === orderId)
+      if (listRow) listRow.bookingFulfilmentStatus = status
+      ElMessage.success(t(`${messageKey}Success`))
+    } catch (error: unknown) {
+      ElMessage.error(error instanceof Error ? error.message : t("admin.orders.fulfilmentAvailability.failed"))
+    }
+
+    try {
+      const refreshed = normalizeOrderDetail(await getOrderDetail(orderId), row)
+      if (requestId === detailRequestId.value && detailDrawerVisible.value) {
+        detailRow.value = refreshed
+      }
+      const listRow = orders.value.find((item) => item.orderId === orderId)
+      if (listRow) {
+        listRow.bookingFulfilmentStatus = refreshed.bookingFulfilmentStatus
+        listRow.canMarkFulfilmentUnavailable = refreshed.canMarkFulfilmentUnavailable
+      }
+    } catch {
+      // The drawer can be refreshed again by reopening it.
+    }
+  } finally {
+    fulfilmentAvailabilityOrderId.value = null
+  }
+}
+
 const paymentStatusTag = (code: number | null) => {
   if (code === 1) return "success"
   if (code === 2 || code === 5) return "info"
@@ -3556,7 +3914,9 @@ const parseRescheduleChanges = (value: unknown): RescheduleChangeItem[] => {
 const getPreferredLangs = () =>
   locale.value === "zh"
     ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
+    : locale.value === "ar"
+      ? ["ar-AE", "ar_AE", "ar", "en", "en-US"]
+      : ["en", "en-US", "zh-CN", "zh"]
 
 const photoList = (value: unknown) => {
   if (Array.isArray(value)) return value.map((item) => String(item || "").trim()).filter(Boolean)
@@ -3763,7 +4123,7 @@ const parseSpecRemarkText = (item: any) => {
   return remarks.length ? remarks.join(" / ") : "-"
 }
 
-const parseAttachDetailsText = (item: any) => {
+const parseAttachDetails = (item: any) => {
   const order = item?.order ?? item?.orderHeader ?? item ?? {}
   const attachItems = (
     Array.isArray(order.attachItems)
@@ -3795,34 +4155,42 @@ const parseAttachDetailsText = (item: any) => {
                 ? item.attachSelections
                 : []
   ) as RawAttachDetail[]
-  const attachValues = attachDetails
-    .map((attach) => {
-      const typeName =
-        String(attach?.attachTypeName || "").trim() ||
-        getI18nMapValue(attachTypeNameI18n, attach?.attachTypeId)
-      const snapshotName = String(attach?.name || attach?.attachValueName || "").trim()
-      const englishName = String(attach?.nameEn || "").trim()
-      const localizedName = getI18nMapValue(attachValueNameI18n, attach?.attachValueId)
-      const valueName = locale.value === "zh"
-        ? (snapshotName || localizedName || englishName)
-        : (englishName || localizedName || snapshotName)
-      const quantity = Number(attach?.quantity ?? 0)
-      const summary = joinLabelValue(typeName, valueName)
-      if (!summary) {
-        return ""
-      }
-      const quantityText = quantity > 0 ? `${summary} x ${quantity}` : summary
-      const priceText = formatMoneyText(
-        attach?.amountWithTax ?? attach?.totalPrice ?? attach?.amount,
-      )
-      const priced = priceText === "-" ? quantityText : `${quantityText} · ${priceText}`
-      const source = lineSourceText(attach)
-      const paymentId = addonPaymentLabel(attach?.addonPaymentId)
-      return [priced, source, paymentId].filter(Boolean).join(" · ")
-    })
-    .filter(Boolean)
-  if (attachValues.length) return attachValues.join(" / ")
-  return attachItems.length ? attachItems.join(" / ") : "-"
+  const attachValues: string[] = []
+  const initialAttachDetails: string[] = []
+  const paidAddonDetails: string[] = []
+  for (const attach of attachDetails) {
+    const typeName =
+      String(attach?.attachTypeName || "").trim() ||
+      getI18nMapValue(attachTypeNameI18n, attach?.attachTypeId)
+    const snapshotName = String(attach?.name || attach?.attachValueName || "").trim()
+    const englishName = String(attach?.nameEn || "").trim()
+    const localizedName = getI18nMapValue(attachValueNameI18n, attach?.attachValueId)
+    const valueName = locale.value === "zh"
+      ? (snapshotName || localizedName || englishName)
+      : (englishName || localizedName || snapshotName)
+    const quantity = Number(attach?.quantity ?? 0)
+    const summary = typeName === valueName ? valueName : joinLabelValue(typeName, valueName)
+    if (!summary) continue
+    const quantityText = quantity > 0 ? `${summary} x ${quantity}` : summary
+    const priceText = formatMoneyText(
+      attach?.amountWithTax ?? attach?.totalPrice ?? attach?.amount,
+    )
+    const priced = priceText === "-" ? quantityText : `${quantityText} · ${priceText}`
+    const source = lineSourceText(attach)
+    const paymentId = addonPaymentLabel(attach?.addonPaymentId)
+    const description = [priced, source, paymentId].filter(Boolean).join(" · ")
+    attachValues.push(description)
+    if (attach.source === "ADDON" || attach.addedAfterPay === true || paymentId) {
+      paidAddonDetails.push(priced)
+    } else {
+      initialAttachDetails.push(description)
+    }
+  }
+  return {
+    attachDetailsText: (attachValues.length ? attachValues : attachItems).join(" / ") || "-",
+    initialAttachDetailsText: (attachValues.length ? initialAttachDetails : attachItems).join(" / "),
+    paidAddonDetails,
+  }
 }
 
 const pickSourceText = (i18n?: I18nText) => {
@@ -4275,6 +4643,7 @@ const parseAssignedSupplierList = (value: unknown): SupplierOption[] => {
       arrivePhotos: photoList(item.arrivePhotos),
       arriveRemark: String(item.arriveRemark ?? "").trim(),
       completePhotos: photoList(item.completePhotos),
+      completionEvidenceGroups: item.completionEvidenceGroups,
       completeRemark: String(item.completeRemark ?? "").trim(),
     })
   })
@@ -4360,6 +4729,38 @@ const fulfillmentStatusText = (visit: {
   })
 }
 
+const hasCompletionEvidence = (entry: OrderCompletionEvidence) =>
+  (Array.isArray(entry.completionEvidenceGroups) && entry.completionEvidenceGroups.length > 0) ||
+  Boolean(entry.completePhotos?.length)
+
+const visitHasCompletionEvidence = (visit: OrderFulfillment) =>
+  hasCompletionEvidence(visit) || visit.suppliers.some(hasCompletionEvidence)
+
+const showVisitCompletionEvidence = (row: OrderRow) =>
+  row.packageOrder || !trackedSuppliers(row).some(hasCompletionEvidence)
+
+const positiveCount = (value: unknown) => {
+  const count = Number(value)
+  return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
+}
+
+const parseAttentionEvents = (value: unknown): OrderAttentionEvent[] => {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return []
+    const row = item as Record<string, unknown>
+    const seq = Number(row.seqNo)
+    return [{
+      eventId: normalizeOrderId(row.eventId),
+      kind: String(row.kind || "").trim(),
+      phase: String(row.phase || "").trim(),
+      seqNo: Number.isFinite(seq) && seq > 0 ? seq : null,
+      fulfillmentId: normalizeOrderId(row.fulfillmentId),
+      createdAt: String(row.createdAt || "").trim(),
+    }]
+  })
+}
+
 const parseFulfillments = (value: unknown): OrderFulfillment[] => {
   if (!Array.isArray(value)) return []
   return value.map((item, index) => {
@@ -4380,6 +4781,8 @@ const parseFulfillments = (value: unknown): OrderFulfillment[] => {
         supplierType: supplierTypeOf(supplier?.supplierType),
         serviceStatus: normalizeOptionalNumberParam(supplier?.serviceStatus),
         serviceStatusText: pickI18nValue(supplier?.serviceStatusI18n, ""),
+        completePhotos: photoList(supplier?.completePhotos),
+        completionEvidenceGroups: supplier?.completionEvidenceGroups,
       }),
     )
     const scheduleStatus = normalizeOptionalNumberParam(row.scheduleStatus)
@@ -4414,10 +4817,163 @@ const parseFulfillments = (value: unknown): OrderFulfillment[] => {
       statusText: fulfillmentStatusText(parsed),
       supplierName: String(row.supplierName || "").trim(),
       suppliers,
+      completePhotos: photoList(row.completePhotos),
+      completionEvidenceGroups: row.completionEvidenceGroups,
       cancelled,
       completed,
       assignable: !cancelled && !completed,
     }
+  })
+}
+
+const settlementMoney = (
+  row: Record<string, unknown>,
+  prefix: "sku" | "addon" | "total" | "amount",
+): SettlementMoney => {
+  if (prefix === "amount") {
+    return {
+      withTax: formatMoneyText(row.amountWithTax),
+      withoutTax: formatMoneyText(row.amountWithoutTax),
+      tax: formatMoneyText(row.taxAmount),
+    }
+  }
+  return {
+    withTax: formatMoneyText(row[`${prefix}AmountWithTax`]),
+    withoutTax: formatMoneyText(row[`${prefix}AmountWithoutTax`]),
+    tax: formatMoneyText(row[`${prefix}TaxAmount`]),
+  }
+}
+
+const settlementQuoteModeLabel = (row: Record<string, unknown>) => {
+  const localized = pickI18nValue(row.quoteModeI18n as I18nText, "")
+  if (localized) return localized
+  const mode = Number(row.quoteMode)
+  if (mode === 1) return t("admin.orders.detail.settlementQuoteFixed")
+  if (mode === 2) return t("admin.orders.detail.settlementQuoteHourly")
+  if (mode === 3) return t("admin.orders.detail.settlementQuotePersonHour")
+  if (mode === 4) return t("admin.orders.detail.settlementQuoteQuantity")
+  return ""
+}
+
+const settlementMaterialText = (value: unknown) => {
+  if (value === true || value === 1 || value === "1") {
+    return t("admin.orders.detail.settlementWithMaterial")
+  }
+  if (value === false || value === 0 || value === "0") {
+    return t("admin.orders.detail.settlementWithoutMaterial")
+  }
+  return ""
+}
+
+const settlementOptionalMoney = (value: unknown) => {
+  if (value == null || value === "") return ""
+  const text = formatMoneyText(value)
+  return text === "-" ? "" : text
+}
+
+const settlementCount = (value: unknown) => {
+  if (value == null || value === "") return null
+  const numeric = Number(value)
+  return Number.isFinite(numeric) ? numeric : null
+}
+
+const parseSupplierSettlements = (
+  value: unknown,
+  fulfillments: unknown,
+  packageItems: unknown,
+): SupplierSettlement[] => {
+  if (!Array.isArray(value)) return []
+  const visits = Array.isArray(fulfillments) && fulfillments.some((visit) =>
+    visit && typeof visit === "object" && "title" in visit && "assignable" in visit,
+  )
+    ? fulfillments as OrderFulfillment[]
+    : parseFulfillments(fulfillments)
+  const items = Array.isArray(packageItems) ? packageItems : []
+  return value.flatMap((entry, index) => {
+    if (!entry || typeof entry !== "object") return []
+    const row = entry as Record<string, unknown>
+    const supplierId = normalizeOrderId(row.supplierId)
+    const supplierType = Number(row.supplierType)
+    const typeLabel = supplierType === 2
+      ? t("admin.orders.form.individualSupplier")
+      : supplierType === 1
+        ? t("admin.orders.form.companySupplier")
+        : ""
+    const material = settlementMaterialText(row.withMaterial)
+    return [{
+      key: String(supplierId || row.supplierNo || index),
+      supplierName: String(row.supplierName || "").trim(),
+      supplierMeta: [String(row.supplierNo || "").trim(), typeLabel, material]
+        .filter(Boolean)
+        .join(" · "),
+      sku: settlementMoney(row, "sku"),
+      addon: settlementMoney(row, "addon"),
+      total: settlementMoney(row, "total"),
+      items: (Array.isArray(row.items) ? row.items : []).flatMap((item, itemIndex) => {
+        if (!item || typeof item !== "object") return []
+        const line = item as Record<string, unknown>
+        const lineType = String(line.lineType || "").trim().toLowerCase()
+        return [{
+          key: `${supplierId || index}-${lineType}-${itemIndex}`,
+          lineLabel: lineType === "attach"
+            ? t("admin.orders.detail.settlementLineAttach")
+            : t("admin.orders.detail.settlementLineSku"),
+          quoteModeLabel: settlementQuoteModeLabel(line),
+          quotePriceText: settlementOptionalMoney(line.quotePrice),
+          unitPriceText: settlementOptionalMoney(line.unitPrice),
+          unitPriceWithMaterialText: settlementOptionalMoney(line.unitPriceWithMaterial),
+          unitPriceWithoutMaterialText: settlementOptionalMoney(line.unitPriceWithoutMaterial),
+          unitRateText: settlementOptionalMoney(line.unitRate),
+          quantity: settlementCount(line.quantity),
+          staffCount: settlementCount(line.staffCount),
+          serviceHours: settlementCount(line.serviceHours),
+          withMaterialText: settlementMaterialText(line.withMaterial),
+          amountWithTaxText: formatMoneyText(line.amountWithTax),
+          amountWithoutTaxText: formatMoneyText(line.amountWithoutTax),
+          taxAmountText: formatMoneyText(line.taxAmount),
+          formula: String(line.formula || "").trim(),
+        }]
+      }),
+      visits: (Array.isArray(row.visits) ? row.visits : []).flatMap((visit, visitIndex) => {
+        if (!visit || typeof visit !== "object") return []
+        const line = visit as Record<string, unknown>
+        const fulfillmentId = normalizeOrderId(line.fulfillmentId)
+        const seq = settlementCount(line.seqNo)
+        const totalTimes = settlementCount(line.totalTimes)
+        const scheduledVisit = fulfillmentId == null
+          ? null
+          : visits.find((item) => item.id === fulfillmentId)
+        const skuId = normalizeOrderId(line.skuId)
+        const packageItemId = normalizeOrderId(line.packageItemId)
+        const matchedItem = items.find((item) => {
+          if (!item || typeof item !== "object") return false
+          const packageItem = item as Record<string, unknown>
+          if (packageItemId != null && normalizeOrderId(packageItem.id ?? packageItem.packageItemId) === packageItemId) {
+            return true
+          }
+          return skuId != null && normalizeOrderId(packageItem.skuId) === skuId
+        }) as Record<string, unknown> | undefined
+        const scheduledName = scheduledVisit?.title?.includes(" · ")
+          ? scheduledVisit.title.slice(scheduledVisit.title.indexOf(" · ") + 3)
+          : ""
+        const serviceName = scheduledName
+          || pickI18nValue(matchedItem?.spuNameI18n as I18nText, String(matchedItem?.spuName || "").trim())
+        const seqLabel = seq != null && totalTimes != null
+          ? t("admin.orders.detail.settlementVisitOf", { seq, total: totalTimes })
+          : seq != null
+            ? t("admin.orders.detail.visitSeq", { seq })
+            : ""
+        return [{
+          key: `${supplierId || index}-${fulfillmentId || "open"}-${seq || visitIndex}-${skuId || visitIndex}`,
+          title: [seqLabel, serviceName].filter(Boolean).join(" · ")
+            || t("admin.orders.detail.settlementVisit"),
+          scheduled: fulfillmentId != null,
+          sku: settlementMoney(line, "sku"),
+          addon: settlementMoney(line, "addon"),
+          total: settlementMoney(line, "amount"),
+        }]
+      }),
+    }]
   })
 }
 
@@ -4484,6 +5040,10 @@ const parseOrderRow = (item: any): OrderRow => {
     id: orderId ?? String(order.orderNo ?? item.orderNo ?? ""),
     orderNo: String(order.orderNo ?? item.orderNo ?? "").trim(),
     packageOrder: isPackageOrderRecord(order, item),
+    bookingFulfilmentStatus: order.bookingFulfilmentStatus ?? item.bookingFulfilmentStatus ?? null,
+    canMarkFulfilmentUnavailable: normalizeBoolean(
+      order.canMarkFulfilmentUnavailable ?? item.canMarkFulfilmentUnavailable,
+    ),
     quoteMode: optionalOrderNumber(order.quoteMode ?? item.quoteMode),
     withMaterial: optionalOrderBoolean(order.withMaterial ?? item.withMaterial),
     staffCount: optionalOrderNumber(order.staffCount ?? item.staffCount),
@@ -4495,6 +5055,17 @@ const parseOrderRow = (item: any): OrderRow => {
         item.packageView?.fulfillmentList,
     ),
     assignedStaff: collectAssignedStaff(order, item),
+    supplierSettlements: parseSupplierSettlements(
+      order.supplierSettlements ?? item.supplierSettlements,
+      order.fulfillmentList ??
+        item.fulfillmentList ??
+        order.packageView?.fulfillmentList ??
+        item.packageView?.fulfillmentList,
+      order.packageView?.packageItems ??
+        item.packageView?.packageItems ??
+        order.packageDetail?.packageItems ??
+        item.packageDetail?.packageItems,
+    ),
     userPhone: String(
       order.userPhone ?? item.userPhone ?? order.phone ?? item.phone ?? "",
     ).trim(),
@@ -4597,10 +5168,14 @@ const parseOrderRow = (item: any): OrderRow => {
     rescheduleRead: normalizeBoolean(
       order.rescheduleRead ?? item.rescheduleRead,
     ),
+    attentionUnread: normalizeBoolean(order.attentionUnread ?? item.attentionUnread),
+    attentionCount: positiveCount(order.attentionCount ?? item.attentionCount),
     attentionKind: String(order.attentionKind ?? item.attentionKind ?? "").trim(),
     attentionSeq: Number.isFinite(Number(order.attentionSeq ?? item.attentionSeq))
       ? Number(order.attentionSeq ?? item.attentionSeq)
       : null,
+    attentionPhase: String(order.attentionPhase ?? item.attentionPhase ?? "").trim(),
+    attentionEvents: parseAttentionEvents(order.attentionEvents ?? item.attentionEvents),
     urgent: normalizeBoolean(order.urgent ?? item.urgent),
     rescheduleChanges: parseRescheduleChanges(
       order.rescheduleChanges ?? item.rescheduleChanges,
@@ -4619,7 +5194,7 @@ const parseOrderRow = (item: any): OrderRow => {
     adminRemark: String(order.adminRemark ?? item.adminRemark ?? "").trim(),
     specDescText: parseSpecDescText(item),
     specRemarkText: parseSpecRemarkText(item),
-    attachDetailsText: parseAttachDetailsText(item),
+    ...parseAttachDetails(item),
     serviceTime: String(
       order.serviceTime ??
         item.serviceTime ??
@@ -4863,6 +5438,11 @@ const normalizeOrderDetail = (payload: any, fallback: OrderRow): OrderRow => {
           fallback.serviceAmountText,
         ),
     lineItems,
+    supplierSettlements: parseSupplierSettlements(
+      root.supplierSettlements,
+      parsed.fulfillments,
+      root.packageView?.packageItems ?? root.packageDetail?.packageItems,
+    ),
   }
 }
 
@@ -4930,8 +5510,8 @@ const requestPayload = computed(() => {
 
 const sortOrdersByServiceTime = (rows: OrderRow[]) => {
   const pin = (left: OrderRow, right: OrderRow) => {
-    const leftPin = hasUnreadReschedule(left) ? 0 : 1
-    const rightPin = hasUnreadReschedule(right) ? 0 : 1
+    const leftPin = hasUnreadOrderAttention(left) ? 0 : 1
+    const rightPin = hasUnreadOrderAttention(right) ? 0 : 1
     return leftPin - rightPin
   }
   if (!query.serviceTimeSort) {
@@ -4942,6 +5522,8 @@ const sortOrdersByServiceTime = (rows: OrderRow[]) => {
   return [...rows].sort((left, right) => {
     const pinned = pin(left, right)
     if (pinned) return pinned
+    // The server has already ordered pinned changes by their event time.
+    if (hasUnreadOrderAttention(left)) return 0
     const leftDate = parseServiceDate(left.serviceTime)
     const rightDate = parseServiceDate(right.serviceTime)
     if (!leftDate && !rightDate) return 0
@@ -4956,23 +5538,25 @@ const fetchOrders = async () => {
   try {
     const res = await page(requestPayload.value)
     const parsed = normalizePage(res)
-    orders.value = sortOrdersByServiceTime(
-      (parsed.list || []).map(parseOrderRow),
-    )
+    const rows = (parsed.list || []).map(parseOrderRow)
+    // 未读置顶由服务端排好。这里不再按创建时间重排。
+    orders.value = query.serviceTimeSort ? sortOrdersByServiceTime(rows) : rows
     attentionNotices.value = Array.isArray(parsed.attentionNotices)
       ? parsed.attentionNotices.slice(0, 8).map((item: any) => ({
           orderId: Number.isFinite(Number(item?.orderId)) ? Number(item.orderId) : null,
           orderNo: String(item?.orderNo || ""),
           productName: String(item?.productName || ""),
           kind: String(item?.kind || "reschedule"),
+          phase: String(item?.phase || ""),
           seqNo: Number.isFinite(Number(item?.seqNo)) ? Number(item.seqNo) : null,
           serviceDate: String(item?.serviceDate || ""),
         }))
-      : orders.value.filter(hasUnreadReschedule).slice(0, 8).map((row) => ({
+      : orders.value.filter(hasUnreadOrderAttention).slice(0, 8).map((row) => ({
           orderId: row.orderId,
           orderNo: row.orderNo,
           productName: row.productName,
           kind: row.attentionKind || "reschedule",
+          phase: row.attentionPhase,
           seqNo: row.attentionSeq,
           serviceDate: row.serviceTime,
         }))
@@ -5224,7 +5808,11 @@ const openRecommendDialog = async (row: OrderRow) => {
   recommendPackageOrder.value = row.packageOrder
   recommendSupplierId.value = null
   recommendVisits.value = visits
-  recommendFulfillmentId.value = visits.length === 1 ? visits[0].id : null
+  recommendFulfillmentId.value = visits.length === 1
+    ? visits[0].id
+    : row.packageOrder
+      ? "all"
+      : null
   recommendSuppliers.value = []
   recommendVisible.value = true
   const requestId = ++recommendRequest
@@ -5249,7 +5837,10 @@ const submitRecommendSupplier = async () => {
     ElMessage.warning(t("admin.orders.message.recommendSelect"))
     return
   }
-  if (recommendVisits.value.length > 1 && recommendFulfillmentId.value == null) {
+  const fulfillmentId = typeof recommendFulfillmentId.value === "number"
+    ? recommendFulfillmentId.value
+    : null
+  if (!recommendPackageOrder.value && recommendVisits.value.length > 1 && fulfillmentId == null) {
     ElMessage.warning(t("admin.orders.message.recommendSelectVisit"))
     return
   }
@@ -5258,9 +5849,7 @@ const submitRecommendSupplier = async () => {
     await assignFulfillableSupplier({
       orderId,
       supplierId,
-      ...(recommendFulfillmentId.value != null
-        ? { fulfillmentId: recommendFulfillmentId.value }
-        : {}),
+      ...(fulfillmentId != null ? { fulfillmentId } : {}),
     })
     ElMessage.success(t("admin.orders.message.recommendAssigned"))
     recommendVisible.value = false
@@ -5303,9 +5892,6 @@ const openAssignDialog = async (row: OrderRow) => {
   assignRequiresSupplierChoice.value = suppliers.length > 1
   supplierOptions.value = suppliers.filter((supplier) => supplier.supplierName)
   assignForm.supplierId = suppliers.length === 1 ? suppliers[0]?.id ?? null : null
-  assignSupplierKind.value = supplierIsIndividual(suppliers.length === 1 ? suppliers[0] : null)
-    ? "individual"
-    : "company"
   assignSupplierPreview.value = {
     supplierName: row.supplierName || "",
     contactInfo: "",
@@ -5313,14 +5899,6 @@ const openAssignDialog = async (row: OrderRow) => {
   assignDialogVisible.value = true
   await loadSupplierOptions()
   const isCurrent = () => sequence === assignDialogSequence && assignDialogVisible.value && assignForm.orderId === row.orderId
-  if (isCurrent() && assignForm.supplierId != null) {
-    const selected = supplierOptions.value.find(
-      (item) => String(item.id) === String(assignForm.supplierId),
-    )
-    if (selected) {
-      assignSupplierKind.value = supplierIsIndividual(selected) ? "individual" : "company"
-    }
-  }
   if (!isCurrent() || suppliers.length !== 1 || !suppliers[0]?.id) return
   try {
     const detail = await getSupplierDetail(suppliers[0].id)
@@ -5354,7 +5932,6 @@ const openBulkAssignDialog = async () => {
   assignForm.orderId = null
   assignForm.orderNo = ""
   assignForm.supplierId = null
-  assignSupplierKind.value = "company"
   assignRequiresSupplierChoice.value = false
   supplierOptions.value = []
   assignDialogVisible.value = true
@@ -5919,6 +6496,22 @@ onBeforeUnmount(() => {
 .table-stack .spec-remark-text {
   color: #8a5b12;
 }
+.order-paid-addons {
+  display: grid;
+  gap: 2px;
+  margin-block: 3px;
+  padding: 5px 7px;
+  border-inline-start: 2px solid #19806e;
+  border-radius: 4px;
+  background: #e9f7f2;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.order-paid-addons strong,
+.order-paid-addons .order-paid-addons__item {
+  color: #126052;
+}
 .order-remark-text {
   color: #05152b;
   font-weight: 600;
@@ -6270,6 +6863,46 @@ onBeforeUnmount(() => {
   background: #e8f2ff;
   color: #185ca8;
 }
+.order-attention-badge {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.order-attention-badge em {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #c24545;
+  color: #fff;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.order-attention-events {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #f3d7a2;
+  border-radius: 12px;
+  background: #fff8ec;
+}
+.order-attention-events strong {
+  color: #8a4b00;
+  font-size: 13px;
+}
+.order-attention-events p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+.order-attention-events em {
+  color: #8a4b00;
+  font-style: normal;
+  font-weight: 700;
+}
 .order-attention {
   display: flex;
   flex-wrap: wrap;
@@ -6415,6 +7048,63 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 12px;
 }
+.supplier-settlements {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.supplier-settlements__supplier,
+.supplier-settlements__item,
+.supplier-settlements__visit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid #e1e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+.supplier-settlements h4,
+.supplier-settlements p {
+  margin: 0;
+}
+.supplier-settlements header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.supplier-settlements header small,
+.supplier-settlements p span,
+.supplier-settlements p small {
+  color: #7a7166;
+  font-size: 12px;
+}
+.supplier-settlements p span {
+  display: block;
+}
+.supplier-settlements__totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.supplier-settlements__totals div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #fff;
+}
+.supplier-settlements__totals span {
+  color: #7a7166;
+  font-size: 12px;
+}
+.supplier-settlements__totals small {
+  color: #667085;
+  font-size: 12px;
+}
 .order-fulfillments__card {
   display: flex;
   flex-direction: column;
@@ -6468,11 +7158,6 @@ onBeforeUnmount(() => {
 .order-fulfillments__staff a {
   color: #1d4f91;
   text-decoration: none;
-}
-.assign-kind {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
 }
 .assign-hint,
 .h5-assign__hint,
@@ -6880,8 +7565,15 @@ onBeforeUnmount(() => {
 }
 .order-detail__tags {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+.order-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 .order-detail__columns {
   display: grid;
@@ -7564,6 +8256,11 @@ onBeforeUnmount(() => {
   color: #b42318;
 }
 
+.orders-h5__pill--addon {
+  background: #e9f7f2;
+  color: #126052;
+}
+
 .orders-h5__pill--urgent {
   background: #fff0d5;
   color: #9a5700;
@@ -7794,9 +8491,6 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
-.h5-assign .assign-kind {
-  margin-bottom: 12px;
-}
 .h5-assign :deep(.el-select) {
   width: 100%;
   margin-top: 8px;

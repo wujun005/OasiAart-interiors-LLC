@@ -1,3 +1,5 @@
+import { pickContentText } from "@/modules/client/locales/supported"
+
 export type BizTag = {
   id?: number | string
   name?: string
@@ -5,15 +7,7 @@ export type BizTag = {
 }
 
 export function bizTagLabel(tag: BizTag, locale: string) {
-  const map = tag?.nameI18n || {}
-  const chinese = locale.startsWith("zh")
-  const preferred = chinese
-    ? [map.zh, map["zh-CN"], map["zh-Hans"]]
-    : [map.en, map["en-US"], map["en-GB"]]
-  const text = preferred.find((item) => String(item || "").trim())
-    || tag?.name
-    || Object.values(map).find((item) => String(item || "").trim())
-  return String(text || "").trim()
+  return pickContentText(tag?.nameI18n, locale, tag?.name || "")
 }
 
 export function bizTagLabels(tags: unknown, locale: string) {

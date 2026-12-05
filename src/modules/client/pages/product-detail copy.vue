@@ -337,7 +337,9 @@ const isCreatingOrder = ref(false);
 const getPreferredLangs = () =>
   locale.value === 'zh'
     ? ['zh-CN', 'zh', 'en', 'en-US']
-    : ['en', 'en-US', 'zh-CN', 'zh'];
+    : locale.value === 'ar'
+      ? ['ar-AE', 'ar_AE', 'ar', 'en', 'en-US']
+      : ['en', 'en-US', 'zh-CN', 'zh'];
 
 const pickI18nValue = (
   i18n?: I18nText,

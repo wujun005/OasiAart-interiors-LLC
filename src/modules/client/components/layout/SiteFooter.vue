@@ -10,7 +10,7 @@
             <a
               class="site-footer__brand-link"
               href="/"
-              aria-label="Back to homepage"
+              :aria-label="t('client.login.register.backHome')"
             >
               <img class="site-footer__logo" :src="logoUrl" alt="HourX Logo" />
             </a>
@@ -384,7 +384,7 @@ const copySupportEmail = async () => {
 }
 
 .site-footer__payments {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -397,7 +397,7 @@ const copySupportEmail = async () => {
 }
 
 .site-footer--support-space .site-footer__inner {
-  padding-right: 200px;
+  padding-inline-end: 200px;
   padding-bottom: 28px;
 }
 
@@ -418,11 +418,11 @@ const copySupportEmail = async () => {
   }
 
   .site-footer__payments {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
 
   .site-footer--support-space .site-footer__inner {
-    padding-right: 164px;
+    padding-inline-end: 164px;
     padding-bottom: 20px;
   }
 }
@@ -433,7 +433,7 @@ const copySupportEmail = async () => {
   }
 
   .site-footer--support-space .site-footer__inner {
-    padding-right: 16px;
+    padding-inline-end: 16px;
   }
 }
 </style>

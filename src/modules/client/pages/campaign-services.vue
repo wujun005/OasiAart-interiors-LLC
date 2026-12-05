@@ -2,16 +2,16 @@
   <section class="campaign-services" :class="{ 'is-h5': h5 }">
     <header>
       <button type="button" @click="back">{{ h5 ? '←' : t('client.header.nav.services') }}</button>
-      <p>LIMITED-TIME</p>
+      <p>{{ locale.startsWith('ar') ? 'لفترة محدودة' : zh ? '限时' : 'LIMITED-TIME' }}</p>
       <h1>{{ title }}</h1>
       <span v-if="subtitle">{{ subtitle }}</span>
       <em v-if="badge">{{ badge }}</em>
     </header>
 
-    <p v-if="loading" class="campaign-services__state">{{ zh ? '正在查找服务…' : 'Searching for services…' }}</p>
-    <p v-else-if="missing" class="campaign-services__state">{{ zh ? '没有找到这次活动' : 'This offer could not be found' }}</p>
-    <p v-else-if="!open" class="campaign-services__state">{{ zh ? '这次活动还没开始，或已经结束' : 'This offer has not started, or it has ended' }}</p>
-    <p v-else-if="!cards.length && !packageCards.length" class="campaign-services__state">{{ zh ? '这次活动里还没有可预订的服务或套餐' : 'Nothing is available in this offer yet' }}</p>
+    <p v-if="loading" class="campaign-services__state">{{ locale.startsWith('ar') ? 'جارٍ البحث عن الخدمات…' : zh ? '正在查找服务…' : 'Searching for services…' }}</p>
+    <p v-else-if="missing" class="campaign-services__state">{{ locale.startsWith('ar') ? 'لم يتم العثور على هذا العرض' : zh ? '没有找到这次活动' : 'This offer could not be found' }}</p>
+    <p v-else-if="!open" class="campaign-services__state">{{ locale.startsWith('ar') ? 'هذا العرض لم يبدأ بعد، أو أنه انتهى' : zh ? '这次活动还没开始，或已经结束' : 'This offer has not started, or it has ended' }}</p>
+    <p v-else-if="!cards.length && !packageCards.length" class="campaign-services__state">{{ locale.startsWith('ar') ? 'لا توجد خدمات أو باقات متاحة في هذا العرض بعد' : zh ? '这次活动里还没有可预订的服务或套餐' : 'Nothing is available in this offer yet' }}</p>
     <div v-else class="campaign-services__grid">
       <article v-for="item in cards" :key="`service-${item.id}`" @click="openService(item.id)">
         <img :src="item.image" :alt="item.title" />
@@ -102,7 +102,7 @@ async function load(id: number) {
   missing.value = false;
   try {
     const page = await fetchCampaignServices(id);
-    title.value = promotionText(page.nameI18n, page.name || '', locale.value) || (zh.value ? '活动服务' : 'Offer services');
+    title.value = promotionText(page.nameI18n, page.name || '', locale.value) || (locale.value.startsWith('ar') ? 'خدمات العرض' : zh.value ? '活动服务' : 'Offer services');
     subtitle.value = promotionText(page.subtitleI18n, '', locale.value);
     badge.value = promotionText(page.badgeI18n, '', locale.value);
     open.value = page.open !== false;
@@ -112,7 +112,7 @@ async function load(id: number) {
     missing.value = true;
     services.value = [];
     packages.value = [];
-    title.value = zh.value ? '活动服务' : 'Offer services';
+    title.value = locale.value.startsWith('ar') ? 'خدمات العرض' : zh.value ? '活动服务' : 'Offer services';
   } finally {
     loading.value = false;
   }

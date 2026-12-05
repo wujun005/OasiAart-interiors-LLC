@@ -127,7 +127,7 @@ const goHome = () => {
 
 .legal-card__section ul {
   margin: 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
 }
 
 .legal-card__section li {

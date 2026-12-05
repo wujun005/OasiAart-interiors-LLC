@@ -37,10 +37,10 @@ const { t } = useI18n()
 const id = useId()
 const activeIndex = ref(0)
 const tabs = [
-  { key: 'description', label: 'client.productDetail.serviceDescription' },
-  { key: 'includes', label: 'client.productDetail.includesTitle' },
-  { key: 'notice', label: 'client.productDetail.noticeTitle' },
-  { key: 'reviews', label: 'client.productDetail.reviewsTitle' },
+  { key: 'description', label: 'h5.productDetail.overviewTab' },
+  { key: 'includes', label: 'h5.productDetail.includedTab' },
+  { key: 'notice', label: 'h5.productDetail.termsTab' },
+  { key: 'reviews', label: 'h5.productDetail.reviewsTab' },
 ] as const
 
 function handleKeydown(event: KeyboardEvent) {
@@ -92,7 +92,7 @@ function handleKeydown(event: KeyboardEvent) {
   border-radius: 0.625rem;
   background: transparent;
   color: var(--hourx-client-text);
-  font-size: var(--hourx-client-size-action);
+  font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.2;
   overflow-wrap: anywhere;

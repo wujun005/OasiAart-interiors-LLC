@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm"
 import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
+import { stringifyQuery } from "vue-router"
 
 // Exercise the actual package-detail SFC. API/auth/router/payment boundaries are
 // local mocks: these tests never send cart, order, or payment requests.
@@ -25,9 +26,17 @@ const transpile = (content) => ts.transpileModule(content, {
 const code = transpile(script.content)
 const plainTextExports = {}
 runInNewContext(transpile(read("src/modules/client/utils/plain-text.ts")), { exports: plainTextExports })
+const supportedLocalePath = "src/modules/client/locales/supported.ts"
+const supportedLocaleModule = "@/modules/client/locales/supported"
+const supportedLocaleExports = {}
+runInNewContext(transpile(read(supportedLocalePath)), { exports: supportedLocaleExports })
 const bizTagExports = {}
 runInNewContext(transpile(read("src/modules/client/utils/biz-tag.ts")), {
   exports: bizTagExports,
+  require: (name) => {
+    if (name === supportedLocaleModule) return supportedLocaleExports
+    throw new Error(`Unexpected dependency: ${name}`)
+  },
 })
 const sharedSpecExports = {}
 runInNewContext(transpile(read("src/modules/client/utils/package-shared-specs.ts")), {
@@ -101,11 +110,21 @@ const packageQuote = (overrides = {}) => ({
   ...overrides,
 })
 
+const campaignQuote = packageQuote({
+  originalPrice: 9,
+  salePrice: 0.72,
+  savedPrice: 8.28,
+  taxPrice: 0.04,
+  totalPriceWithTax: 0.76,
+  discount: 0.4,
+  campaign: { id: 12, nameI18n: { en: "Weekend offer", zh: "周末活动" }, basePackagePrice: 3.6, savings: 2.88 },
+})
+
 async function harness(t, overrides = {}) {
   const calls = { prices: [], details: [], products: [], addPackage: [], packageSelections: [], createOrder: [], orderSelections: [], cartOptions: [], checkout: [], removeItems: [], push: [], back: 0, clearAuth: 0, messages: [], errors: [], renderErrors: [], timers: [] }
   const locale = Vue.ref("en")
-  const route = Vue.reactive({ params: { id: "2" }, fullPath: "/packages/2" })
-  const auth = { isLoggedIn: false, isExpired: false, ...overrides.auth }
+  const route = Vue.reactive({ params: { id: "2" }, query: {}, path: "/packages/2", fullPath: "/packages/2" })
+  const auth = { isLoggedIn: false, isExpired: false, userInfo: {}, ...overrides.auth }
   const controls = {
     packageDetail: overrides.packageDetail || (async (id) => packageCard(id)),
     productDetail: overrides.productDetail || (async () => null),
@@ -117,12 +136,15 @@ async function harness(t, overrides = {}) {
       orderNos: ["MOCK-ORDER"], orderIds: ["mock-order-id"], totalAmount: 93.71,
     })),
   }
-  const translate = (key, params = {}) => `${key}${Object.keys(params).length ? `:${JSON.stringify(params)}` : ""}`
-  const browser = {
+  const translate = (key, input = {}) => {
+    const params = typeof input === "number" ? { count: input } : input
+    return `${key}${Object.keys(params).length ? `:${JSON.stringify(params)}` : ""}`
+  }
+  const browser = Object.assign(new EventTarget(), {
     location: { href: "http://localhost:5173/h5/#/packages/2" },
     history: { state: {} },
     setTimeout(callback) { calls.timers.push(callback); return calls.timers.length },
-  }
+  })
   const exports = {}
   runInNewContext(code, {
     exports,
@@ -133,7 +155,14 @@ async function harness(t, overrides = {}) {
       if (name === "vue-i18n") return { useI18n: () => ({ t: translate, locale }) }
       if (name === "vue-router") return {
         useRoute: () => route,
-        useRouter: () => ({ push: async (to) => { calls.push.push(clone(to)) }, back: () => { calls.back += 1 } }),
+        useRouter: () => ({
+          push: async (to) => { calls.push.push(clone(to)) },
+          back: () => { calls.back += 1 },
+          resolve: ({ path, query, hash = "" }) => {
+            const search = stringifyQuery(query)
+            return { fullPath: `${path}${search ? `?${search}` : ""}${hash}` }
+          },
+        }),
       }
       if (name === "element-plus") return {
         ElDialog: {},
@@ -155,6 +184,8 @@ async function harness(t, overrides = {}) {
         getStoredAuthSnapshot: () => ({ ...auth }),
         clearStoredAuthState: () => { calls.clearAuth += 1 },
       }
+      if (name === supportedLocaleModule) return supportedLocaleExports
+      if (name === "@/modules/client/utils/metaPixel") return { trackViewContent() {}, trackAddToCart() {} }
       if (name === "@/modules/client/utils/biz-tag") return bizTagExports
       if (name === "@/modules/client/utils/plain-text") return plainTextExports
       if (name === "@/modules/client/utils/package-shared-specs") return sharedSpecExports
@@ -230,7 +261,7 @@ test("loaded PC package executes the compiled template without missing setup bin
   assert.deepEqual(calls.renderErrors, [])
 })
 
-test("H5 package details compile with ordinary H5 detail styling and safe fixed actions", () => {
+test("H5 package details and their shared gallery compile with ordinary H5 detail styling and safe persistent actions", () => {
   const path = "src/modules/h5/components/PackageDetailMobile.vue"
   const mobile = parse(read(path), { filename: path }).descriptor
   const product = parse(read("src/modules/h5/pages/product-detail.vue")).descriptor
@@ -244,18 +275,23 @@ test("H5 package details compile with ordinary H5 detail styling and safe fixed 
   assert.deepEqual(result.errors, [])
   assert.ok(mobile.styles.some((style) => style.src === product.styles[0].src))
   const stylesheet = read("src/modules/h5/styles/product-detail.scss")
-  assert.match(stylesheet, /\.h5-detail-bottom\s*\{[^}]*position:\s*fixed/)
+  assert.match(stylesheet, /\.h5-detail-bottom\s*\{[^}]*position:\s*sticky/)
   assert.match(stylesheet, /safe-area-inset-bottom/)
   assert.match(mobile.template.content, /class="h5-detail-topbar"/)
-  assert.match(mobile.template.content, /<van-swipe\b/)
-  assert.match(mobile.template.content, /<footer class="h5-detail-bottom">/)
-  assert.match(mobile.template.content, /:disabled="!purchasable \|\| busy"/)
-  assert.match(mobile.template.content, /emit\('add-to-cart'\)/)
-  assert.match(mobile.template.content, /emit\('checkout'\)/)
+  assert.match(mobile.template.content, /<DetailGallery\b/)
+  assert.match(product.template.content, /<DetailGallery\b/)
+  const gallery = read("src/modules/h5/components/DetailGallery.vue")
+  assert.match(gallery, /<van-swipe\b/)
+  assert.doesNotMatch(gallery, /autoplay/)
+  assert.match(mobile.template.content, /<footer[^>]*class="h5-detail-bottom">/)
+  assert.match(mobile.template.content, /:disabled="!canOpenOptions"/)
+  assert.match(mobileScript.content, /emit\('add-to-cart'\)/)
+  assert.match(mobileScript.content, /emit\('checkout'\)/)
   assert.match(mobile.template.content, /view\.original/)
   assert.match(mobile.template.content, /view\.save/)
+  assert.match(mobile.template.content, /client\.home\.packages\.cardVisits[\s\S]*client\.home\.packages\.validDays/)
   assert.match(mobile.template.content, /class="h5-package-booking-note"[\s\S]*client\.home\.packages\.subtotal/)
-  assert.doesNotMatch(mobile.template.content, /h5-package-booking-note[\s\S]*PackageSharedSpecs/)
+  assert.match(mobile.template.content, /<BookingOptionsSheet[\s\S]*<PackageSharedSpecs[\s\S]*h5-package-sheet__note/)
   assert.doesNotMatch(mobileScript.content, /checkoutCart|addPackageToCart|useRouter/)
 })
 
@@ -265,6 +301,7 @@ test("package view uses server original price, savings and tax while preserving 
   assert.equal(state.priceReady, true)
   assert.equal(state.view.original, "120")
   assert.match(state.view.save, /30\.75/)
+  assert.equal(state.view.campaign, null)
   assert.equal(state.view.saleAmount, 89.25)
   assert.equal(state.view.vat, 4.46)
   assert.equal(state.view.total, 93.71)
@@ -278,6 +315,15 @@ test("package view uses server original price, savings and tax while preserving 
   assert.equal(state.cartCount, 3)
   assert.equal(state.loading, false)
   assert.equal(state.missing, false)
+})
+
+test("PC and H5 package details bind the campaign headline and price breakdown to the quote view", () => {
+  const mobile = parse(read("src/modules/h5/components/PackageDetailMobile.vue")).descriptor
+  for (const { template } of [descriptor, mobile]) {
+    assert.match(template.content, /view\.campaign\s*\?\s*'client\.home\.packages\.campaignPrice'/)
+    assert.match(template.content, /v-if="view\.campaign"[\s\S]*?client\.home\.packages\.campaignSavings/)
+    assert.match(template.content, /v-if="view\.campaign"[\s\S]*?client\.home\.packages\.basePriceBeforeCampaign[\s\S]*?view\.campaign\.basePackagePrice[\s\S]*?client\.home\.packages\.campaignDiscount[\s\S]*?view\.campaign\.savings/)
+  }
 })
 
 test("package visit count uses the longest included service when a shorter service shares that visit", async (t) => {
@@ -501,7 +547,16 @@ for (const [platform, loginName, cartName, confirmName] of [
     const { state, calls, auth } = await harness(t, { platform, auth: { isExpired: true } })
     await state.addToCart()
     assert.equal(calls.clearAuth, 1)
-    assert.deepEqual(calls.push, [{ name: loginName, query: { redirect: "/packages/2" } }])
+    assert.equal(calls.push.length, 1)
+    assert.equal(calls.push[0].name, loginName)
+    const redirect = new URL(calls.push[0].query.redirect, "http://localhost")
+    assert.equal(redirect.pathname, "/packages/2")
+    if (platform === "h5") {
+      assert.equal(redirect.searchParams.get("bookingOptions"), "cart")
+      assert.deepEqual(JSON.parse(redirect.searchParams.get("bookingSkuIds")), {})
+    } else {
+      assert.equal(redirect.search, "")
+    }
     assert.deepEqual(calls.addPackage, [])
     auth.isExpired = false
     await state.openCheckout()
@@ -676,6 +731,48 @@ const changedQuote = () => packageQuote({ originalPrice: 250, salePrice: 170, sa
 const latestQuote = () => packageQuote({ originalPrice: 300, salePrice: 190, savedPrice: 110, taxPrice: 10.5, totalPriceWithTax: 200.5, discount: 190 / 300 })
 
 for (const platform of ["client", "h5"]) {
+  test(`${platform} shows the current package campaign and keeps the quoted sale, VAT and total`, async (t) => {
+    const stale = deferred()
+    const fresh = deferred()
+    const { state, locale, calls, controls } = await harness(t, {
+      platform,
+      packageDetail: async (id) => selectablePackageCard(id),
+      packagePrice: async () => campaignQuote,
+    })
+    assert.equal(state.view.campaign.name, "Weekend offer")
+    assert.equal(state.view.campaign.basePackagePrice, 3.6)
+    assert.equal(state.view.campaign.savings, 2.88)
+    assert.equal(state.view.original, "9")
+    assert.match(state.view.save, /campaignTotalSavings.*8\.28/)
+    assert.equal(state.view.saleAmount, 0.72)
+    assert.equal(state.view.vat, 0.04)
+    assert.equal(state.view.total, 0.76)
+
+    locale.value = "zh"
+    await flush()
+    assert.equal(state.view.campaign.name, "周末活动")
+    assert.equal(calls.prices.length, 1)
+
+    controls.packagePrice = ({ selections }) => selections[0].skuId === 202 ? stale.promise : fresh.promise
+    state.selectSku("20", "202")
+    await flush()
+    assert.equal(state.priceReady, false)
+    assert.equal(state.view.campaign, null)
+
+    state.selectSku("20", "203")
+    await flush()
+    fresh.resolve(latestQuote())
+    await flush()
+    assert.equal(state.priceReady, true)
+    assert.equal(state.view.campaign, null)
+    assert.equal(state.view.total, 200.5)
+
+    stale.resolve(campaignQuote)
+    await flush()
+    assert.equal(state.view.campaign, null)
+    assert.equal(state.view.total, 200.5)
+  })
+
   test(`${platform} initializes and requotes selected SKUs using server totals rather than display prices or a local tax formula`, async (t) => {
     const firstQuote = packageQuote({ originalPrice: 180, salePrice: 100, savedPrice: 80, taxPrice: 7, totalPriceWithTax: 107, discount: 100 / 180 })
     const { state, calls, locale } = await harness(t, {
@@ -712,6 +809,49 @@ for (const platform of ["client", "h5"]) {
     assert.equal(calls.push.at(-1).query.total, "179.2")
   })
 }
+
+test("optional campaign metadata with inconsistent amounts leaves the package quote usable", async (t) => {
+  const { state } = await harness(t, {
+    packagePrice: async () => packageQuote({
+      campaign: { id: 12, nameI18n: { en: "Weekend offer" }, basePackagePrice: 95, savings: 2.88 },
+    }),
+  })
+  assert.equal(state.priceReady, true)
+  assert.equal(state.view.campaign, null)
+  assert.equal(state.view.saleAmount, 89.25)
+  assert.equal(state.view.vat, 4.46)
+  assert.equal(state.view.total, 93.71)
+})
+
+test("an account change clears campaign eligibility and ignores earlier quotes", async (t) => {
+  const stale = deferred()
+  const { state, auth, browser, controls, calls } = await harness(t, {
+    auth: { isLoggedIn: true, token: "first-session" },
+    packagePrice: async () => campaignQuote,
+  })
+  assert.equal(state.view.campaign.name, "Weekend offer")
+
+  controls.packagePrice = () => stale.promise
+  const oldRequest = state.loadPrice()
+  const current = deferred()
+  controls.packagePrice = () => current.promise
+  auth.token = "second-session"
+  browser.dispatchEvent(new Event("storage"))
+  assert.equal(state.priceReady, false)
+  assert.equal(state.view.campaign, null)
+  assert.equal(calls.prices.length, 3)
+
+  current.resolve(packageQuote())
+  await flush()
+  stale.resolve(campaignQuote)
+  await oldRequest
+  assert.equal(state.priceReady, true)
+  assert.equal(state.view.campaign, null)
+  assert.equal(state.view.total, 93.71)
+
+  browser.dispatchEvent(new Event("focus"))
+  assert.equal(calls.prices.length, 3)
+})
 
 test("requote loading and failures clear previous amounts and block purchases until retry succeeds", async (t) => {
   const gate = deferred()

@@ -74,7 +74,7 @@
             <div class="site-header__search-results" aria-live="polite">
               <p v-if="searchLoading" class="site-header__search-state">
                 <span class="site-header__search-spinner" aria-hidden="true" />
-                {{ locale === "zh" ? "正在搜索服务…" : "Searching services…" }}
+                {{ locale.startsWith('ar') ? "جارٍ البحث في الخدمات…" : locale === "zh" ? "正在搜索服务…" : "Searching services…" }}
               </p>
               <template v-else>
                 <p v-if="searchSuggestions.length" class="site-header__search-heading">
@@ -112,6 +112,9 @@
               }}</el-dropdown-item>
               <el-dropdown-item command="zh">{{
                 t("client.header.languageZh")
+              }}</el-dropdown-item>
+              <el-dropdown-item command="ar">{{
+                t("client.header.languageAr")
               }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -181,7 +184,7 @@ import { ElMessageBox } from "element-plus"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter } from "vue-router"
 import { Search, ShoppingCart } from "@element-plus/icons-vue"
-import { setClientLocale, type ClientLocale } from "@/modules/client/locales"
+import { normalizeClientLocale, pickContentText, setClientLocale, type ClientLocale } from "@/modules/client/locales"
 import {
   getClientProfile,
   onShelfSpus,
@@ -211,17 +214,17 @@ const logoUrl = "/assets/images/client/hourx-mark.svg"
 const { cartCount } = useCart()
 
 const currentLocale = computed<ClientLocale>({
-  get: () => (locale.value === "zh" ? "zh" : "en"),
+  get: () => normalizeClientLocale(locale.value),
   set: (value) => {
     locale.value = setClientLocale(value)
   },
 })
 
-const localeLabel = computed(() =>
-  currentLocale.value === "zh"
-    ? t("client.header.languageZh")
-    : "EN",
-)
+const localeLabel = computed(() => {
+  if (currentLocale.value === "zh") return t("client.header.languageZh")
+  if (currentLocale.value === "ar") return t("client.header.languageAr")
+  return "EN"
+})
 
 const isLoggedIn = computed(() => hasToken.value)
 
@@ -265,8 +268,7 @@ const handleAuthStorageChange = () => {
 }
 
 const handleLocaleCommand = (value: string | number | object) => {
-  const target = value === "zh" ? "zh" : "en"
-  currentLocale.value = target
+  currentLocale.value = normalizeClientLocale(String(value))
 }
 
 const submitServiceSearch = () => {
@@ -276,18 +278,8 @@ const submitServiceSearch = () => {
   router.push({ name: "service-search", query: { keyword } })
 }
 
-const searchSuggestionTitle = (item: ExclusiveSpuRecord) => {
-  const preferred = currentLocale.value === "zh"
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
-  for (const lang of preferred) {
-    const value = item.nameI18n?.[lang]
-    if (typeof value === "string" && value.trim()) return value.trim()
-  }
-  return Object.values(item.nameI18n || {}).find(
-    (value) => typeof value === "string" && value.trim(),
-  ) || ""
-}
+const searchSuggestionTitle = (item: ExclusiveSpuRecord) =>
+  pickContentText(item.nameI18n, currentLocale.value)
 
 const loadSearchSuggestions = async () => {
   const keyword = serviceSearch.value.trim()
@@ -472,7 +464,7 @@ onBeforeUnmount(() => {
 .site-header__search-panel {
   position: absolute;
   top: calc(100% + 14px);
-  right: 0;
+  inset-inline-end: 0;
   width: min(392px, calc(100vw - 32px));
   padding: 12px;
   border: 1px solid #e1e8f0;
@@ -483,7 +475,7 @@ onBeforeUnmount(() => {
 
 .site-header__search-form {
   height: 46px;
-  padding-left: 14px;
+  padding-inline-start: 14px;
   border: 1px solid #d7e2ee;
   border-radius: 12px;
   background: #fff;
@@ -518,7 +510,7 @@ onBeforeUnmount(() => {
   width: 46px;
   flex: 0 0 46px;
   border: 0;
-  border-left: 1px solid #e5edf6;
+  border-inline-start: 1px solid #e5edf6;
   background: #f4f7fa;
   color: #526176;
   display: inline-flex;
@@ -555,7 +547,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   font-family: var(--hourx-client-font-family);
   font-size: var(--hourx-client-size-action);
@@ -682,7 +674,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   position: absolute;
   top: -5px;
-  right: -5px;
+  inset-inline-end: -5px;
   background: var(--hourx-client-accent);
   color: var(--hourx-client-text);
   font-size: 10px;
@@ -708,7 +700,8 @@ onBeforeUnmount(() => {
 
 .site-header__user-btn {
   height: 44px;
-  padding: 0 10px 0 4px;
+  padding-block: 0;
+  padding-inline: 4px 10px;
   border: 1px solid var(--hourx-client-border);
   font-weight: 600;
 }
@@ -827,14 +820,13 @@ onBeforeUnmount(() => {
   .site-header__search-panel {
     position: fixed;
     top: 68px;
-    right: 16px;
-    left: 16px;
+    inset-inline: 16px;
     width: auto;
   }
 
   .site-header__actions {
-    border-left: 0;
-    padding-left: 0;
+    border-inline-start: 0;
+    padding-inline-start: 0;
     gap: 6px;
   }
 

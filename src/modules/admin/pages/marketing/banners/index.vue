@@ -29,14 +29,8 @@
 
     <section v-if="tab === 'slides'" v-loading="loading" class="slides">
       <article v-for="(row, index) in slides" :key="row.id" class="slide">
-        <div class="slide__visual" :style="visualStyle(row)">
-          <template v-if="row.cardStyle !== 2">
-            <small>{{ text(row.eyebrowI18n, '') }}</small>
-            <b>{{ text(row.titleI18n, row.title || '') }}<br><em>{{ text(row.titleLine2I18n, '') }}</em></b>
-            <span>{{ text(row.subtitleI18n, '') }}</span>
-            <strong v-if="text(row.badgeI18n, '')">{{ text(row.badgeI18n, '') }}</strong>
-          </template>
-          <small v-else-if="!row.pcImageUrl && !row.mobileImageUrl">{{ copy.noImage }}</small>
+        <div class="mobile-preview slide__visual" role="group" :aria-label="copy.mobilePreview">
+          <CompactHomeBanner v-bind="mobilePreview(row, zh ? 'zh' : 'en')" :lang="zh ? 'zh' : 'en'" />
         </div>
         <div class="slide__meta">
           <div>
@@ -99,7 +93,7 @@
       </el-table>
     </section>
 
-    <el-drawer v-model="drawer" :title="form.id ? copy.edit : (form.slot === 4 ? copy.newPopup : copy.newSlide)" size="760px" :close-on-click-modal="false">
+    <el-drawer v-model="drawer" :title="form.id ? copy.edit : (form.slot === 4 ? copy.newPopup : copy.newSlide)" size="min(760px, 100%)" :close-on-click-modal="false">
       <el-form label-position="top">
         <el-form-item v-if="form.slot === 3" :label="copy.slideType">
           <el-select v-model="form.cardStyle">
@@ -124,7 +118,7 @@
                 <div class="upload" :style="imageStyle(form.mobileImageUrl)">{{ form.mobileImageUrl ? '' : copy.upload }}</div>
               </el-upload>
               <el-button v-if="form.mobileImageUrl" class="remove-image" link type="danger" @click="form.mobileImageUrl = ''">{{ copy.removeImage }}</el-button>
-              <small>750×900 · JPG/PNG/WebP</small>
+              <small>{{ form.cardStyle === 2 ? copy.mobileArtworkHint : copy.mobilePhotoHint }}</small>
             </el-form-item>
           </template>
           <template v-if="form.slot === 3 && form.cardStyle === 2">
@@ -139,6 +133,7 @@
                 <div class="upload" :style="imageStyle(form.mobileImageUrlZh)">{{ form.mobileImageUrlZh ? '' : copy.upload }}</div>
               </el-upload>
               <el-button v-if="form.mobileImageUrlZh" class="remove-image" link type="danger" @click="form.mobileImageUrlZh = ''">{{ copy.removeImage }}</el-button>
+              <small>{{ copy.mobileArtworkHint }}</small>
             </el-form-item>
             <el-form-item :label="copy.altEn"><el-input v-model="form.altEn" maxlength="256" /></el-form-item>
             <el-form-item :label="copy.altZh"><el-input v-model="form.altZh" maxlength="256" /></el-form-item>
@@ -172,6 +167,19 @@
           <el-form-item :label="copy.subtitleZh"><el-input v-model="form.subtitleZh" maxlength="256" /></el-form-item>
           <el-form-item :label="copy.offerZh"><el-input v-model="form.badgeZh" maxlength="128" /></el-form-item>
         </template>
+
+        <section v-if="form.slot === 3" class="preview-panel" aria-labelledby="banner-preview-title">
+          <div class="preview-panel__header">
+            <h3 id="banner-preview-title">{{ copy.mobilePreview }}</h3>
+            <div class="preview-language" role="group" :aria-label="copy.previewLanguage">
+              <button type="button" lang="en" :aria-pressed="previewLanguage === 'en'" @click="previewLanguage = 'en'">EN</button>
+              <button type="button" lang="zh" :aria-pressed="previewLanguage === 'zh'" @click="previewLanguage = 'zh'">中文</button>
+            </div>
+          </div>
+          <div class="mobile-preview preview-panel__canvas">
+            <CompactHomeBanner v-bind="formPreview" :lang="previewLanguage" />
+          </div>
+        </section>
 
         <h3>{{ copy.linkSchedule }}</h3>
         <div class="grid">
@@ -278,6 +286,10 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import type { UploadRequestOptions } from 'element-plus';
 import { ElMessage } from 'element-plus';
 import { useI18n } from 'vue-i18n';
+import cleaningImage from '@/assets/images/client/home-hero-cleaning.webp';
+import CompactHomeBanner from '@/modules/client/components/CompactHomeBanner.vue';
+import type { PromotionCard } from '@/modules/client/api/promotion';
+import { promotionImage, promotionText } from '@/modules/client/utils/website-promotion';
 import { upload } from '@/modules/admin/api/category';
 import { campaignPage } from '@/modules/admin/api/campaign';
 import { getPage as categoryPage } from '@/modules/admin/api/category';
@@ -342,6 +354,10 @@ type Card = {
 
 type Named = { id: number; label: string };
 type Coded = { code: string; label: string };
+type PreviewLanguage = 'en' | 'zh';
+
+const defaultAction: Record<PreviewLanguage, string> = { en: 'Book Home Cleaning', zh: '立即预约清洁服务' };
+const noArtwork: Record<PreviewLanguage, string> = { en: 'No image uploaded', zh: '尚未上传图片' };
 
 const { locale } = useI18n();
 const zh = computed(() => locale.value.startsWith('zh'));
@@ -350,13 +366,15 @@ const copy = computed(() => (zh.value ? {
   slideHint: '两种幻灯片：模板用照片做背景，并填写中英文；纯图片是已经排好文字的宣传图。自动播放 6 秒，同时展示最多 5 张。',
   popupHint: '同一时间只能有一个弹出窗口处于已安排或启用，而且时间不能重叠。',
   newSlide: '+ 新幻灯片', newPopup: '+ 新弹窗', slideNo: '幻灯片', template: '模板', imageOnly: '纯图片',
-  noImage: '纯图片 · 还没有图片', edit: '编辑', emptySlides: '还没有幻灯片', emptyPopups: '还没有弹窗',
+  edit: '编辑', emptySlides: '还没有幻灯片', emptyPopups: '还没有弹窗',
   popup: '弹窗', trigger: '触发', audience: '受众', period: '时间', status: '状态', actions: '操作', untitled: '未命名',
-  slideType: '幻灯片类型', templateOption: '模板：照片背景 + 实时文字', imageOption: '纯图片：文字已经做进图片',
-  templateHint: '文字在各屏幕上都清晰，也方便改文案。照片左侧留出大约 40% 给文字。',
-  imageHint: '适合设计好的宣传图。需要英文图，中文图和手机图可以另外上传，否则手机上文字可能被裁掉。',
-  images: '图片', desktop: '电脑端背景', mobile: '手机端背景', desktopEn: '电脑端 · 英文', mobileEn: '手机端 · 英文',
+  slideType: '幻灯片类型', templateOption: '模板：照片 + 可编辑文案', imageOption: '纯图片：文字已经做进图片',
+  templateHint: '手机端左侧显示文案，右侧裁切展示照片。请在预览中确认主体与文字。',
+  imageHint: '适合设计好的宣传图。需上传英文图，可另传中文图和手机图。手机端会显示完整图片。',
+  images: '图片', desktop: '电脑端背景', mobile: '手机端配图', desktopEn: '电脑端 · 英文', mobileEn: '手机端 · 英文',
   desktopZh: '电脑端 · 中文', mobileZh: '手机端 · 中文', popupImage: '弹窗图片', upload: '上传', removeImage: '移除',
+  mobilePreview: '手机端预览（H5 和 App）', previewLanguage: '预览语言',
+  mobilePhotoHint: '建议使用主体居中的方形照片 · JPG/PNG/WebP', mobileArtworkHint: '建议 750×320 · JPG/PNG/WebP',
   altEn: '替代文字（英文）', altZh: '替代文字（中文）',
   textEn: '英文文案', textZh: '中文文案', eyebrow: '分类眉题', eyebrowZh: '眉题',
   button: '按钮', buttonZh: '按钮', headline: '标题第一行', headline2: '标题第二行',
@@ -378,13 +396,15 @@ const copy = computed(() => (zh.value ? {
   slideHint: 'Template uses your photo plus live English and Chinese text. Image only is a finished promo. Autoplay 6 s, up to 5 live slides.',
   popupHint: 'Only one scheduled or active pop-up can overlap in time.',
   newSlide: '+ New Slide', newPopup: '+ New Pop-up', slideNo: 'Slide', template: 'Template', imageOnly: 'Image only',
-  noImage: 'Image only · no image yet', edit: 'Edit', emptySlides: 'No slides yet', emptyPopups: 'No pop-ups yet',
+  edit: 'Edit', emptySlides: 'No slides yet', emptyPopups: 'No pop-ups yet',
   popup: 'Pop-up', trigger: 'Trigger', audience: 'Audience', period: 'Period', status: 'Status', actions: 'Actions', untitled: 'Untitled',
-  slideType: 'Slide type', templateOption: 'Template – photo background + live text', imageOption: 'Image only – text designed into the image',
-  templateHint: 'Text stays sharp and is easy to translate. Keep the left 40% of the photo calm.',
-  imageHint: 'Use a finished promo. English is required; add Chinese and mobile crops so phones do not cut the text.',
-  images: 'Images', desktop: 'Desktop background', mobile: 'Mobile background', desktopEn: 'Desktop · English', mobileEn: 'Mobile · English',
+  slideType: 'Slide type', templateOption: 'Template – photo + editable text', imageOption: 'Image only – text designed into the image',
+  templateHint: 'On phones, text appears on the left and the photo is cropped into the right panel. Check both in the preview.',
+  imageHint: 'Use finished artwork. English is required, and separate Chinese and mobile images are optional. Phones show the full image.',
+  images: 'Images', desktop: 'Desktop background', mobile: 'Mobile photo', desktopEn: 'Desktop · English', mobileEn: 'Mobile · English',
   desktopZh: 'Desktop · 中文', mobileZh: 'Mobile · 中文', popupImage: 'Pop-up image', upload: 'Upload', removeImage: 'Remove',
+  mobilePreview: 'Mobile preview (H5 and App)', previewLanguage: 'Preview language',
+  mobilePhotoHint: 'A square photo with a centered subject works best · JPG/PNG/WebP', mobileArtworkHint: 'Recommended 750×320 · JPG/PNG/WebP',
   altEn: 'Alt text (English)', altZh: 'Alt text (中文)',
   textEn: 'Text (English)', textZh: 'Text (中文)', eyebrow: 'Category label', eyebrowZh: '眉题',
   button: 'CTA button', buttonZh: '按钮', headline: 'Headline line 1', headline2: 'Headline line 2',
@@ -416,8 +436,23 @@ const categories = ref<Named[]>([]);
 const popupCategories = ref<Array<{ key: string; label: string }>>([]);
 const services = ref<Named[]>([]);
 const serviceLoading = ref(false);
+const previewLanguage = ref<PreviewLanguage>('en');
 
 const form = reactive(blank());
+const formPreview = computed(() => mobilePreview({
+  cardStyle: form.cardStyle,
+  eyebrowI18n: i18n(form.eyebrowEn, form.eyebrowZh),
+  titleI18n: i18n(form.titleEn, form.titleZh),
+  titleLine2I18n: i18n(form.title2En, form.title2Zh),
+  subtitleI18n: i18n(form.subtitleEn, form.subtitleZh),
+  badgeI18n: i18n(form.badgeEn, form.badgeZh),
+  buttonI18n: i18n(form.buttonEn, form.buttonZh),
+  altI18n: i18n(form.altEn, form.altZh),
+  pcImageUrl: form.pcImageUrl,
+  mobileImageUrl: form.mobileImageUrl,
+  pcImageUrlZh: form.pcImageUrlZh,
+  mobileImageUrlZh: form.mobileImageUrlZh,
+}, previewLanguage.value));
 
 const statuses = computed(() => zhOptions([
   [0, '草稿', 'Draft'], [1, '已安排', 'Scheduled'], [2, '启用', 'Active'], [3, '暂停', 'Paused'],
@@ -529,11 +564,22 @@ function linkSummary(row: Card) {
   if (row.linkType === 2) return row.pageCode || '';
   return '';
 }
-function visualStyle(row: Card) {
-  const image = row.pcImageUrl || row.mobileImageUrl;
-  if (row.cardStyle === 2 && image) return { backgroundImage: `url(${image})` };
-  if (image) return { backgroundImage: `linear-gradient(90deg, rgba(6,24,47,.86) 38%, rgba(6,24,47,.15)), url(${image})` };
-  return { background: 'linear-gradient(110deg, #06182f 30%, #3a5a7a)' };
+function mobilePreview(card: PromotionCard, language: PreviewLanguage) {
+  const imageOnly = Number(card.cardStyle) === 2;
+  const image = promotionImage(card, language, 'mobile');
+  const localized = (value: Record<string, string> | undefined, fallback = '') => promotionText(value, fallback, language);
+
+  return {
+    image: image || (imageOnly ? '' : cleaningImage),
+    imageOnly,
+    alt: imageOnly && !image ? noArtwork[language] : localized(card.altI18n, localized(card.titleI18n)),
+    eyebrow: localized(card.eyebrowI18n),
+    title: localized(card.titleI18n, card.title),
+    accent: localized(card.titleLine2I18n),
+    description: localized(card.subtitleI18n),
+    offer: localized(card.badgeI18n),
+    action: localized(card.buttonI18n, defaultAction[language]),
+  };
 }
 function imageStyle(url: string) {
   return url ? { backgroundImage: `url(${url})` } : {};
@@ -602,6 +648,7 @@ async function searchServices(query: string) {
 }
 function openCreate(slot: 3 | 4) {
   Object.assign(form, blank(), { slot, linkType: slot === 4 ? 0 : 2 });
+  previewLanguage.value = 'en';
   drawer.value = true;
   loadChoices().catch(() => undefined);
 }
@@ -647,6 +694,7 @@ async function openEdit(id: number) {
     popupPages: detail.popupPages || 1,
     popupCategoryKey: detail.popupCategoryKey || '',
   });
+  previewLanguage.value = 'en';
   drawer.value = true;
   await loadChoices().catch(() => undefined);
   if (form.spuId) await searchServices('');
@@ -790,6 +838,20 @@ onMounted(load);
 </script>
 
 <style scoped>
+@font-face {
+  font-family: Inter;
+  src: url('@/assets/fonts/inter-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: Manrope;
+  src: url('@/assets/fonts/manrope-latin-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
 .banner-page { display: flex; flex-direction: column; gap: 16px; }
 .banner-page__head p { margin: 0; color: #0a7a6a; font-size: 11px; font-weight: 700; letter-spacing: 2px; }
 .banner-page__head h1 { margin: 2px 0 0; font-size: 26px; }
@@ -798,14 +860,15 @@ onMounted(load);
 .tabs button.on { background: #06182f; color: #fff; border-color: #06182f; }
 .toolbar { display: flex; align-items: center; gap: 16px; }
 .toolbar p { margin: 0; color: #6b7a90; font-size: 13px; }
-.slides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; }
 .slide { overflow: hidden; border: 1px solid #e3eaf2; border-radius: 14px; background: #fff; }
-.slide__visual { min-height: 150px; padding: 18px 20px; color: #fff; background-position: center; background-size: cover; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
-.slide__visual small { letter-spacing: 2px; font-size: 10px; font-weight: 700; opacity: .85; }
-.slide__visual b { font-size: 20px; line-height: 1.2; }
-.slide__visual em { color: #39dcc6; font-style: normal; }
-.slide__visual span { font-size: 12px; opacity: .85; }
-.slide__visual strong { width: fit-content; margin-top: 6px; padding: 4px 8px; border-radius: 8px; color: #06182f; background: #fff; font-size: 11px; }
+.mobile-preview {
+  --hourx-client-heading-font: Manrope, Inter, var(--hx-font-sans);
+  box-sizing: border-box;
+  font-family: Inter, var(--hx-font-sans);
+}
+.slide__visual { padding: 12px; background: #f7f6f3; }
+.slide__visual > * { max-width: 366px; margin-inline: auto; }
 .slide__meta { padding: 12px 14px; font-size: 12.5px; }
 .slide__meta > div:first-child { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .slide__meta p { margin: 6px 0 0; color: #6b7a90; }
@@ -826,5 +889,32 @@ h3 { margin: 18px 0 8px; font-size: 15px; }
 .hint, .grid small { display: block; margin-top: 4px; color: #6b7a90; }
 .upload { width: 180px; height: 90px; border: 1.5px dashed #e3eaf2; border-radius: 12px; background: #f3f6fa center/contain no-repeat; display: grid; place-items: center; color: #6b7a90; }
 .remove-image { margin-top: 6px; padding: 0; }
-@media (max-width: 1100px) { .slides, .grid, .grid.three { grid-template-columns: 1fr; } }
+.preview-panel { width: min(100%, 390px); margin: 8px auto 24px; }
+.preview-panel__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.preview-panel__header h3 { margin: 0; }
+.preview-panel__canvas { width: min(100%, 390px); padding: 12px; margin: 0 auto; border-radius: 18px; background: #f7f6f3; }
+.preview-language { display: flex; gap: 4px; padding: 3px; border: 1px solid #e3eaf2; border-radius: 10px; }
+.preview-language button {
+  min-width: 44px;
+  min-height: 32px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #435164;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.preview-language button[aria-pressed='true'] { background: #06182f; color: #fff; }
+@media (max-width: 1100px) { .grid, .grid.three { grid-template-columns: 1fr; } }
+@media (max-width: 430px) {
+  .preview-panel__canvas {
+    position: relative;
+    left: 50%;
+    width: min(calc(100% + 46px), 390px);
+    margin: 0;
+    transform: translateX(-50%);
+  }
+}
 </style>

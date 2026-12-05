@@ -1,8 +1,15 @@
 <template>
   <div class="h5-service-page">
     <header class="h5-service-topbar">
-      <div class="h5-list-topbar">
-        <HomeReturn />
+      <div class="h5-service-topbar__heading">
+        <button
+          type="button"
+          class="h5-service-topbar__back"
+          :aria-label="t('h5.common.back')"
+          @click="goBack"
+        >
+          <van-icon name="arrow-left" aria-hidden="true" />
+        </button>
         <h1>{{ pageTitle }}</h1>
       </div>
       <form
@@ -35,8 +42,8 @@
       </form>
     </header>
 
-    <main class="h5-service-main" :class="{ 'h5-service-main--search': isSearchMode }">
-      <section v-if="!isSearchMode" class="h5-service-hero">
+    <main class="h5-service-main">
+      <section class="h5-service-hero">
         <span v-if="heroTitle !== pageTitle" class="h5-service-hero__eyebrow">{{ pageTitle }}</span>
         <h2>{{ heroTitle }}</h2>
         <p v-if="heroDesc">{{ heroDesc }}</p>
@@ -61,7 +68,7 @@
         >
           <span class="h5-service-loading__spinner" aria-hidden="true" />
           <p>
-            {{ locale === "zh" ? "正在查找服务…" : "Searching for services…" }}
+            {{ t("h5.serviceList.searching") }}
           </p>
         </div>
         <div v-else-if="serviceCards.length" class="h5-service-list">
@@ -116,7 +123,6 @@ import { bizTagLabels } from "@/modules/client/utils/biz-tag"
 import { serviceTagLabels, useWebsitePromotion } from "@/modules/client/utils/website-promotion"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter, type LocationQueryValue } from "vue-router"
-import HomeReturn from "@/modules/h5/components/HomeReturn.vue"
 import {
   level1Categories,
   onShelfSpus,
@@ -124,6 +130,7 @@ import {
   type ExclusiveSpuRecord,
   type Level1CategoryRecord,
 } from "@/modules/client/api"
+import { normalizeClientLocale, pickContentText, preferredContentLanguages } from "@/modules/client/locales/supported"
 import { setClientLocale } from "@/modules/client/locales"
 
 type ServiceCardView = {
@@ -172,11 +179,6 @@ const isServiceLoading = ref(false)
 let serviceRequestId = 0
 let categoryRequestId = 0
 
-const getPreferredLangs = () =>
-  locale.value === "zh"
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
-
 const getQueryValue = (
   value?: LocationQueryValue | LocationQueryValue[] | null,
 ) => {
@@ -187,19 +189,7 @@ const getQueryValue = (
 const pickI18nValue = (
   i18n?: Record<string, string>,
   fallback = "",
-): string => {
-  const valueMap = i18n || {}
-  for (const lang of getPreferredLangs()) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  return typeof firstValue === "string" ? firstValue.trim() : fallback
-}
+): string => pickContentText(i18n, locale.value, fallback)
 
 const normalizeTagList = (raw: unknown): string[] => {
   const source = Array.isArray(raw) ? raw : [raw]
@@ -214,12 +204,11 @@ const normalizeTagList = (raw: unknown): string[] => {
 
 const pickI18nTags = (i18n?: Record<string, string[] | string>): string[] => {
   const valueMap = i18n || {}
-  for (const lang of getPreferredLangs()) {
+  for (const lang of preferredContentLanguages(locale.value)) {
     const tags = normalizeTagList(valueMap[lang])
-    if (tags.length) {
-      return tags
-    }
+    if (tags.length) return tags
   }
+  if (normalizeClientLocale(locale.value) === "ar") return []
   const firstValue = Object.values(valueMap).find(
     (value) => normalizeTagList(value).length > 0,
   )
@@ -267,9 +256,8 @@ const defaultHeroTags = computed(() => [
 ])
 
 const pageTitle = computed(() => {
-  if (isSearchMode.value) {
-    return t("client.home.sections.searchPlaceholder")
-  }
+  if (searchKeyword.value) return t("client.home.sections.searchResults")
+  if (isSearchStart.value) return t("client.home.sections.servicesTitle")
   const fromQuery = getQueryValue(route.query.name)
   return pickI18nValue(
     selectedLevel1.value?.nameI18n,
@@ -278,19 +266,21 @@ const pageTitle = computed(() => {
 })
 
 const heroTitle = computed(() =>
-  pickI18nValue(selectedLevel1.value?.bannerTitleI18n, pageTitle.value),
-)
-const heroDesc = computed(() => pickI18nValue(selectedLevel1.value?.bannerDescI18n, ""))
-const serviceSectionTitle = computed(() =>
   isSearchMode.value
+    ? pageTitle.value
+    : pickI18nValue(selectedLevel1.value?.bannerTitleI18n, pageTitle.value),
+)
+const heroDesc = computed(() =>
+  searchKeyword.value
     ? t("h5.serviceList.searchResultsFor", { keyword: searchKeyword.value })
-    : locale.value === "zh"
-      ? "今天想预约什么服务？"
-      : "Choose Service Type",
+    : pickI18nValue(selectedLevel1.value?.bannerDescI18n, ""),
+)
+const serviceSectionTitle = computed(() =>
+  searchKeyword.value ? pageTitle.value : t("h5.serviceList.chooseType"),
 )
 
 const heroTags = computed(() => {
-  const labels = pickI18nTags(selectedLevel1.value?.bannerTagsI18n)
+  const labels = isSearchMode.value ? [] : pickI18nTags(selectedLevel1.value?.bannerTagsI18n)
   const source = labels.length ? labels : defaultHeroTags.value
   const icons = [tagIconCertified, tagIconFast, tagIconReliable]
   return source.slice(0, 3).map((label, index) => ({
@@ -340,7 +330,7 @@ const serviceCards = computed<ServiceCardView[]>(() => {
 })
 
 const syncLocaleToClient = () => {
-  setClientLocale(locale.value === "zh" ? "zh" : "en")
+  setClientLocale(locale.value)
 }
 
 const loadLevel1Context = async () => {
@@ -436,6 +426,15 @@ const submitServiceSearch = () => {
   else void router.push(location)
 }
 
+const goBack = () => {
+  const back = router.options.history.state.back
+  if (typeof back === "string" && back) {
+    router.back()
+    return
+  }
+  void router.push({ name: "h5-home" })
+}
+
 const goProductDetail = (spuId: string) => {
   if (!spuId) {
     return
@@ -461,6 +460,40 @@ const goProductDetail = (spuId: string) => {
   background: rgba(255, 255, 255, 0.96);
   border-bottom: 1px solid var(--hourx-client-border);
   backdrop-filter: blur(12px);
+}
+
+.h5-service-topbar__heading {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+  align-items: center;
+  min-height: 3.5rem;
+}
+
+.h5-service-topbar__heading h1 {
+  margin: 0;
+  color: var(--hourx-client-text);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.h5-service-topbar__back {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--hourx-client-text);
+  font-size: 1.5rem;
+}
+
+.h5-service-topbar__back:focus-visible {
+  outline: 2px solid var(--hourx-client-text);
+  outline-offset: -2px;
 }
 
 .h5-service-main {
@@ -489,7 +522,7 @@ const goProductDetail = (spuId: string) => {
 .h5-service-hero h2 {
   margin: 0;
   color: #fff;
-  font-size: var(--hourx-client-size-page);
+  font-size: 1.75rem;
   line-height: 1.2;
   font-weight: 700;
   font-family: var(--hourx-client-heading-font);
@@ -502,6 +535,7 @@ const goProductDetail = (spuId: string) => {
   font-size: var(--hourx-client-size-body);
   line-height: 1.55;
   font-weight: 400;
+  overflow-wrap: anywhere;
 }
 
 .h5-service-hero__tags {
@@ -535,10 +569,6 @@ const goProductDetail = (spuId: string) => {
   margin-top: 30px;
 }
 
-.h5-service-main--search .h5-service-section {
-  margin-top: 0;
-}
-
 .h5-service-section__title {
   margin-bottom: 20px;
 }
@@ -546,7 +576,7 @@ const goProductDetail = (spuId: string) => {
 .h5-service-section__title h2 {
   margin: 0;
   color: var(--hourx-client-text);
-  font-size: var(--hourx-client-size-section);
+  font-size: 1.5rem;
   font-weight: 700;
   font-family: var(--hourx-client-heading-font);
   line-height: 1.2;
@@ -555,7 +585,6 @@ const goProductDetail = (spuId: string) => {
 }
 
 .h5-service-list {
-  margin-top: 14px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -563,8 +592,8 @@ const goProductDetail = (spuId: string) => {
 
 .h5-service-search {
   min-height: 2.75rem;
-  padding-left: 0.8125rem;
-  border: 1px solid var(--hourx-client-border);
+  padding-inline-start: 0.8125rem;
+  border: 1px solid #d7e2ee;
   border-radius: 0.8125rem;
   background: #fff;
   display: flex;
@@ -601,9 +630,9 @@ const goProductDetail = (spuId: string) => {
   flex: 0 0 2.75rem;
   padding: 0;
   border: 0;
-  border-left: 1px solid var(--hourx-client-border);
-  background: var(--hourx-brand);
-  color: #fff;
+  border-inline-start: 1px solid #e5edf6;
+  background: #f4f7fa;
+  color: #526176;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -611,8 +640,7 @@ const goProductDetail = (spuId: string) => {
 }
 
 .h5-service-search button:disabled {
-  background: var(--hourx-client-canvas);
-  color: var(--hourx-client-muted);
+  color: #687587;
 }
 
 .h5-service-search__button-spinner,
@@ -630,7 +658,7 @@ const goProductDetail = (spuId: string) => {
 }
 
 .h5-service-loading {
-  min-height: 180px;
+  padding-block: 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -640,9 +668,8 @@ const goProductDetail = (spuId: string) => {
 }
 
 .h5-service-loading__spinner {
-  width: 32px;
-  height: 32px;
-  border-width: 3px;
+  width: 1.5rem;
+  height: 1.5rem;
 }
 
 .h5-service-loading p {
@@ -658,12 +685,13 @@ const goProductDetail = (spuId: string) => {
 }
 
 .h5-service-search__empty {
-  margin: 14px 0 0;
-  padding: 18px 10px;
-  border: 1px dashed #cbd8e6;
-  border-radius: 13px;
-  color: #64748b;
-  font-size: 12px;
+  margin: 0;
+  padding: 24px;
+  border: 1px solid var(--hourx-client-border);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--hourx-client-muted);
+  font-size: var(--hourx-client-size-body);
   text-align: center;
 }
 
@@ -701,7 +729,7 @@ const goProductDetail = (spuId: string) => {
 
 .h5-service-card__icon {
   width: 100%;
-  height: 180px;
+  height: 11.25rem;
   background: var(--hourx-brand-soft);
   display: flex;
   align-items: center;

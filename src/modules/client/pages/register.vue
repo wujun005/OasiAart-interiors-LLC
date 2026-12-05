@@ -29,12 +29,13 @@
         <el-dropdown trigger="click" @command="handleLocaleCommand">
           <button class="auth-tool" type="button" :aria-label="localeLabel">
             <img :src="assetLocale" alt="" />
-            <span>{{ locale === 'zh' ? '中' : 'EN' }}</span>
+            <span>{{ localeShortLabel(locale) }}</span>
           </button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="en">{{ t('client.header.languageEn') }}</el-dropdown-item>
               <el-dropdown-item command="zh">{{ t('client.header.languageZh') }}</el-dropdown-item>
+              <el-dropdown-item command="ar">{{ t('client.header.languageAr') }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -196,7 +197,7 @@ import {
   register as sendRegisterCode,
   registerByEmailPhone,
 } from '@/modules/client/api/login';
-import { setClientLocale, type ClientLocale } from '@/modules/client/locales';
+import { localeShortLabel, normalizeClientLocale, setClientLocale, type ClientLocale } from '@/modules/client/locales';
 import { preferEmailHint, wantsEmailChannel } from '@/modules/client/utils/verificationChannel';
 import {
   clearStoredAuthState,
@@ -232,9 +233,12 @@ const submitting = ref(false);
 const showPassword = ref(false);
 let codeTimer: number | null = null;
 
-const localeLabel = computed(() =>
-  locale.value === 'zh' ? t('client.header.languageZh') : t('client.header.languageEn'),
-);
+const localeLabel = computed(() => {
+  const current = normalizeClientLocale(locale.value);
+  if (current === 'zh') return t('client.header.languageZh');
+  if (current === 'ar') return t('client.header.languageAr');
+  return t('client.header.languageEn');
+});
 
 const leftFeatures = [
   {
@@ -283,8 +287,7 @@ const codeBtnText = computed(() => {
 });
 
 const handleLocaleCommand = (value: string | number | object) => {
-  const target = value === 'zh' ? 'zh' : 'en';
-  locale.value = setClientLocale(target) as ClientLocale;
+  locale.value = setClientLocale(String(value)) as ClientLocale;
 };
 
 const goHome = () => {

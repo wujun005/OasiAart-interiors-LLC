@@ -175,7 +175,7 @@
           <small class="field-hint">{{ copy.coverHint }}</small>
           <small v-if="form.coverImage && !coverIsImage(form.coverImage)" class="field-hint cover-warn">{{ copy.coverNotImage }}</small>
         </el-form-item>
-        <el-checkbox v-if="!packageScope" v-model="form.showOnHome">{{ copy.showHome }}</el-checkbox>
+        <el-checkbox v-model="form.showOnHome">{{ copy.showHome }}</el-checkbox>
         <el-checkbox v-if="!packageScope" v-model="form.excludePackage">{{ copy.excludePackage }}</el-checkbox>
       </el-form>
       <template #footer>
@@ -241,7 +241,7 @@ const copy = computed(() => (locale.value.startsWith('zh') ? {
   skuHint: '选中服务后，这里列出该服务的全部预约选项。显示规格值，不显示商品编码。',
   specs: '规格值', packages: '套餐', packagePlaceholder: '选择上架套餐',
   packageHint: '只显示已上架套餐。折扣按套餐应付价计算。',
-  packageScopeHint: '套餐折扣在套餐详情和套餐下单时生效，不会出现在首页限时卡片。',
+  packageScopeHint: '套餐折扣在套餐详情和套餐下单时生效；勾选首页展示后也会出现在限时活动。',
   highlight: '首页预订选项', limits: '名额',
   quota: '总名额', perCustomer: '每位顾客名额', sort: '首页排序', blankUnlimited: '留空表示不限制',
   display: '展示', badgeEn: '角标英文', badgeZh: '角标中文', cover: '封面图片',
@@ -267,7 +267,7 @@ const copy = computed(() => (locale.value.startsWith('zh') ? {
   skuHint: 'After a service is selected, every booking option for that service is listed. Spec names are shown, product codes are hidden.',
   specs: 'Spec values', packages: 'Packages', packagePlaceholder: 'Choose listed packages',
   packageHint: 'Only listed packages are shown. The discount is taken from the package price.',
-  packageScopeHint: 'Package discounts apply on the package page and at package checkout. They do not appear on the homepage deal cards.',
+  packageScopeHint: 'Package discounts apply on the package page and at checkout. Select homepage display to show them in Limited-time Deals.',
   highlight: 'Homepage booking option', limits: 'Spots',
   quota: 'Total spots', perCustomer: 'Spots per customer', sort: 'Homepage order', blankUnlimited: 'Leave blank for no limit',
   display: 'Display', badgeEn: 'Tag (English)', badgeZh: 'Tag (中文)', cover: 'Cover image',
@@ -766,7 +766,7 @@ async function save() {
     validEnd: form.validEnd,
     status,
     quota: optional(form.quota),
-    showOnHome: packageOffer ? false : form.showOnHome,
+    showOnHome: form.showOnHome,
     sortNo: Number(form.sortNo || 0),
     categoryIds: form.targetScope === 2 ? form.categoryIds : undefined,
     spuIds: form.targetScope === 3 || form.targetScope === 4 ? form.spuIds : undefined,

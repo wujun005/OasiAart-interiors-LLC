@@ -46,7 +46,7 @@
         >
           <span class="service-loading__spinner" aria-hidden="true" />
           <p>
-            {{ locale === "zh" ? "正在查找服务…" : "Searching for services…" }}
+            {{ locale.startsWith('ar') ? "جارٍ البحث عن الخدمات…" : locale === "zh" ? "正在查找服务…" : "Searching for services…" }}
           </p>
         </div>
         <section
@@ -107,6 +107,7 @@ import { computed, ref, watch } from "vue"
 import { toPlainText } from "@/modules/client/utils/plain-text"
 import { bizTagLabels } from "@/modules/client/utils/biz-tag"
 import { serviceTagLabels, useWebsitePromotion } from "@/modules/client/utils/website-promotion"
+import { pickContentText, preferredContentLanguages, normalizeClientLocale } from "@/modules/client/locales/supported"
 import { useI18n } from "vue-i18n"
 import { type LocationQueryValue, useRoute, useRouter } from "vue-router"
 import {
@@ -160,11 +161,6 @@ const onShelfRecords = ref<ExclusiveSpuRecord[]>([])
 const isServiceLoading = ref(false)
 let serviceRequestId = 0
 
-const getPreferredLangs = () =>
-  locale.value === "zh"
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
-
 const getQueryValue = (
   value?: LocationQueryValue | LocationQueryValue[] | null,
 ) => {
@@ -175,23 +171,7 @@ const getQueryValue = (
 const pickI18nValue = (
   i18n?: Record<string, string>,
   fallback = "",
-): string => {
-  const valueMap = i18n || {}
-  const preferredLangs = getPreferredLangs()
-  for (const lang of preferredLangs) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  if (typeof firstValue === "string") {
-    return firstValue.trim()
-  }
-  return fallback
-}
+): string => pickContentText(i18n, locale.value, fallback)
 
 const normalizeTagList = (raw: unknown): string[] => {
   const source = Array.isArray(raw) ? raw : [raw]
@@ -206,13 +186,11 @@ const normalizeTagList = (raw: unknown): string[] => {
 
 const pickI18nTags = (i18n?: Record<string, string[] | string>): string[] => {
   const valueMap = i18n || {}
-  const preferredLangs = getPreferredLangs()
-  for (const lang of preferredLangs) {
+  for (const lang of preferredContentLanguages(locale.value)) {
     const tags = normalizeTagList(valueMap[lang])
-    if (tags.length) {
-      return tags
-    }
+    if (tags.length) return tags
   }
+  if (normalizeClientLocale(locale.value) === "ar") return []
   const firstValue = Object.values(valueMap).find(
     (value) => normalizeTagList(value).length > 0,
   )
@@ -256,7 +234,7 @@ const defaultHeroTags = computed(() => [
 
 const pageTitle = computed(() => {
   if (isSearchMode.value) {
-    return locale.value === "zh" ? "搜索结果" : "Search Results"
+    return locale.value.startsWith('ar') ? "نتائج البحث" : locale.value === "zh" ? "搜索结果" : "Search Results"
   }
   const fromQuery = getQueryValue(route.query.name)
   return pickI18nValue(
@@ -274,7 +252,7 @@ const heroTitle = computed(() =>
 const heroDesc = computed(() => {
   if (isSearchMode.value) {
     if (!searchKeyword.value) return ""
-    return locale.value === "zh"
+    return locale.value.startsWith('ar') ? `خدمات مطابقة لـ “${searchKeyword.value}”` : locale.value === "zh"
       ? `“${searchKeyword.value}”的相关服务`
       : `Services matching “${searchKeyword.value}”`
   }

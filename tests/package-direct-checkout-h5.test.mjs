@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm"
 import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
+import { analyticsStub, loadTabbyCheckout, supportedLocaleExports } from "./support/client-checkout.mjs"
 
 // Exercise the actual H5 confirmation SFC with local API/router mocks. These
 // tests never send cart, order, address, availability, or payment requests.
@@ -124,17 +125,19 @@ async function harness(t, overrides = {}) {
   const createPay = overrides.createPay || (async () => ({
     data: { approvalUrl: "https://payments.example.test/checkout" },
   }))
-  const browser = {
+  const browser = Object.assign(new EventTarget(), {
     location: {
       origin: "http://localhost:5173",
       pathname: "/h5/orders/confirm",
       href: "http://localhost:5173/h5/orders/confirm",
+      assign: (url) => { browser.location.href = url },
     },
     setTimeout(callback) {
       callback()
       return 1
     },
-  }
+  })
+  const tabbyExports = loadTabbyCheckout(route, browser, overrides.tabby)
   const exports = {}
   const loadAvailableTimes = async (params) => {
     calls.availableTimes += 1
@@ -145,6 +148,7 @@ async function harness(t, overrides = {}) {
   runInNewContext(packageBookingCode, { exports: packageBookingExports, require: (name) => {
     if (name === "vue") return Vue
     if (name === "@/modules/client/utils/plain-text") return plainTextExports
+    if (name === "@/modules/client/locales/supported") return supportedLocaleExports
     if (name === "@/modules/client/api") return { getClientOrderDetailById: async (id) => {
       calls.orderDetails.push(id)
       return overrides.orderDetail ? overrides.orderDetail(id) : purchasedOrder()
@@ -166,6 +170,9 @@ async function harness(t, overrides = {}) {
     require: (name) => {
       if (name === "vue") return Vue
       if (name === "@/modules/client/utils/plain-text") return plainTextExports
+      if (name === "@/modules/client/locales/supported") return supportedLocaleExports
+      if (name === "@/modules/client/utils/metaPixel") return analyticsStub
+      if (name === "@/modules/client/composables/useTabbyCheckout") return tabbyExports
       if (name === "@/modules/client/composables/usePackageFirstBooking") return packageBookingExports
       if (name === "@/modules/client/utils/package-booking-times") return packageTimesExports
       if (name === "vue-i18n") {
@@ -236,7 +243,7 @@ async function harness(t, overrides = {}) {
         }
       }
       if (name === "@/modules/client/locales") {
-        return { setClientLocale() {} }
+        return { ...supportedLocaleExports, setClientLocale() {} }
       }
       if (name === "@/modules/client/utils/geolocation") {
         return {
@@ -279,6 +286,30 @@ test("H5 package confirmation compiles with a read-only included-service list, a
   assert.doesNotMatch(descriptor.template.content, /v-model="packageSkuId"/)
   assert.match(descriptor.template.content, /v-model(?:\.trim)?="form\.remark"/)
   assert.doesNotMatch(descriptor.template.content, /v-if="!isPackageMode" class="h5-order-card h5-order-card--(?:time|note)"/)
+})
+
+test("H5 ordinary checkout opens eligible Tabby instead of creating a Stripe intent", async (t) => {
+  const hosted = "https://checkout.tabby.ai/23456"
+  const { state, calls, browser } = await harness(t, {
+    query: { mode: "", packageId: "", spuId: "7" },
+    tabby: {
+      getTabbyAvailability: async () => ({ available: true }),
+      createTabbySession: async (orderId, surface) => {
+        assert.equal(orderId, 42)
+        assert.equal(surface, "h5")
+        return { status: "pending", checkoutUrl: hosted, amount: "105.00", currency: "AED" }
+      },
+    },
+  })
+  await completeBooking(state)
+  state.checkoutPaymentMethod = "tabby"
+  state.handleConfirm()
+  state.agreedPolicy = true
+  await state.confirmPolicyAndContinue()
+  assert.equal(calls.saveContact.length, 1)
+  assert.equal(calls.saveContact[0].paymentMethod, "tabby")
+  assert.deepEqual(calls.createPay, [])
+  assert.equal(browser.location.href, hosted)
 })
 
 test("H5 first-visit confirmation executes the actual template before and after booking form completion", async (t) => {
@@ -376,6 +407,7 @@ test("package payment success skips cart refresh and shows its first scheduled v
     name: "h5-booking-success",
     query: {
       orderId: "42",
+      kind: "package",
       service: "Care Package",
       scheduled: "2099-01-01 09:00",
       amount: "105",

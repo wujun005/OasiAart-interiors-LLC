@@ -9,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/modules/admin/utils
 }).outputText
 const exports = {}
 runInNewContext(code, { exports })
-const { supplierMineCounts, supplierScheduleNotices, schedulePinKind, supplierVisitNotice, packageVisitProgress, supplierQuoteRates, supplierSkuCode, supplierAttachLines, supplierSkuLines, supplierFulfillRemarks, supplierOrderGroups, supplierLineEarning, supplierAttachEarning, supplierOrderEarning, supplierOrderKind, supplierSpecSummary, materialHourStaffCount, materialHourServiceHours } = exports
+const { supplierMineCounts, supplierScheduleNotices, schedulePinKind, supplierVisitNotice, supplierAppointmentTimes, packageVisitProgress, supplierQuoteRates, supplierSkuCode, supplierAttachLines, supplierSkuLines, supplierFulfillRemarks, supplierOrderGroups, supplierLineEarning, supplierAttachEarning, supplierOrderEarning, supplierOrderKind, supplierSpecSummary, materialHourStaffCount, materialHourServiceHours } = exports
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
 test('supplier mine counts stay with the page and ignore the selected tab total', () => {
@@ -81,6 +81,23 @@ test('package rows show this visit and the sub-service total', () => {
   assert.deepEqual(plain(packageVisitProgress({ orderType: 2, seqNo: 1 })), { seq: 1, total: null })
   assert.equal(packageVisitProgress({ orderType: 1, seqNo: 1, totalTimes: 5 }), null)
   assert.equal(packageVisitProgress({ packageOrder: true }), null)
+})
+
+test('current and previous Dubai appointment dates stay paired with their full slots', () => {
+  assert.deepEqual(plain(supplierAppointmentTimes({
+    serviceDate: 'Tuesday, 1 Dec 2026',
+    serviceTime: '20:00–21:00',
+    previousServiceDate: 'Saturday, 5 Dec 2026',
+    previousServiceTime: '19:30–20:30',
+  })), {
+    current: 'Tuesday, 1 Dec 2026, 20:00–21:00',
+    previous: 'Saturday, 5 Dec 2026, 19:30–20:30',
+  })
+  assert.deepEqual(plain(supplierAppointmentTimes({
+    serviceDate: 'Tuesday, 1 Dec 2026',
+    serviceTime: '20:00',
+    previousServiceDate: '—',
+  })), { current: 'Tuesday, 1 Dec 2026, 20:00', previous: '' })
 })
 
 test('assigned order detail keeps the quote rates and attach prices that can be shown', () => {

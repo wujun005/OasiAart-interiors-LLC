@@ -1,5 +1,6 @@
 import { onMounted, ref, watch, type Ref } from 'vue';
 import type { Router } from 'vue-router';
+import { pickContentText } from '@/modules/client/locales/supported';
 import { getStoredAuthSnapshot } from '@/utils/auth-state';
 import {
   fetchWebsitePromotion,
@@ -40,8 +41,7 @@ export function promotionPage(path: string, categoryId?: string) {
 }
 
 export function promotionText(map: PromotionText | undefined, fallback = '', language = 'zh') {
-  const lang = language.startsWith('zh') ? 'zh' : 'en';
-  return map?.[lang] || map?.zh || map?.en || fallback || '';
+  return pickContentText(map, language, fallback);
 }
 
 export function promotionImage(card: PromotionCard, language: string, device: 'pc' | 'mobile') {
@@ -218,8 +218,16 @@ export async function openPromotion(
   const names = routeNames(mobile);
   if ('bookNow' in card || ('spuId' in card && !('linkType' in card))) {
     const deal = card as CampaignDealCard;
+    if (deal.packageId) {
+      await router.push({ name: names.packageDetail, params: { id: String(deal.packageId) } });
+      return;
+    }
     if (deal.spuId) {
       await router.push({ name: names.product, params: { spuId: String(deal.spuId) } });
+      return;
+    }
+    if (deal.campaignId) {
+      await router.push({ name: names.campaign, params: { id: String(deal.campaignId) } });
     }
     return;
   }

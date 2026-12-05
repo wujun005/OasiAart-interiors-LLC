@@ -6,7 +6,6 @@
       </button>
       <p class="h5-detail-topbar__title">{{ t("client.productDetail.pageTitle") }}</p>
       <div class="h5-detail-topbar__actions">
-        <HomeReturn />
         <button
           class="h5-detail-topbar__cart"
           type="button"
@@ -20,46 +19,20 @@
     </header>
 
     <main class="h5-detail-main">
-      <section class="h5-detail-gallery">
-        <van-swipe
-          ref="swipeRef"
-          class="h5-detail-gallery__swipe"
-          :autoplay="3000"
-          lazy-render
-          :show-indicators="false"
-          @change="handleSwipeChange"
-        >
-          <van-swipe-item
-            v-for="(image, index) in galleryImages"
-            :key="`gallery-${index}`"
-          >
-            <img :src="image" :alt="displayTitle" />
-          </van-swipe-item>
-        </van-swipe>
-        <div v-if="galleryImages.length > 1" class="h5-detail-gallery__dots" aria-hidden="true">
-          <span
-            v-for="(_, index) in galleryImages"
-            :key="index"
-            :class="{ 'h5-detail-gallery__dot--active': index === selectedImageIndex }"
-          />
-        </div>
-        <div v-if="galleryImages.length > 1" class="h5-detail-gallery__controls">
-          <button type="button" :aria-label="t('client.productDetail.previousImage')" @click="swipeRef?.prev()">
-            <van-icon name="arrow-left" />
-          </button>
-          <span>{{ selectedImageIndex + 1 }} / {{ galleryImages.length }}</span>
-          <button type="button" :aria-label="t('client.productDetail.nextImage')" @click="swipeRef?.next()">
-            <van-icon name="arrow" />
-          </button>
-        </div>
-      </section>
+      <DetailGallery
+        :key="spuId"
+        :images="galleryImages"
+        :title="displayTitle"
+        :index="selectedImageIndex"
+        @change="selectedImageIndex = $event"
+      />
 
       <section class="h5-detail-card h5-detail-card--summary">
         <div class="h5-detail-card__title-row">
           <h1>{{ displayTitle }}</h1>
-          <div class="h5-detail-card__price">
+          <div v-if="displayStartingPrice !== null" class="h5-detail-card__price">
             <s v-if="showServiceStrike">{{ formatAed(catalogServicePrice || 0) }}</s>
-            <strong>{{ formatAed(selectedServicePrice) }}</strong>
+            <strong>{{ t('h5.productDetail.fromPrice', { price: formatAed(displayStartingPrice) }) }}</strong>
           </div>
         </div>
         <div v-if="productTags.length" class="biz-tags">
@@ -108,9 +81,15 @@
             class="h5-detail-html"
             v-html="serviceContentHtml"
           />
-          <p v-else class="h5-detail-card__empty">
+          <p v-else-if="!includedPriceLines.length" class="h5-detail-card__empty">
             {{ t("client.productDetail.emptyDesc") }}
           </p>
+          <dl v-if="includedPriceLines.length" class="h5-detail-included-prices">
+            <div v-for="line in includedPriceLines" :key="line.key">
+              <dt><small>{{ line.type }}</small>{{ line.name }}</dt>
+              <dd>{{ line.price }}</dd>
+            </div>
+          </dl>
         </template>
         <template #notice>
           <div
@@ -189,14 +168,19 @@
         </template>
       </DetailContentTabs>
 
+      <a class="h5-detail-support" :href="supportLink" target="_blank" rel="noopener noreferrer">
+        <van-icon name="chat-o" aria-hidden="true" />
+        {{ t('h5.productDetail.support') }}
+      </a>
     </main>
 
     <footer class="h5-detail-bottom">
       <div class="h5-detail-bottom__bar">
         <div class="h5-detail-bottom__summary">
           <div>
-            <span>{{ t("client.productDetail.booking.total") }}</span>
-            <strong>{{ productDetail ? formatAed(totalPrice) : "—" }}</strong>
+            <span>{{ t(detailPrice.label) }}</span>
+            <strong>{{ detailPrice.amount === null ? (productDetail ? t('client.serviceList.card.priceConsult') : '—') : formatAed(detailPrice.amount) }}</strong>
+            <small v-if="detailPrice.hint">{{ detailPrice.hint }}</small>
           </div>
         </div>
         <div class="h5-detail-bottom__actions">
@@ -240,7 +224,14 @@
           class="h5-booking-group"
         >
           <p class="h5-booking-group__label">{{ group.label }}</p>
-          <div class="h5-booking-group__options" role="group" :aria-label="group.label">
+          <div v-if="group.options.length === 1 && selectedSpecValues[group.typeId] === group.options[0]?.id" class="h5-booking-fixed-option">
+            <van-icon name="checked" aria-hidden="true" />
+            <div>
+              <span v-if="group.options[0]">{{ bookingOptionLabel(group.options[0]) }}</span>
+              <small v-if="group.options[0]?.remark" class="h5-booking-option__remark">{{ group.options[0].remark }}</small>
+            </div>
+          </div>
+          <div v-else class="h5-booking-group__options" role="group" :aria-label="group.label">
             <button
               v-for="option in group.options"
               :key="`${group.typeId}-${option.id}`"
@@ -253,7 +244,7 @@
               :aria-pressed="selectedSpecValues[group.typeId] === option.id"
               @click="selectSpecValue(group.typeId, option.id)"
             >
-              <span class="h5-booking-option__name">{{ option.label }}</span>
+              <span class="h5-booking-option__name">{{ bookingOptionLabel(option) }}</span>
               <small v-if="option.remark" class="h5-booking-option__remark">
                 {{ option.remark }}
               </small>
@@ -327,14 +318,12 @@
       <template #footer>
         <div class="h5-booking-quote" aria-live="polite">
           <div class="h5-booking-quote__price">
-            <span>{{ t("client.productDetail.booking.total") }}</span>
-            <strong>{{ skuPrice && !skuQuoteLoading ? formatAed(totalPrice) : "—" }}</strong>
+            <span>{{ t(detailPrice.label) }}</span>
+            <strong>{{ detailPrice.amount === null ? '—' : formatAed(detailPrice.amount) }}</strong>
           </div>
           <span v-if="skuQuoteLoading">{{ t("client.home.packages.priceLoading") }}</span>
-          <span v-else-if="skuPrice">
-            {{ t("client.productDetail.booking.vat") }} {{ formatAed(vatPrice) }}
-          </span>
-          <span v-else-if="skuRequestPayload">{{ t("h5.productDetail.bookingPriceFailed") }}</span>
+          <span v-else-if="!skuPrice && skuRequestPayload">{{ t("h5.productDetail.bookingPriceFailed") }}</span>
+          <span v-else-if="detailPrice.hint">{{ detailPrice.hint }}</span>
         </div>
         <p v-if="bookingOptionsError" class="h5-booking-error" role="alert">{{ bookingOptionsError }}</p>
         <button
@@ -362,16 +351,17 @@ import { attachShownAt } from "@/modules/client/utils/order-addons"
 import { trackViewContent } from "@/modules/client/utils/metaPixel"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter } from "vue-router"
-import type { SwipeInstance } from "vant"
 import DetailContentTabs from '@/modules/h5/components/DetailContentTabs.vue'
 import BookingOptionsSheet from '@/modules/h5/components/BookingOptionsSheet.vue'
-import HomeReturn from '@/modules/h5/components/HomeReturn.vue'
+import DetailGallery from '@/modules/h5/components/DetailGallery.vue'
 import {
   createOrder,
   getProductDetail,
   getProductSku,
 } from "@/modules/client/api"
 import { useCart } from "@/modules/client/composables/useCart"
+import { pickContentList, pickContentText } from "@/modules/client/locales/supported"
+import { localizeOrderText } from "@/modules/client/utils/order-localization"
 import { setClientLocale } from "@/modules/client/locales"
 import { normalizeRichTextHtml } from "@/modules/client/utils/richText"
 import {
@@ -388,7 +378,7 @@ type I18nText = Record<string, string>
 type I18nTextArray = Record<string, string[] | string>
 type SpecValueI18nEntry = {
   remarkI18n?: I18nText
-  [key: string]: string | I18nText | undefined
+  [key: string]: string | number | I18nText | undefined
 }
 
 type ProductDetailRecord = {
@@ -408,6 +398,7 @@ type ProductDetailRecord = {
     specValueIds?: Array<number | string>
   }>
   specTypeNameI18n?: Record<string, I18nText>
+  specTypePriced?: Record<string, number | string>
   specValueNameI18n?: Record<string, SpecValueI18nEntry>
   specValueRemarkI18n?: Record<string, I18nText>
   attachBindings?: Array<{
@@ -488,10 +479,11 @@ type RebookAttachSelection = {
   quantity: number
 }
 
-type BookingSpecOption = { id: string; label: string; remark: string }
+type BookingSpecOption = { id: string; label: string; remark: string; price: number | null }
 type BookingSpecGroup = {
   typeId: string
   label: string
+  priced: boolean
   options: BookingSpecOption[]
 }
 type BookingAttachOption = {
@@ -506,11 +498,7 @@ type BookingAttachGroup = {
   options: BookingAttachOption[]
 }
 
-const fallbackGallery = [
-  "https://www.figma.com/api/mcp/asset/dbce0640-663a-4f61-812a-00884004fb43",
-  "https://www.figma.com/api/mcp/asset/561d0271-676b-468c-8b4d-07d08db4945d",
-  "https://www.figma.com/api/mcp/asset/4a3d627d-d868-413e-8717-782857d00f20",
-]
+const supportLink = 'https://wa.me/971502100284/?text=Hi%2C+I%E2%80%99m+interested+in+HourX+services.+Could+you+please+help+me%3F'
 
 const route = useRoute()
 const router = useRouter()
@@ -527,7 +515,6 @@ const bookingOptionsError = ref("")
 const skuQuoteLoading = ref(false)
 const productDetail = ref<ProductDetailRecord | null>(null)
 const skuPrice = ref<ProductSkuRecord | null>(null)
-const swipeRef = ref<SwipeInstance>()
 const selectedImageIndex = ref(0)
 const selectedSpecValues = ref<Record<string, string>>({})
 const validSkuKeys = ref<Set<string> | null>(null)
@@ -560,45 +547,11 @@ const attachQuantities = ref<Record<string, number>>({})
 const skuRequestSeq = ref(0)
 const { cartCount } = useCart()
 
-const getPreferredLangs = () =>
-  locale.value === "zh"
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
+const pickI18nValue = (i18n?: I18nText, fallback = ""): string =>
+  pickContentText(i18n, locale.value, fallback)
 
-const pickI18nValue = (i18n?: I18nText, fallback = ""): string => {
-  const valueMap = i18n || {}
-  for (const lang of getPreferredLangs()) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  return typeof firstValue === "string" ? firstValue.trim() : fallback
-}
-
-const pickI18nList = (i18n?: I18nTextArray): string[] => {
-  const valueMap = i18n || {}
-  for (const lang of getPreferredLangs()) {
-    const value = valueMap[lang]
-    if (Array.isArray(value)) {
-      const normalized = value
-        .map((item) => String(item ?? "").trim())
-        .filter(Boolean)
-      if (normalized.length) {
-        return normalized
-      }
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => Array.isArray(value) && value.length > 0,
-  )
-  return Array.isArray(firstValue)
-    ? firstValue.map((item) => String(item ?? "").trim()).filter(Boolean)
-    : []
-}
+const pickI18nList = (i18n?: I18nTextArray): string[] =>
+  pickContentList(i18n, locale.value)
 
 const escapeHtml = (value: string) =>
   value
@@ -759,7 +712,7 @@ const galleryImages = computed(() => {
         ),
       )
     : []
-  return fromApi.length ? fromApi : fallbackGallery
+  return fromApi
 })
 
 const productTags = computed(() =>
@@ -893,7 +846,8 @@ const bookingSpecGroups = computed<BookingSpecGroup[]>(() => {
     .map((binding) => {
       const typeId = String(binding.specTypeId ?? "").trim()
       if (!typeId) return null
-      const label = pickI18nValue(record?.specTypeNameI18n?.[typeId], typeId)
+      const priced = Number(record?.specTypePriced?.[typeId]) === 1
+      const label = localizeOrderText(record?.specTypeNameI18n?.[typeId], typeId, locale.value, "type")
       const valueIds = Array.isArray(binding.specValueIds)
         ? binding.specValueIds
         : []
@@ -902,15 +856,17 @@ const bookingSpecGroups = computed<BookingSpecGroup[]>(() => {
           const id = String(valueId ?? "").trim()
           if (!id) return null
           const optionI18n = record?.specValueNameI18n?.[id]
-          const optionLabel = pickI18nValue(optionI18n as I18nText, id)
-          const remark = pickI18nValue(
+          const optionLabel = localizeOrderText(optionI18n as I18nText, id, locale.value)
+          const remark = localizeOrderText(
             record?.specValueRemarkI18n?.[id] || optionI18n?.remarkI18n,
             "",
+            locale.value,
           )
-          return optionLabel ? { id, label: optionLabel, remark } : null
+          const price = priced ? resolveOptionalNumber(optionI18n?.price) : null
+          return optionLabel ? { id, label: optionLabel, remark, price } : null
         })
         .filter((item): item is BookingSpecOption => Boolean(item))
-      return options.length ? { typeId, label, options } : null
+      return options.length ? { typeId, label, priced, options } : null
     })
     .filter((item): item is BookingSpecGroup => Boolean(item))
 })
@@ -957,6 +913,25 @@ const bookingAttachGroups = computed<BookingAttachGroup[]>(() => {
     })
     .filter((item): item is BookingAttachGroup => Boolean(item))
 })
+
+const bookingOptionLabel = (option: BookingSpecOption) => (
+  option.price === null ? option.label : `${option.label} · +${formatAed(option.price)}`
+)
+
+const includedPriceLines = computed(() => [
+  ...bookingSpecGroups.value.filter((group) => group.priced).flatMap((group) => group.options.map((option) => ({
+    key: `spec-${group.typeId}-${option.id}`,
+    type: t('client.productDetail.pricedAddon'),
+    name: [group.label, option.label].filter(Boolean).join(' / '),
+    price: option.price === null ? '—' : `+${formatAed(option.price)}`,
+  }))),
+  ...bookingAttachGroups.value.flatMap((group) => group.options.map((option) => ({
+    key: `attach-${group.typeId}-${option.id}`,
+    type: t('client.productDetail.regularAddon'),
+    name: [group.label, option.label].filter(Boolean).join(' / '),
+    price: attachOptionPriceMap.value[option.id] === undefined ? '—' : [formatAed(option.price), option.unit].filter(Boolean).join(' / '),
+  }))),
+])
 
 const selectedSpecValueIds = computed(() =>
   bookingSpecGroups.value
@@ -1085,13 +1060,37 @@ const totalPrice = computed(
     subtotalPrice.value,
 )
 
+const displayStartingPrice = computed(() =>
+  resolveOptionalNumber(productDetail.value?.minPrice ?? productDetail.value?.price)
+    ?? resolveOptionalNumber(skuPrice.value?.price),
+)
+const detailPrice = computed(() => {
+  const quote = skuQuoteLoading.value ? null : skuPrice.value
+  const total = resolveOptionalNumber(quote?.totalPriceWithTax)
+  const subtotal = resolveOptionalNumber(quote?.totalPrice)
+  if (total !== null) {
+    return {
+      label: 'client.productDetail.booking.total',
+      amount: total,
+      hint: resolveOptionalNumber(quote?.totalTaxPrice) !== null || subtotal !== null
+        ? t('h5.productDetail.vatAmount', { price: formatAed(vatPrice.value) })
+        : '',
+    }
+  }
+  if (subtotal !== null) {
+    return { label: 'h5.productDetail.beforeTax', amount: subtotal, hint: '' }
+  }
+  const amount = displayStartingPrice.value
+  return { label: 'h5.productDetail.priceFrom', amount, hint: amount === null ? '' : t('h5.productDetail.exclVat') }
+})
+
 const catalogServicePrice = computed(() => resolveOptionalNumber(skuPrice.value?.originalPrice))
 const priceIsLower = (catalog: number | null, current: number | null) => (
   catalog !== null && current !== null && catalog > current + 0.009
 )
 const showServiceStrike = computed(() => priceIsLower(
   catalogServicePrice.value,
-  resolveOptionalNumber(skuPrice.value?.price),
+  displayStartingPrice.value,
 ))
 const normalizeRating = (value: unknown): number => {
   const rating = Number(value)
@@ -1173,6 +1172,7 @@ const loadProductDetail = async () => {
   const id = spuId.value
   const request = ++productDetailRequest
   productDetail.value = null
+  selectedImageIndex.value = 0
   skuPrice.value = null
   isLoading.value = Boolean(id)
   if (!id) return
@@ -1309,14 +1309,10 @@ watch(
 watch(
   () => locale.value,
   () => {
-    setClientLocale(locale.value === "zh" ? "zh" : "en")
+    setClientLocale(locale.value)
   },
   { immediate: true },
 )
-
-const handleSwipeChange = (index: number) => {
-  selectedImageIndex.value = index
-}
 
 const selectSpecValue = (typeId: string, valueId: string) => {
   const groups = bookingSpecGroups.value

@@ -75,7 +75,27 @@ function showProcess() {
   process.value?.scrollIntoView({ block: 'start' });
 }
 
-const copy = computed(() => locale.value.startsWith('zh')
+const copy = computed(() => locale.value.startsWith('ar')
+  ? {
+    label: 'شراكات الشركات',
+    title: 'انضم إلى HourX',
+    titleSecondLine: 'كشريك خدمات',
+    description: 'اربط شركة الخدمات المنزلية بالعملاء في أنحاء دبي.',
+    apply: 'قدّم الآن',
+    processLink: 'كيف تعمل',
+    eligibilityTitle: 'من يمكنه التقديم',
+    eligibility: ['شركات خدمات مقرها دبي', 'فريق مهني خاص بكم', 'رخصة تجارية سارية'],
+    processTitle: 'كيف تصبح شريكاً',
+    steps: [
+      { title: 'أدخل بيانات الشركة', description: 'قدّم معلومات الشركة وتفاصيل الرخصة التجارية والخدمات التي تقدمها.' },
+      { title: 'أرسل الطلب', description: 'يراجع فريقنا طلبك ويتواصل معك إذا لزم مزيد من المعلومات.' },
+      { title: 'احصل على الموافقة والوصول', description: 'بعد الموافقة تصلك رسالة بتعليمات الدخول إلى مساحة الشريك.' },
+    ],
+    contact: 'استفسارات الشراكة',
+    reviewTitle: 'هل أنت مستعد للنمو مع HourX؟',
+    reviewDescription: 'يراجع فريق HourX الطلبات قبل منح الوصول.',
+  }
+  : locale.value.startsWith('zh')
   ? {
     label: '企业入驻',
     title: '成为 HourX',

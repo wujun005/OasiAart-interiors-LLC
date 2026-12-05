@@ -14,7 +14,8 @@ import { watch } from "vue"
 import { Locale } from "vant"
 import vantEnUS from "vant/es/locale/lang/en-US"
 import vantZhCN from "vant/es/locale/lang/zh-CN"
-import { setClientLocale } from "@/modules/client/locales"
+import vantArSA from "vant/es/locale/lang/ar-SA"
+import { nextClientLocale, normalizeClientLocale, setClientLocale } from "@/modules/client/locales"
 import PromotionPopup from "@/modules/client/components/PromotionPopup.vue"
 
 const { locale } = useI18n()
@@ -22,12 +23,13 @@ const { locale } = useI18n()
 watch(
   () => locale.value,
   (val) => {
-    const targetLocale = val === "zh" ? "zh" : "en"
+    const targetLocale = normalizeClientLocale(val)
     localStorage.setItem("h5-locale", targetLocale)
     setClientLocale(targetLocale)
-    document.documentElement.lang = targetLocale === "zh" ? "zh-CN" : "en"
     if (targetLocale === "zh") {
       Locale.use("zh-CN", vantZhCN)
+    } else if (targetLocale === "ar") {
+      Locale.use("ar-SA", vantArSA)
     } else {
       Locale.use("en-US", vantEnUS)
     }
@@ -36,7 +38,7 @@ watch(
 )
 
 const toggleLocale = () => {
-  locale.value = locale.value === "zh" ? "en" : "zh"
+  locale.value = nextClientLocale(locale.value)
 }
 </script>
 

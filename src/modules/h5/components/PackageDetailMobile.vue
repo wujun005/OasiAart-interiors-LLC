@@ -11,7 +11,6 @@
       </button>
       <p class="h5-detail-topbar__title">{{ t('client.header.nav.packages') }}</p>
       <div class="h5-detail-topbar__actions">
-        <HomeReturn />
         <button
           class="h5-detail-topbar__cart"
           type="button"
@@ -32,45 +31,90 @@
       </section>
 
       <template v-else>
-        <section class="h5-detail-gallery">
-          <van-swipe
-            v-if="view.images.length"
-            ref="swipeRef"
-            class="h5-detail-gallery__swipe"
-            :autoplay="view.images.length > 1 ? 3000 : 0"
-            :initial-swipe="selectedImageIndex"
-            lazy-render
-            :show-indicators="false"
-            @change="emit('image-change', $event)"
-          >
-            <van-swipe-item v-for="(image, index) in view.images" :key="`${image}-${index}`">
-              <img :src="image" :alt="view.title" />
-            </van-swipe-item>
-          </van-swipe>
-          <div v-else class="h5-package-gallery-empty" aria-hidden="true">{{ view.mark }}</div>
-          <div v-if="view.images.length > 1" class="h5-detail-gallery__dots" aria-hidden="true">
-            <span
-              v-for="(_, index) in view.images"
-              :key="index"
-              :class="{ 'h5-detail-gallery__dot--active': index === selectedImageIndex }"
-            />
-          </div>
-          <div v-if="view.images.length > 1" class="h5-detail-gallery__controls">
-            <button type="button" :aria-label="t('client.productDetail.previousImage')" @click="swipeRef?.prev()">
-              <van-icon name="arrow-left" />
-            </button>
-            <span>{{ selectedImageIndex + 1 }} / {{ view.images.length }}</span>
-            <button type="button" :aria-label="t('client.productDetail.nextImage')" @click="swipeRef?.next()">
-              <van-icon name="arrow" />
-            </button>
-          </div>
-        </section>
+        <DetailGallery
+          :images="view.images"
+          :title="view.title"
+          :index="selectedImageIndex"
+          placeholder-icon="wap-home-o"
+          @change="emit('image-change', $event)"
+        />
 
         <div class="h5-package-trust">
           <span><van-icon name="shield-o" />{{ t('client.productDetail.trust.professional') }}</span>
           <span><van-icon name="calendar-o" />{{ t('client.productDetail.trust.flexible') }}</span>
           <span><van-icon name="passed" />{{ t('client.productDetail.trust.clearPricing') }}</span>
         </div>
+
+        <section class="h5-detail-card h5-detail-card--summary">
+          <div class="h5-detail-card__title-row">
+            <h1>{{ view.title }}</h1>
+            <strong v-if="view.saleAmount !== null">{{ formatAed(view.saleAmount) }}</strong>
+          </div>
+          <p v-if="view.visitCount || view.validityDays" class="h5-package-per-visit">
+            <template v-if="view.visitCount">{{ t('client.home.packages.cardVisits', view.visitCount) }}</template>
+            <template v-if="view.visitCount && view.validityDays">, </template>
+            <template v-if="view.validityDays">{{ t('client.home.packages.validDays', { days: view.validityDays }) }}</template>
+          </p>
+          <div class="h5-package-price-meta">
+            <span>{{ t(view.campaign ? 'client.home.packages.campaignPrice' : 'client.home.packages.dealPrice') }}</span>
+            <del v-if="view.original">
+              {{ t('client.home.packages.detailOriginalPrice') }} AED {{ view.original }}
+            </del>
+            <strong v-if="view.save">{{ view.save }}</strong>
+          </div>
+          <p v-if="view.campaign" class="h5-package-price-meta h5-package-campaign-note">
+            <span v-if="view.campaign.name">{{ view.campaign.name }}</span>
+            <strong>{{ t('client.home.packages.campaignSavings', { price: formatAed(view.campaign.savings) }) }}</strong>
+          </p>
+          <p v-if="view.saleAmount !== null && view.visitCount > 1" class="h5-package-per-visit">
+            {{ t('h5.productDetail.perVisit', { price: formatAed(view.saleAmount / view.visitCount) }) }}
+          </p>
+          <div v-if="!priceReady" class="package-price-status" :class="{ 'is-error': !!priceError }" :aria-busy="priceLoading" role="status">
+            <span>{{ priceLoading ? t('client.home.packages.priceLoading') : priceError || t('client.home.packages.chooseSkuRequired') }}</span>
+            <button v-if="priceError" type="button" @click="emit('retry-price')">{{ t('client.home.packages.retryPrice') }}</button>
+          </div>
+          <div class="h5-detail-card__heading">
+            <h3>{{ t('client.productDetail.includesTitle') }}</h3>
+          </div>
+          <div v-if="view.items.length" class="h5-attach-list h5-package-service-list">
+            <div v-for="item in view.items" :key="item.id" class="h5-attach-item">
+              <div class="h5-attach-item__meta">
+                <strong>{{ item.name }}</strong>
+                <span v-if="item.selectionSummary">{{ item.selectionSummary }}</span>
+              </div>
+              <strong class="h5-package-service-times">{{ item.times }}</strong>
+            </div>
+          </div>
+          <p v-else class="h5-detail-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
+          <div class="h5-detail-card__heading">
+            <h3>{{ t('h5.productDetail.packageOrderSummary') }}</h3>
+          </div>
+          <p class="h5-package-booking-note">{{ t('client.home.packages.visitLater') }}</p>
+          <dl v-if="priceReady" class="h5-package-price-breakdown">
+            <template v-if="view.campaign">
+              <div>
+                <dt>{{ t('client.home.packages.basePriceBeforeCampaign') }}</dt>
+                <dd>{{ formatAed(view.campaign.basePackagePrice) }}</dd>
+              </div>
+              <div class="h5-package-price-breakdown__discount">
+                <dt>{{ t('client.home.packages.campaignDiscount') }}</dt>
+                <dd>{{ formatAed(-view.campaign.savings) }}</dd>
+              </div>
+            </template>
+            <div>
+              <dt>{{ t('client.home.packages.subtotal') }}</dt>
+              <dd>{{ formatAed(view.saleAmount) }}</dd>
+            </div>
+            <div>
+              <dt>{{ t('client.productDetail.booking.vat') }}</dt>
+              <dd>{{ formatAed(summaryVat) }}</dd>
+            </div>
+            <div class="h5-package-price-breakdown__total">
+              <dt>{{ t('client.productDetail.booking.total') }}</dt>
+              <dd>{{ formatAed(summaryTotal) }}</dd>
+            </div>
+          </dl>
+        </section>
 
         <DetailContentTabs package-terms>
           <template #description>
@@ -99,95 +143,38 @@
           </template>
         </DetailContentTabs>
 
-        <section class="h5-detail-card h5-detail-card--summary">
-          <div class="h5-detail-card__title-row">
-            <h1>{{ view.title }}</h1>
-            <strong>{{ formatAed(view.saleAmount) }}</strong>
-          </div>
-          <div class="h5-package-price-meta">
-            <span>{{ t('client.home.packages.dealPrice') }}</span>
-            <del v-if="view.original">
-              {{ t('client.home.packages.detailOriginalPrice') }} AED {{ view.original }}
-            </del>
-            <strong v-if="view.save">{{ view.save }}</strong>
-          </div>
-          <div v-if="!priceReady" class="package-price-status" :class="{ 'is-error': !!priceError }" :aria-busy="priceLoading" role="status">
-            <span>{{ priceLoading ? t('client.home.packages.priceLoading') : priceError || t('client.home.packages.chooseSkuRequired') }}</span>
-            <button v-if="priceError" type="button" @click="emit('retry-price')">{{ t('client.home.packages.retryPrice') }}</button>
-          </div>
-          <div v-if="view.tags.length" class="biz-tags">
-            <span v-for="tag in view.tags" :key="tag">{{ tag }}</span>
-          </div>
-          <div v-if="view.visits || view.validDays || view.perVisit" class="h5-detail-card__meta-row">
-            <span v-if="view.visits">{{ view.visits }}</span>
-            <span v-if="view.visits && view.validDays" class="h5-detail-card__meta-separator" />
-            <span v-if="view.validDays">{{ view.validDays }}</span>
-            <span v-if="view.perVisit">{{ view.perVisit }}</span>
-          </div>
-          <div class="h5-detail-card__heading">
-            <span />
-            <h3>{{ t('client.home.packages.included') }}</h3>
-          </div>
-          <div v-if="view.items.length" class="h5-attach-list h5-package-service-list">
-            <div v-for="item in view.items" :key="item.id" class="h5-attach-item">
-              <div class="h5-attach-item__meta">
-                <strong>{{ item.name }}</strong>
-                <span v-if="item.selectionSummary">{{ item.selectionSummary }}</span>
-              </div>
-              <strong class="h5-package-service-times">{{ item.times }}</strong>
-            </div>
-          </div>
-          <p v-else class="h5-detail-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
-          <div class="h5-detail-card__heading">
-            <span />
-            <h3>{{ t('client.productDetail.booking.summaryTitle') }}</h3>
-          </div>
-          <p class="h5-package-booking-note">{{ t('client.home.packages.visitLater') }}</p>
-          <dl class="h5-package-price-breakdown">
-            <div>
-              <dt>{{ t('client.home.packages.subtotal') }}</dt>
-              <dd>{{ formatAed(view.saleAmount) }}</dd>
-            </div>
-            <div>
-              <dt>{{ t('client.productDetail.booking.vat') }}</dt>
-              <dd>{{ formatAed(summaryVat) }}</dd>
-            </div>
-            <div class="h5-package-price-breakdown__total">
-              <dt>{{ t('client.productDetail.booking.total') }}</dt>
-              <dd>{{ formatAed(summaryTotal) }}</dd>
-            </div>
-          </dl>
-        </section>
       </template>
     </main>
 
-    <footer class="h5-detail-bottom">
-      <div class="h5-detail-bottom__summary">
-        <div>
-          <span>{{ t('client.productDetail.booking.total') }}</span>
-          <strong>{{ formatAed(summaryTotal) }}</strong>
+    <footer v-if="view && !loading" class="h5-detail-bottom">
+      <div class="h5-detail-bottom__bar">
+        <div class="h5-detail-bottom__summary">
+          <div>
+            <span>{{ t('client.productDetail.booking.total') }}</span>
+            <strong>{{ formatAed(summaryTotal) }}</strong>
+          </div>
         </div>
-      </div>
-      <div class="h5-detail-bottom__actions">
-        <button
-          class="h5-detail-bottom__cart"
-          type="button"
-          :disabled="!canOpenOptions"
-          aria-haspopup="dialog"
-          @click="openOptions('cart')"
-        >
-          <van-icon name="cart-o" aria-hidden="true" />
-          <span>{{ t('client.productDetail.booking.addToCart') }}</span>
-        </button>
-        <button
-          class="h5-detail-bottom__submit"
-          type="button"
-          :disabled="!canOpenOptions"
-          aria-haspopup="dialog"
-          @click="openOptions('checkout')"
-        >
-          {{ t('client.serviceList.card.bookNow') }}
-        </button>
+        <div class="h5-detail-bottom__actions">
+          <button
+            class="h5-detail-bottom__cart"
+            type="button"
+            :disabled="!canOpenOptions"
+            aria-haspopup="dialog"
+            @click="openOptions('cart')"
+          >
+            <van-icon name="cart-o" aria-hidden="true" />
+            <span>{{ t('client.productDetail.booking.addToCart') }}</span>
+          </button>
+          <button
+            class="h5-detail-bottom__submit"
+            type="button"
+            :disabled="!canOpenOptions"
+            aria-haspopup="dialog"
+            @click="openOptions('checkout')"
+          >
+            {{ t('client.serviceList.card.bookNow') }}
+          </button>
+        </div>
       </div>
     </footer>
 
@@ -207,34 +194,40 @@
         @select="(typeKey, valueKey) => emit('select-shared-spec', typeKey, valueKey)"
         @toggle-separate="emit('toggle-separate-specs')"
       />
-      <div v-if="view.items.length" class="h5-attach-list h5-package-sheet__services">
-        <div v-for="item in view.items" :key="item.id" class="h5-attach-item">
-          <div class="h5-attach-item__meta">
-            <strong>{{ item.name }}</strong>
-            <span v-if="item.sharedSummary">{{ t('client.home.packages.sharedApplied', { specs: item.sharedSummary }) }}</span>
-            <span v-else-if="item.spec && !item.groups.length">{{ item.spec }}</span>
-            <div v-if="item.groups.length" class="package-sku-groups">
-              <div v-for="group in item.groups" :key="group.id">
-                <p class="package-sku-group__label">{{ group.label }}</p>
-                <div class="package-sku-options" role="group" :aria-label="group.label">
-                  <button
-                    v-for="option in group.options"
-                    :key="option.id"
-                    type="button"
-                    class="package-sku-option"
-                    :class="{ 'is-selected': group.selectedId === option.id }"
-                    :aria-pressed="group.selectedId === option.id"
-                    :disabled="selectionLocked || option.disabled"
-                    @click="emit('select-spec', item.id, group.id, option.id)"
-                  >{{ option.label }}</button>
-                </div>
+      <div v-if="view.items.length" class="h5-package-sheet__services">
+        <section v-for="item in view.items" :key="item.id" class="h5-package-sheet__service">
+          <header class="h5-package-sheet__service-header">
+            <h3>{{ item.name }}</h3>
+            <strong class="h5-package-service-times">{{ item.times }}</strong>
+          </header>
+          <p v-if="item.sharedSummary" class="h5-package-sheet__selection">{{ t('client.home.packages.sharedApplied', { specs: item.sharedSummary }) }}</p>
+          <div v-else-if="!item.groups.length" class="h5-booking-fixed-option">
+            <van-icon name="checked" aria-hidden="true" />
+            <span>{{ item.spec || t('h5.productDetail.includedInPackage') }}</span>
+          </div>
+          <div v-if="item.groups.length" class="package-sku-groups">
+            <div v-for="group in item.groups" :key="group.id">
+              <p class="package-sku-group__label">{{ group.label }}</p>
+              <div class="package-sku-options" role="group" :aria-label="group.label">
+                <button
+                  v-for="option in group.options"
+                  :key="option.id"
+                  type="button"
+                  class="package-sku-option"
+                  :class="{ 'is-selected': group.selectedId === option.id }"
+                  :aria-pressed="group.selectedId === option.id"
+                  :disabled="selectionLocked || option.disabled"
+                  @click="emit('select-spec', item.id, group.id, option.id)"
+                >{{ option.label }}</button>
               </div>
             </div>
           </div>
-          <strong class="h5-package-service-times">{{ item.times }}</strong>
-        </div>
+        </section>
       </div>
-      <p v-else class="h5-package-booking-note">{{ t('client.home.packages.visitLater') }}</p>
+      <p class="h5-package-sheet__note">
+        <van-icon name="calendar-o" aria-hidden="true" />
+        <span>{{ t('h5.productDetail.firstPackageVisit') }}</span>
+      </p>
 
       <template #footer>
         <div class="h5-package-sheet__total" aria-live="polite">
@@ -264,6 +257,7 @@ export interface PackageDetailView {
   mark: string
   category: string
   visits: string
+  visitCount: number
   descHtml: string
   aboutHtml: string
   noticeHtml: string
@@ -271,7 +265,9 @@ export interface PackageDetailView {
   original: string
   perVisit: string
   save: string
+  campaign: { name: string; basePackagePrice: number; savings: number } | null
   validDays: string
+  validityDays: number
   vat: number | null
   total: number | null
   images: string[]
@@ -299,12 +295,11 @@ export interface PackageDetailView {
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Icon as VanIcon, Swipe as VanSwipe, SwipeItem as VanSwipeItem, type SwipeInstance } from 'vant'
+import { Icon as VanIcon } from 'vant'
 import PackageSharedSpecs from '@/modules/client/components/PackageSharedSpecs.vue'
 import BookingOptionsSheet from './BookingOptionsSheet.vue'
 import DetailContentTabs from './DetailContentTabs.vue'
-import HomeReturn from './HomeReturn.vue'
-
+import DetailGallery from './DetailGallery.vue'
 const props = defineProps<{
   view: PackageDetailView | null
   loading: boolean
@@ -334,7 +329,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const swipeRef = ref<SwipeInstance>()
 const optionsOpen = ref(false)
 const sheetAction = ref<PackageBookingMode>('checkout')
 let resumedOptions: PackageBookingMode | undefined
@@ -357,9 +351,6 @@ function confirmOptions() {
   else emit('checkout')
 }
 
-watch(() => props.selectedImageIndex, (index) => {
-  swipeRef.value?.swipeTo(index, { immediate: true })
-})
 watch(() => props.loading, (loading) => {
   if (!loading) return
   resumedOptions = undefined
@@ -378,29 +369,24 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
 
 <style scoped lang="scss">
 .h5-package-trust {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border: 1px solid var(--hourx-client-border);
-  border-radius: 1rem;
-  background: #fff;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 0.875rem;
 }
 
 .h5-package-trust > span {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  padding: 0.625rem 0.25rem;
-  color: var(--hourx-client-text);
-  font-size: var(--hourx-client-size-label);
-  font-weight: 600;
-  line-height: 1.25;
-  text-align: center;
+  gap: 0.25rem;
+  color: var(--hourx-client-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
 }
 
-.h5-package-trust > span + span {
-  border-left: 1px solid var(--hourx-client-border);
+.h5-package-trust :deep(.van-icon) {
+  color: var(--hourx-client-accent-ink);
+  font-size: 1rem;
 }
 
 .h5-package-state {
@@ -412,18 +398,15 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
   text-align: center;
 }
 
-.h5-package-gallery-empty {
-  height: 15rem;
-  display: grid;
-  place-items: center;
-  background: var(--hourx-brand-soft);
-  color: var(--hourx-brand);
-  font-size: 48px;
-  font-weight: 800;
+.h5-package-detail-page .h5-detail-main {
+  max-width: 48rem;
 }
 
-.h5-detail-card__title-row h1 {
-  min-width: 0;
+.h5-package-per-visit {
+  margin: 0.375rem 0 0;
+  color: var(--hourx-client-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
@@ -434,30 +417,58 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
   gap: 6px 8px;
   margin-top: 8px;
   color: var(--hourx-client-muted);
-  font-size: 11px;
+  font-size: 0.75rem;
 
   del {
     color: var(--hourx-client-muted);
   }
 
   strong {
-    padding: 3px 6px;
-    border-radius: 5px;
-    background: var(--hourx-client-accent);
-    color: var(--hourx-client-text);
-    font-size: 11px;
+    color: var(--hourx-client-accent-ink);
+    font-weight: 700;
   }
 }
 
+.h5-package-campaign-note {
+  margin: 0.375rem 0 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .h5-package-booking-note {
-  margin: 10px 0 0;
+  margin: 0.375rem 0 0;
   color: var(--hourx-client-muted);
-  font-size: 11px;
+  font-size: 0.75rem;
   line-height: 1.6;
 }
 
+.h5-package-detail-page .h5-detail-card--summary > .h5-detail-card__heading {
+  margin-top: 1.125rem;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.h5-package-detail-page .h5-detail-card__heading h3 {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
 .h5-package-service-list {
-  margin-top: 14px;
+  gap: 0;
+  margin-top: 0.25rem;
+}
+
+.h5-package-service-list .h5-attach-item {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  padding: 0.625rem 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.h5-package-service-list .h5-attach-item + .h5-attach-item {
+  border-top: 1px solid var(--hourx-client-border);
 }
 
 .h5-attach-item__meta {
@@ -466,17 +477,73 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
 }
 
 .h5-package-service-times {
-  flex-shrink: 0;
-  color: var(--hourx-brand);
-  font-size: 12px;
+  max-width: 40%;
+  color: var(--hourx-client-text);
+  font-size: 0.75rem;
+  text-align: end;
+  overflow-wrap: anywhere;
 }
 
 .h5-package-sheet__shared {
   margin-top: 0;
 }
 
-.h5-package-sheet__services .h5-attach-item {
+.h5-package-sheet__services {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.h5-package-sheet__service {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--hourx-client-border);
+  border-radius: 0.75rem;
+}
+
+.h5-package-sheet__service-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.625rem;
+}
+
+.h5-package-sheet__service-header h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--hourx-client-text);
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.h5-package-sheet__selection {
+  margin: 0 0 0.5rem;
+  color: var(--hourx-client-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.h5-package-sheet__note {
+  display: flex;
   align-items: flex-start;
+  gap: 0.625rem;
+  margin: 0.875rem 0 0;
+  padding: 0.8125rem;
+  border-radius: 0.625rem;
+  background: #f1eee7;
+  color: var(--hourx-client-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.h5-package-sheet__note :deep(.van-icon) {
+  flex: none;
+  color: var(--hourx-client-accent-ink);
+  font-size: 1.125rem;
 }
 
 .h5-package-sheet__voucher {
@@ -485,6 +552,7 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
 
 .h5-package-sheet__total {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
@@ -495,7 +563,7 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
 
 .h5-package-sheet__total strong {
   color: var(--hourx-client-text);
-  font-size: 1.125rem;
+  font-size: 1.375rem;
   font-weight: 750;
   white-space: nowrap;
 }
@@ -548,21 +616,22 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
 }
 
 .package-sku-option {
-  min-height: 2.375rem;
-  border: 1px solid #d7dee8;
+  max-width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid var(--hourx-client-border);
   background: #fff;
   border-radius: 999px;
-  padding: 6px 12px;
+  padding: 0.5rem 0.75rem;
   color: var(--hourx-client-text);
   font: inherit;
-  font-size: 12px;
+  font-size: 0.8125rem;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .package-sku-option.is-selected {
-  border-color: var(--hourx-brand);
-  background: var(--hourx-brand-soft);
-  color: var(--hourx-brand);
+  border-color: var(--hourx-client-text);
+  background: #f1eee7;
   font-weight: 650;
 }
 
@@ -610,6 +679,10 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
     color: var(--hourx-client-text);
     font-weight: 700;
     white-space: nowrap;
+  }
+
+  .h5-package-price-breakdown__discount dd {
+    color: var(--hourx-client-accent-ink);
   }
 }
 

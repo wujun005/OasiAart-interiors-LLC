@@ -66,6 +66,7 @@
               <el-select v-model="item.lang" :placeholder="t('admin.addon.form.languagePlaceholder')" style="width: 140px">
                 <el-option :label="t('admin.common.langZhCn')" value="zh-CN" />
                 <el-option :label="t('admin.common.langEnCode')" value="en" />
+                <el-option :label="t('admin.common.langAr')" value="ar" />
               </el-select>
               <el-input v-model="item.value" :placeholder="t('admin.addon.form.namePlaceholder')" />
               <el-button link type="danger" :disabled="nameI18nList.length===1" @click="removeI18n(idx)">
@@ -86,6 +87,7 @@
               <el-select v-model="item.lang" :placeholder="t('admin.addon.form.languagePlaceholder')" style="width: 140px">
                 <el-option :label="t('admin.common.langZhCn')" value="zh-CN" />
                 <el-option :label="t('admin.common.langEnCode')" value="en" />
+                <el-option :label="t('admin.common.langAr')" value="ar" />
               </el-select>
               <el-input v-model="item.value" maxlength="64" :placeholder="t('admin.addon.form.unitPlaceholder')" />
               <el-button link type="danger" :disabled="unitI18nList.length === 1" @click="removeUnitI18n(idx)">

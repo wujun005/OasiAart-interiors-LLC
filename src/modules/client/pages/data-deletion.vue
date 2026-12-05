@@ -7,15 +7,15 @@
         </button>
       </div>
 
-      <nav class="legal-page__accounts" :aria-label="chinese ? '选择应用' : 'Choose an app'">
+      <nav class="legal-page__accounts" :aria-label="locale === 'ar' ? 'اختر تطبيقاً' : chinese ? '选择应用' : 'Choose an app'">
         <RouterLink :to="{ path: route.path }" :aria-current="supplier ? undefined : 'page'">HourX Home</RouterLink>
         <RouterLink :to="{ path: route.path, hash: '#supplier' }" :aria-current="supplier ? 'page' : undefined">HourX Supplier</RouterLink>
-        <select v-if="supplier" :value="chinese ? 'zh' : 'en'" :aria-label="chinese ? '语言' : 'Language'" @change="changeLanguage">
-          <option value="en">English</option><option value="zh">中文</option>
+        <select v-if="supplier" :value="normalizeClientLocale(String(locale))" :aria-label="t('client.accountDeletion.language')" @change="changeLanguage">
+          <option value="en">English</option><option value="zh">中文</option><option value="ar">العربية</option>
         </select>
       </nav>
 
-      <SupplierAccountDeletionFlow v-if="supplier && !trackedDocument" :chinese="chinese" />
+      <SupplierAccountDeletionFlow v-if="supplier && !trackedDocument" :chinese="chinese" :locale="String(locale)" />
       <AccountDeletionFlow v-if="!supplier" />
       <article v-if="!supplier" class="legal-card">
         <h1>{{ doc.title }}</h1>
@@ -63,7 +63,7 @@ import SupplierAccountDeletionFlow from '@/modules/client/components/SupplierAcc
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { LEGAL_DOCS, resolveLegalLocale } from '@/modules/client/constants/legal';
-import { setClientLocale } from '@/modules/client/locales';
+import { normalizeClientLocale, setClientLocale } from '@/modules/client/locales';
 
 const router = useRouter();
 const route = useRoute();
@@ -203,7 +203,7 @@ const goHome = () => {
 
 .legal-card__section ul {
   margin: 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
 }
 
 .legal-card__section li {

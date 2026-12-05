@@ -56,6 +56,23 @@ const formatChineseWeekday = (year: number, month: number, day: number) =>
     timeZone: "UTC",
   }).format(new Date(Date.UTC(year, month - 1, day)))
 
+const englishServiceDate = (year: number, month: number, day: number) => {
+  const monthName = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ][month - 1]
+  const weekday = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)))
+  return `${weekday}, ${day} ${monthName} ${year}`
+}
+
+const englishClock = (hour: number, minute: number) => {
+  const time = formatEnglishTime(hour, minute)
+  return `${time.text} ${time.period}`
+}
+
 export const formatServiceSchedule = (
   raw: string | undefined,
   locale: string,
@@ -64,22 +81,39 @@ export const formatServiceSchedule = (
   const text = String(raw || "").trim()
   if (!text) return fallback
   const matched = SERVICE_RANGE_PATTERN.exec(text)
-  if (!matched) return formatCreatedAt(text, locale, fallback)
+  const point = matched ? null : DATE_TIME_PATTERN.exec(text)
+  if (!matched && !point) return formatCreatedAt(text, locale, fallback)
 
-  const [, yearText, monthText, dayText, startHourText, startMinuteText, endHourText, endMinuteText] =
-    matched
-  const year = Number(yearText)
-  const month = Number(monthText)
-  const day = Number(dayText)
-  const startHour = Number(startHourText)
-  const startMinute = Number(startMinuteText)
-  const endHour = Number(endHourText)
-  const endMinute = Number(endMinuteText)
+  const source = matched || point
+  if (!source) return fallback
+  const year = Number(source[1])
+  const month = Number(source[2])
+  const day = Number(source[3])
+  const startHour = Number(source[4])
+  const startMinute = Number(source[5])
+  const endHour = matched ? Number(matched[6]) : startHour
+  const endMinute = matched ? Number(matched[7]) : startMinute
+  const clock = matched
+    ? formatEnglishRange(startHour, startMinute, endHour, endMinute)
+    : englishClock(startHour, startMinute)
 
   if (locale.startsWith("zh")) {
-    return `${year}年${month}月${day}日 ${formatChineseWeekday(year, month, day)} · ${String(startHour).padStart(2, "0")}:${String(startMinute).padStart(2, "0")}–${String(endHour).padStart(2, "0")}:${String(endMinute).padStart(2, "0")}`
+    const range = matched
+      ? `${String(startHour).padStart(2, "0")}:${String(startMinute).padStart(2, "0")}–${String(endHour).padStart(2, "0")}:${String(endMinute).padStart(2, "0")}`
+      : `${String(startHour).padStart(2, "0")}:${String(startMinute).padStart(2, "0")}`
+    return `${year}年${month}月${day}日 ${formatChineseWeekday(year, month, day)} · ${range} 迪拜时间`
   }
-  return `${formatEnglishDate(year, month, day, false)} · ${formatEnglishRange(startHour, startMinute, endHour, endMinute)}`
+  if (locale.startsWith("ar")) {
+    const dateText = new Intl.DateTimeFormat("ar-AE-u-nu-latn", {
+      weekday: "long",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(year, month - 1, day)))
+    return `${dateText} · ${clock} بتوقيت دبي`
+  }
+  return `${englishServiceDate(year, month, day)} · ${clock} Dubai time`
 }
 
 export const formatCreatedAt = (
@@ -101,6 +135,15 @@ export const formatCreatedAt = (
 
   if (locale.startsWith("zh")) {
     return `${year}年${month}月${day}日 · ${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+  }
+  if (locale.startsWith("ar")) {
+    const dateText = new Intl.DateTimeFormat("ar-AE-u-nu-latn", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(year, month - 1, day)))
+    return `${dateText} · ${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
   }
   const time = formatEnglishTime(hour, minute)
   return `${formatEnglishDate(year, month, day, true)} · ${time.text} ${time.period}`

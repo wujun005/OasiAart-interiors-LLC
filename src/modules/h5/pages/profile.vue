@@ -7,10 +7,11 @@
           <span v-if="displayPhone">{{ displayPhone }}</span>
           <span v-if="displayEmail">{{ displayEmail }}</span>
         </AccountBanner>
+        <button v-if="!isLoggedIn" class="h5-profile-banner__sign-in" type="button" :aria-label="t('h5.profile.signIn')" @click="goLogin" />
       </div>
 
       <section class="h5-profile-card h5-profile-card--menu">
-        <p class="h5-profile-menu-label">{{ locale === 'zh' ? '预订' : 'Bookings' }}</p>
+        <p class="h5-profile-menu-label">{{ t('h5.profile.groups.bookings') }}</p>
         <div class="h5-profile-item">
           <button class="h5-profile-row" type="button" @click="openAccountList('booking')">
             <span class="h5-profile-row__left">
@@ -29,7 +30,7 @@
             <van-icon class="h5-profile-row__arrow" name="arrow" />
           </button>
         </div>
-        <p class="h5-profile-menu-label">{{ locale === 'zh' ? '账户' : 'Account' }}</p>
+        <p class="h5-profile-menu-label">{{ t('h5.profile.groups.account') }}</p>
         <div class="h5-profile-item" :class="{ 'h5-profile-item--open': activeSection === 'addresses' }">
           <button class="h5-profile-row" type="button" @click="toggleSection('addresses')">
             <span class="h5-profile-row__left">
@@ -40,7 +41,7 @@
           </button>
           <div v-if="activeSection === 'addresses'" class="h5-profile-panel">
             <button v-if="checkoutReturnPath" class="h5-profile-return-checkout" type="button" @click="router.push(checkoutReturnPath)">
-              ← {{ locale === 'zh' ? '返回订单确认' : 'Back to checkout' }}
+              <span aria-hidden="true">←</span> {{ locale.startsWith('ar') ? 'العودة إلى الدفع' : locale === 'zh' ? '返回订单确认' : 'Back to checkout' }}
             </button>
             <SavedAddressManager />
           </div>
@@ -59,7 +60,7 @@
           </div>
         </div>
 
-        <p class="h5-profile-menu-label">{{ locale === 'zh' ? '设置' : 'Settings' }}</p>
+        <p class="h5-profile-menu-label">{{ t('h5.profile.groups.settings') }}</p>
         <div class="h5-profile-item" :class="{ 'h5-profile-item--open': activeSection === 'personal' }">
           <button class="h5-profile-row" type="button" @click="toggleSection('personal')">
             <span class="h5-profile-row__left">
@@ -187,10 +188,19 @@
           </div>
         </div>
 
-        <div class="h5-profile-item">
-          <button class="h5-profile-row" type="button" @click="toggleLocale">
+        <div v-for="link in legalLinks" :key="link.href" class="h5-profile-item">
+          <a class="h5-profile-row" :href="link.href">
             <span class="h5-profile-row__left">
-              <van-icon name="exchange" />
+              <van-icon :name="link.icon" aria-hidden="true" />
+              <span>{{ t(link.label) }}</span>
+            </span>
+            <van-icon class="h5-profile-row__arrow" name="arrow" aria-hidden="true" />
+          </a>
+        </div>
+        <div class="h5-profile-item">
+          <button class="h5-profile-row" type="button" aria-haspopup="dialog" @click="languagePickerOpen = true">
+            <span class="h5-profile-row__left">
+              <img class="h5-profile-row__language-icon" :src="languageIconUrl" alt="" />
               <span>{{ t('h5.profile.menu.language') }}</span>
             </span>
             <span class="h5-profile-row__value">{{ localeLabel }}</span>
@@ -239,6 +249,13 @@
         <span>{{ t('client.header.profile') }}</span>
       </button>
     </nav>
+    <van-action-sheet
+      v-model:show="languagePickerOpen"
+      :title="t('h5.profile.menu.language')"
+      :actions="languageActions"
+      close-on-click-action
+      @select="selectLocale"
+    />
   </div>
 </template>
 
@@ -250,6 +267,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
 import { getClientProfile, updateClientProfile, type ClientProfileRecord } from '@/modules/client/api';
 import { setClientLocale } from '@/modules/client/locales';
+import { CLIENT_LOCALES } from '@/modules/client/locales/supported';
 import { useAuth } from '@/modules/h5/composables/useAuth';
 import { useCart } from '@/modules/client/composables/useCart';
 import SavedAddressManager from '@/modules/client/components/SavedAddressManager.vue';
@@ -260,19 +278,27 @@ type ProfileSection = 'personal' | 'addresses' | 'payments' | 'notifications' | 
 
 const joinIconUrl = new URL('@/assets/images/client/icon16.png', import.meta.url).href;
 const mailIconUrl = new URL('@/assets/images/client/email.png', import.meta.url).href;
+const languageIconUrl = new URL('@/assets/images/client/language-Icon.png', import.meta.url).href;
 const supportLink = 'https://wa.me/971502100284/?text=Hi%2C+I%E2%80%99m+interested+in+HourX+services.+Could+you+please+help+me%3F';
 const supportEmail = 'support@hourxportal.com';
 const partnerEmail = 'partners@hourxportal.com';
 const bookingNotificationKey = 'hourx-h5-booking-notifications';
 const offerNotificationKey = 'hourx-h5-offer-notifications';
+const localeLabels = { en: 'English', zh: '中文', ar: 'العربية' };
 
 const { t, locale } = useI18n({ useScope: 'global' });
 const faqGroups = computed(() => getFaqGroups(String(locale.value)));
 const router = useRouter();
 const route = useRoute();
+const legalLinks = [
+  { href: '/terms', icon: 'description', label: 'client.footer.terms' },
+  { href: '/privacy', icon: 'shield-o', label: 'client.footer.privacy' },
+  { href: router.resolve({ name: 'h5-account-deletion' }).href, icon: 'delete-o', label: 'client.footer.dataDeletion' },
+];
 const { cartCount } = useCart();
 const { isLoggedIn, userInfo, clearAuth, checkLoginStatus } = useAuth();
 const activeSection = ref<ProfileSection | ''>('');
+const languagePickerOpen = ref(false);
 const profileData = ref<ClientProfileRecord | null>(null);
 const profileEditing = ref(false);
 const profileSubmitting = ref(false);
@@ -300,7 +326,9 @@ const profileName = computed(() => {
     ? username
     : '';
 });
-const displayName = computed(() => profileName.value || t('h5.profile.defaultName'));
+const displayName = computed(() => isLoggedIn.value
+  ? profileName.value || t('h5.profile.defaultName')
+  : t('h5.profile.guest'));
 const displayPhone = computed(() => {
   const storedPhone = String(profileData.value?.phone || userInfo.value.phone || '').trim();
   const username = String(userInfo.value.username || '').trim();
@@ -311,9 +339,15 @@ const displayEmail = computed(() => {
   const username = String(userInfo.value.username || '').trim();
   return storedEmail || (isEmailAccount(username) ? username : '');
 });
-const localeLabel = computed(() =>
-  locale.value === 'zh' ? t('client.header.languageZh') : t('client.header.languageEn'),
-);
+const localeLabel = computed(() => {
+  if (locale.value === 'zh') return t('client.header.languageZh');
+  if (locale.value === 'ar') return t('client.header.languageAr');
+  return t('client.header.languageEn');
+});
+const languageActions = computed(() => CLIENT_LOCALES.map(code => ({
+  name: localeLabels[code],
+  className: code === locale.value ? 'h5-profile-language--active' : '',
+})));
 const checkoutReturnPath = computed(() => {
   const value = Array.isArray(route.query.returnTo) ? route.query.returnTo[0] : route.query.returnTo;
   return typeof value === 'string' && value.startsWith('/orders/confirm') ? value : '';
@@ -334,16 +368,16 @@ const cancelProfileEdit = () => { profileEditing.value = false; };
 const saveProfile = async () => {
   const payload = { ...profileForm.value };
   if (!payload.name && !payload.phone && !payload.email) {
-    showFailToast(locale.value === 'zh' ? '请至少填写一项个人信息' : 'Please provide at least one profile field');
+    showFailToast(locale.value.startsWith('ar') ? 'يرجى تعبئة حقل واحد على الأقل في الملف' : locale.value === 'zh' ? '请至少填写一项个人信息' : 'Please provide at least one profile field');
     return;
   }
   profileSubmitting.value = true;
   try {
     profileData.value = await updateClientProfile(payload);
     profileEditing.value = false;
-    showSuccessToast(locale.value === 'zh' ? '个人信息已更新' : 'Profile updated');
+    showSuccessToast(locale.value.startsWith('ar') ? 'تم تحديث الملف' : locale.value === 'zh' ? '个人信息已更新' : 'Profile updated');
   } catch (error: any) {
-    showFailToast(error?.message || (locale.value === 'zh' ? '个人信息更新失败' : 'Failed to update profile'));
+    showFailToast(error?.message || (locale.value.startsWith('ar') ? 'فشل تحديث الملف' : locale.value === 'zh' ? '个人信息更新失败' : 'Failed to update profile'));
   } finally { profileSubmitting.value = false; }
 };
 
@@ -380,11 +414,9 @@ const goSecurity = () => router.push({ name: 'h5-profile-security' });
 const openPartnerMail = () => {
   window.location.href = `mailto:${partnerEmail}`;
 };
-const toggleLocale = () => {
-  const target = locale.value === 'zh' ? 'en' : 'zh';
-  locale.value = target;
-  localStorage.setItem('h5-locale', target);
-  setClientLocale(target);
+const selectLocale = (_action: unknown, index: number) => {
+  const selectedLocale = CLIENT_LOCALES[index];
+  if (selectedLocale) locale.value = setClientLocale(selectedLocale);
 };
 
 const handleLogout = async () => {
@@ -450,7 +482,30 @@ onMounted(async () => {
   padding: 20px 0;
 }
 
-.h5-profile-banner { margin: 0 16px; }
+.h5-profile-banner {
+  position: relative;
+  margin: 0 16px;
+}
+
+.h5-profile-banner__sign-in {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+}
+
+.h5-profile-banner__sign-in:focus-visible {
+  outline: 2px solid #2e6195;
+  outline-offset: 3px;
+}
+
+:global(.h5-profile-language--active) {
+  background: #f1eee8;
+  color: var(--hourx-client-text);
+  font-weight: 700;
+}
 
 .h5-profile-menu-label {
   margin: 0;
@@ -484,7 +539,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  text-align: left;
+  text-align: start;
 }
 
 .h5-profile-row__left {
@@ -504,10 +559,21 @@ onMounted(async () => {
   text-align: center;
 }
 
+.h5-profile-row__language-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  object-fit: contain;
+}
+
 .h5-profile-row__arrow {
   color: #a9b2bf;
   font-size: 14px;
   transition: transform 0.2s ease;
+}
+
+:dir(rtl) .h5-profile-row__arrow {
+  scale: -1 1;
 }
 
 .h5-profile-item--open .h5-profile-row {
@@ -553,7 +619,7 @@ onMounted(async () => {
   margin: 0;
   color: var(--hourx-client-text);
   font: 600 var(--hourx-client-size-body)/1.3 var(--hourx-client-font-family);
-  text-align: right;
+  text-align: end;
 }
 
 .h5-profile-details__email {
@@ -571,7 +637,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  text-align: left;
+  text-align: start;
 }
 
 .h5-profile-inline-link > span:first-child {

@@ -31,7 +31,7 @@
           class="google-address-picker__locate"
           type="button"
           :disabled="locating"
-          :aria-label="locale.startsWith('zh') ? '使用当前位置' : 'Use current location'"
+          :aria-label="locale.startsWith('ar') ? 'استخدام الموقع الحالي' : locale.startsWith('zh') ? '使用当前位置' : 'Use current location'"
           @click="handleLocate"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -40,17 +40,17 @@
             <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
           </svg>
         </button>
-        <div v-if="isMobileViewport" class="google-address-picker__zoom" aria-label="Map zoom controls">
+        <div v-if="isMobileViewport" class="google-address-picker__zoom" :aria-label="locale.startsWith('ar') ? 'أدوات تكبير الخريطة' : locale.startsWith('zh') ? '地图缩放' : 'Map zoom controls'">
           <button
             type="button"
             :disabled="loading || initializationFailed"
-            :aria-label="locale.startsWith('zh') ? '放大地图' : 'Zoom in'"
+            :aria-label="locale.startsWith('ar') ? 'تكبير' : locale.startsWith('zh') ? '放大地图' : 'Zoom in'"
             @click="changeZoom(1)"
           >+</button>
           <button
             type="button"
             :disabled="loading || initializationFailed"
-            :aria-label="locale.startsWith('zh') ? '缩小地图' : 'Zoom out'"
+            :aria-label="locale.startsWith('ar') ? 'تصغير' : locale.startsWith('zh') ? '缩小地图' : 'Zoom out'"
             @click="changeZoom(-1)"
           >−</button>
         </div>
@@ -59,18 +59,18 @@
             <path d="M8 10.5a4 4 0 1 1 8 0c0 3-4 7.5-4 7.5s-4-4.5-4-7.5Z" />
             <circle cx="12" cy="10.5" r="1.25" />
           </svg>
-          <span>{{ locale.startsWith('zh') ? '点按或拖动地图，缩放后精准扎针' : 'Tap or drag the map, then zoom for precise pin placement' }}</span>
+          <span>{{ locale.startsWith('ar') ? 'اضغط الخريطة أو اسحبها، ثم قرّب لتثبيت الدبوس بدقة' : locale.startsWith('zh') ? '点按或拖动地图，缩放后精准扎针' : 'Tap or drag the map, then zoom for precise pin placement' }}</span>
         </div>
         <div v-if="loading" class="google-address-picker__loading">
-          {{ locale.startsWith('zh') ? '地图加载中…' : 'Loading map…' }}
+          {{ locale.startsWith('ar') ? 'جارٍ تحميل الخريطة…' : locale.startsWith('zh') ? '地图加载中…' : 'Loading map…' }}
         </div>
       </div>
       <div class="google-address-picker__feedback">
         <div v-if="selectedLabel || resolving" class="google-address-picker__selected" role="status">
           <span class="google-address-picker__selected-icon" aria-hidden="true">{{ resolving ? '…' : '✓' }}</span>
           <span>
-            <strong>{{ resolving ? (locale.startsWith('zh') ? '正在识别位置' : 'Finding this address') : (locale.startsWith('zh') ? '已选择服务地址' : 'Service address selected') }}</strong>
-            <small>{{ selectedLabel || (locale.startsWith('zh') ? '请稍候…' : 'One moment…') }}</small>
+            <strong>{{ resolving ? (locale.startsWith('ar') ? 'جارٍ تحديد هذا العنوان' : locale.startsWith('zh') ? '正在识别位置' : 'Finding this address') : (locale.startsWith('ar') ? 'تم اختيار عنوان الخدمة' : locale.startsWith('zh') ? '已选择服务地址' : 'Service address selected') }}</strong>
+            <small>{{ selectedLabel || (locale.startsWith('ar') ? 'لحظة من فضلك…' : locale.startsWith('zh') ? '请稍候…' : 'One moment…') }}</small>
           </span>
         </div>
         <p
@@ -91,8 +91,8 @@
         >
           {{
             loading
-              ? locale.startsWith('zh') ? '正在重新加载…' : 'Reloading…'
-              : locale.startsWith('zh') ? '重新加载 Google 地图' : 'Reload Google Maps'
+              ? locale.startsWith('ar') ? 'جارٍ إعادة التحميل…' : locale.startsWith('zh') ? '正在重新加载…' : 'Reloading…'
+              : locale.startsWith('ar') ? 'إعادة تحميل خرائط Google' : locale.startsWith('zh') ? '重新加载 Google 地图' : 'Reload Google Maps'
           }}
         </button>
       </div>
@@ -100,7 +100,7 @@
     <template v-else>
       <p class="google-address-picker__config">
         {{
-          locale.startsWith('zh')
+          locale.startsWith('ar') ? 'خرائط Google غير مُعدة بعد. يمكنك استخدام موقعك الحالي أو إدخال العنوان يدوياً.' : locale.startsWith('zh')
             ? 'Google 地图尚未配置，仍可使用当前位置或手动填写地址。'
             : 'Google Maps is not configured yet. You can still use your current location or enter the address manually.'
         }}
@@ -111,7 +111,7 @@
         :disabled="locating"
         @click="emit('locate')"
       >
-        {{ locating ? (locale.startsWith('zh') ? '正在定位…' : 'Locating…') : (locale.startsWith('zh') ? '使用当前位置' : 'Use current location') }}
+        {{ locating ? (locale.startsWith('ar') ? 'جارٍ تحديد الموقع…' : locale.startsWith('zh') ? '正在定位…' : 'Locating…') : (locale.startsWith('ar') ? 'استخدام الموقع الحالي' : locale.startsWith('zh') ? '使用当前位置' : 'Use current location') }}
       </button>
       <p v-if="statusText" class="google-address-picker__status" :class="`is-${statusType}`" role="status">
         {{ statusText }}
@@ -302,7 +302,7 @@ const reverseGeocode = async (location: any) => {
     applySelection(selection);
   } catch (error) {
     if (requestId !== reverseGeocodeRequestId) return;
-    errorText.value = props.locale.startsWith('zh')
+    errorText.value = props.locale.startsWith('ar') ? 'تعذر التعرف على هذا الموقع. ابحث عن عنوان أو جرّب نقطة أخرى.' : locale.startsWith('zh')
       ? '无法识别该位置，请搜索地址或换一个位置重试。'
       : 'Unable to resolve this location. Search for an address or try another point.';
     console.warn('Google Maps reverse geocoding failed:', error);
@@ -352,9 +352,11 @@ const initialize = async () => {
     geocoder = new Geocoder();
 
     autocompleteElement = new PlaceAutocompleteElement();
-    autocompleteElement.placeholder = props.locale.startsWith('zh')
-      ? useHeaderSearch.value ? '搜索社区、街道或建筑' : '搜索社区、街道、建筑或地点'
-      : useHeaderSearch.value ? 'Search address' : 'Search community, street, building, or place';
+    autocompleteElement.placeholder = props.locale.startsWith('ar')
+      ? useHeaderSearch.value ? 'ابحث عن عنوان' : 'ابحث عن مجتمع أو شارع أو مبنى أو مكان'
+      : props.locale.startsWith('zh')
+        ? useHeaderSearch.value ? '搜索社区、街道或建筑' : '搜索社区、街道、建筑或地点'
+        : useHeaderSearch.value ? 'Search address' : 'Search community, street, building, or place';
     autocompleteElement.includedRegionCodes = ['ae'];
     autocompleteElement.locationBias = {
       center: initialPosition || DUBAI_CENTER,
@@ -363,7 +365,7 @@ const initialize = async () => {
     autocompleteHostRef.value.replaceChildren(autocompleteElement);
 
     autocompleteElement.addEventListener('gmp-error', () => {
-      errorText.value = props.locale.startsWith('zh')
+      errorText.value = props.locale.startsWith('ar') ? 'البحث عن العنوان في Google غير متاح. حاول لاحقاً أو أدخل العنوان يدوياً.' : locale.startsWith('zh')
         ? 'Google 地址搜索暂不可用，请稍后重试或手动填写地址。'
         : 'Google address search is unavailable. Try again later or enter the address manually.';
     });
@@ -389,7 +391,7 @@ const initialize = async () => {
         );
         applySelection(selection, [normalize(place.displayName), selection.formattedAddress].filter(Boolean).join(' · '));
       } catch (error) {
-        errorText.value = props.locale.startsWith('zh')
+        errorText.value = props.locale.startsWith('ar') ? 'تعذر تحميل هذا العنوان. يرجى المحاولة مرة أخرى.' : locale.startsWith('zh')
           ? '地址详情加载失败，请重试。'
           : 'Unable to load this address. Please try again.';
         console.warn('Google Places selection failed:', error);
@@ -417,7 +419,7 @@ const initialize = async () => {
     if (initialPosition) void reverseGeocode(initialPosition);
   } catch (error) {
     initializationFailed.value = true;
-    errorText.value = props.locale.startsWith('zh')
+    errorText.value = props.locale.startsWith('ar') ? 'فشل تحميل خرائط Google. تحقق من إعداد الواجهة أو أدخل العنوان يدوياً.' : locale.startsWith('zh')
       ? 'Google 地图加载失败，请检查 API 配置或手动填写地址。'
       : 'Google Maps failed to load. Check the API configuration or enter the address manually.';
     console.warn('Google Maps initialization failed:', error);

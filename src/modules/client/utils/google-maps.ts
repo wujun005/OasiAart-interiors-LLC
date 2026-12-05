@@ -82,7 +82,7 @@ export const loadGoogleMapsApi = (language = 'en'): Promise<any> => {
       callback: GOOGLE_MAPS_CALLBACK,
       v: 'weekly',
       libraries: 'places',
-      language: language.startsWith('zh') ? 'zh-CN' : 'en',
+      language: language.startsWith('zh') ? 'zh-CN' : language.startsWith('ar') ? 'ar' : 'en',
       region: 'AE',
       auth_referrer_policy: 'origin',
     });

@@ -248,7 +248,7 @@ const faqGroups = computed(() => getFaqGroups(locale.value))
   }
 
   .faq-page__header {
-    text-align: left;
+    text-align: start;
   }
 
   .faq-page__groups {

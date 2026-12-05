@@ -23,7 +23,7 @@
               <span class="order-section-title__index" aria-hidden="true">1</span>
               <h2>
                 {{
-                  locale === "zh"
+                  locale.startsWith('ar') ? "تأكيد الباقة والحجز الأول" : locale === "zh"
                     ? "确认套餐与首次预约"
                     : "Confirm Package & First Booking"
                 }}
@@ -40,7 +40,7 @@
                 <span v-else aria-hidden="true">P</span>
               </div>
               <div class="order-package-preview__content">
-                <span>{{ locale === "zh" ? "服务套餐" : "Service package" }}</span>
+                <span>{{ locale.startsWith('ar') ? "باقة الخدمات" : locale === "zh" ? "服务套餐" : "Service package" }}</span>
                 <h3>{{ summaryTitle }}</h3>
                 <p>{{ summaryMeta }}</p>
               </div>
@@ -50,7 +50,7 @@
               <span aria-hidden="true">i</span>
               <p>
                 {{
-                  locale === "zh"
+                  locale.startsWith('ar') ? "يشمل حجزك الأول زيارة واحدة لكل خدمة في هذه الباقة. أدخل العنوان والوقت؛ يؤكد الدفع هذه الزيارات تلقائياً. احجز الزيارات المتبقية من طلباتك." : locale === "zh"
                     ? "首次预约包含套餐内每个服务各一次。填写统一的上门地址和时间，支付成功后自动预约，剩余次数可在订单中继续预约。"
                     : "Your first booking includes one visit for every service in this package. Enter the address and time; payment automatically confirms these visits. Book remaining visits from your orders."
                 }}
@@ -59,7 +59,7 @@
 
             <div class="order-package-service">
               <p v-if="packageServicesLoading" class="order-package-service__state" role="status">
-                {{ locale === "zh" ? "服务加载中..." : "Loading services..." }}
+                {{ locale.startsWith('ar') ? "جارٍ تحميل الخدمات..." : locale === "zh" ? "服务加载中..." : "Loading services..." }}
               </p>
               <div
                 v-if="packageServicesError"
@@ -72,7 +72,7 @@
                   :disabled="packageServicesLoading"
                   @click="reloadPackageServices"
                 >
-                  {{ locale === "zh" ? "重试" : "Retry" }}
+                  {{ locale.startsWith('ar') ? "إعادة المحاولة" : locale === "zh" ? "重试" : "Retry" }}
                 </button>
               </div>
               <p
@@ -84,7 +84,7 @@
               <ul v-else-if="!packageServicesLoading" class="order-package-service__list">
                 <li v-for="option in packageServiceOptions" :key="`${option.spuId}:${option.value}`">
                   <span><strong>{{ option.label }}</strong><small v-if="option.spec">{{ option.spec }}</small></span>
-                  <b>{{ locale === "zh" ? "1 次" : "1 visit" }}</b>
+                  <b>{{ locale.startsWith('ar') ? "زيارة واحدة" : locale === "zh" ? "1 次" : "1 visit" }}</b>
                 </li>
               </ul>
             </div>
@@ -97,7 +97,7 @@
               </span>
               <h2>
                 {{
-                  locale === "zh"
+                  locale.startsWith('ar') ? "الاتصال وعنوان الخدمة" : locale === "zh"
                     ? "联系信息与服务地址"
                     : "Contact & Service Address"
                 }}
@@ -106,7 +106,7 @@
             <div class="order-address-book">
               <div class="order-address-book__bar">
                 <strong>{{
-                  locale === "zh" ? "服务地址" : "Service Address"
+                  locale.startsWith('ar') ? "عنوان الخدمة" : locale === "zh" ? "服务地址" : "Service Address"
                 }}</strong>
               </div>
               <p v-if="addressListLoading" class="order-address-book__state">
@@ -118,7 +118,7 @@
                 role="alert"
               >
                 <span>{{
-                  locale === "zh"
+                  locale.startsWith('ar') ? "تعذر تحميل العناوين. يرجى المحاولة مرة أخرى." : locale === "zh"
                     ? "地址加载失败，请重试。"
                     : "Unable to load addresses. Please try again."
                 }}</span>
@@ -126,7 +126,7 @@
                   type="button"
                   @click="loadAddressBook(selectedAddressId)"
                 >
-                  {{ locale === "zh" ? "重试" : "Retry" }}
+                  {{ locale.startsWith('ar') ? "إعادة المحاولة" : locale === "zh" ? "重试" : "Retry" }}
                 </button>
               </div>
               <div
@@ -195,7 +195,7 @@
                     @click="goManageAddresses"
                   >
                     {{
-                      locale === "zh" ? "+ 添加新地址" : "+ Add another address"
+                      locale.startsWith('ar') ? "+ إضافة عنوان آخر" : locale === "zh" ? "+ 添加新地址" : "+ Add another address"
                     }}
                   </button>
                 </div>
@@ -206,18 +206,18 @@
               >
                 <div>
                   <strong>{{
-                    locale === "zh"
+                    locale.startsWith('ar') ? "لا يوجد عنوان خدمة بعد" : locale === "zh"
                       ? "还没有服务地址"
                       : "No service address yet"
                   }}</strong>
                   <span>{{
-                    locale === "zh"
+                    locale.startsWith('ar') ? "أضف عنواناً لمتابعة الحجز." : locale === "zh"
                       ? "添加地址后即可继续预约。"
                       : "Add an address to continue your booking."
                   }}</span>
                 </div>
                 <button type="button" @click="goManageAddresses">
-                  {{ locale === "zh" ? "添加地址" : "Add address" }}
+                  {{ locale.startsWith('ar') ? "إضافة عنوان" : locale === "zh" ? "添加地址" : "Add address" }}
                 </button>
               </div>
             </div>
@@ -356,19 +356,31 @@
               </div>
             </div>
 
+            <TabbyPaymentOptions
+              v-model="checkoutPaymentMethod"
+              :available="tabbyAvailable"
+              :active="tabbyActive"
+              :checking="tabbyChecking"
+              :can-resume="Boolean(tabbyResumeUrl)"
+              :disabled="isSubmitting || promoLoading"
+              :feedback="tabbyFeedback"
+              :orders-route="tabbyReturned || tabbyFeedback === 'amount_changed' ? tabby.ordersRoute : undefined"
+              @check="tabby.checkStatus"
+              @resume="tabby.resume"
+            />
             <button
               class="order-summary-card__submit"
               type="button"
-              :disabled="isSubmitting || promoLoading"
+              :disabled="isSubmitting || promoLoading || tabbyBlocked"
               @click="handleConfirm"
             >
               {{
                 isCartEditMode
-                  ? locale === "zh"
+                  ? locale.startsWith('ar') ? "تأكيد الدفع" : locale === "zh"
                     ? "确认结算"
                     : "Confirm Checkout"
                   : isCartMode
-                    ? locale === "zh"
+                    ? locale.startsWith('ar') ? "إضافة إلى سلة الحجز" : locale === "zh"
                       ? "加入预订购物车"
                       : "Add to Booking Cart"
                     : t("client.orderConfirm.summary.confirmPay")
@@ -406,7 +418,7 @@
 
     <el-dialog
       v-model="stripeDialogVisible"
-      :title="locale === 'zh' ? 'Stripe 支付' : 'Stripe Payment'"
+      :title="locale.startsWith('ar') ? 'دفع Stripe' : locale === 'zh' ? 'Stripe 支付' : 'Stripe Payment'"
       width="560px"
       :close-on-click-modal="false"
       :close-on-press-escape="!stripeSubmitting"
@@ -416,7 +428,7 @@
       <div class="stripe-dialog-body">
         <p class="stripe-dialog-tip">
           {{
-            locale === "zh"
+            locale.startsWith('ar') ? "تظهر المحافظ المتاحة في الأعلى، ويمكنك أيضاً إدخال بيانات البطاقة في الأسفل" : locale === "zh"
               ? "可用的钱包方式会显示在上方；也可以直接填写银行卡信息完成支付"
               : "Available wallets appear above; you can also enter your card details below"
           }}
@@ -446,7 +458,7 @@
             :disabled="stripeSubmitting"
             @click="stripeDialogVisible = false"
           >
-            {{ locale === "zh" ? "取消" : "Cancel" }}
+            {{ locale.startsWith('ar') ? "إلغاء" : locale === "zh" ? "取消" : "Cancel" }}
           </button>
           <button
             class="stripe-dialog-btn stripe-dialog-btn--primary"
@@ -456,10 +468,10 @@
           >
             {{
               stripeSubmitting
-                ? locale === "zh"
+                ? locale.startsWith('ar') ? "جارٍ الدفع..." : locale === "zh"
                   ? "支付中..."
                   : "Paying..."
-                : locale === "zh"
+                : locale.startsWith('ar') ? "ادفع الآن" : locale === "zh"
                   ? "立即支付"
                   : "Pay Now"
             }}
@@ -471,12 +483,14 @@
 </template>
 
 <script setup lang="ts">
+import { pickContentText } from "@/modules/client/locales/supported"
 import { ElMessage } from "element-plus"
 import elLocaleEn from "element-plus/es/locale/lang/en"
 import elLocaleZhCn from "element-plus/es/locale/lang/zh-cn"
+import elLocaleAr from "element-plus/es/locale/lang/ar"
 import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
-import { useRoute, useRouter } from "vue-router"
+import { useRoute, useRouter, type LocationQuery } from "vue-router"
 import {
   getClientAddressList,
   saveContactAddress,
@@ -492,7 +506,9 @@ import {
   type OrderCouponCheckoutResult,
 } from "@/modules/client/api"
 import CheckoutPromoRow from "@/modules/client/components/CheckoutPromoRow.vue"
+import TabbyPaymentOptions from "@/modules/client/components/TabbyPaymentOptions.vue"
 import { useCart } from "@/modules/client/composables/useCart"
+import { useTabbyCheckout } from "@/modules/client/composables/useTabbyCheckout"
 import AgreementDialog from "@/modules/client/components/agreement-dialog.vue"
 import BookingPolicyConfirm from "@/modules/client/components/booking-policy-confirm.vue"
 import SavedAddressManager from "@/modules/client/components/SavedAddressManager.vue"
@@ -528,8 +544,9 @@ type CheckoutAddressEditorHandle = {
 const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n({ useScope: "global" })
+const tabbyContext = ref<LocationQuery | null>(null)
 const getQueryText = (key: string) => {
-  const raw = route.query[key]
+  const raw = route.query[key] ?? tabbyContext.value?.[key]
   if (Array.isArray(raw)) {
     return typeof raw[0] === "string" ? raw[0].trim() : ""
   }
@@ -664,7 +681,7 @@ const stripeElements = ref<StripeElementsInstance | null>(null)
 const stripeExpressElement = ref<StripeElementInstance | null>(null)
 const stripePaymentElement = ref<StripeElementInstance | null>(null)
 
-const getStripeLocale = () => (locale.value.startsWith("zh") ? "zh" : "en")
+const getStripeLocale = () => (locale.value.startsWith("ar") ? "ar" : locale.value.startsWith("zh") ? "zh" : "en")
 
 const getDateText = (date: Date): string => {
   const yyyy = date.getFullYear()
@@ -879,7 +896,7 @@ const normalizeTimeRangeValue = (value: unknown): string => {
 const minServiceDate = computed(() => getDateText(new Date()))
 
 const datePickerLocale = computed(() =>
-  locale.value.startsWith("zh") ? elLocaleZhCn : elLocaleEn,
+  locale.value.startsWith("ar") ? elLocaleAr : locale.value.startsWith("zh") ? elLocaleZhCn : elLocaleEn,
 )
 
 const isServiceDateDisabled = (date: Date) =>
@@ -894,6 +911,14 @@ const localizedServiceDate = computed(() => {
   const [, year, month, day] = matched
   if (locale.value.startsWith("zh")) {
     return `${year}年${Number(month)}月${Number(day)}日`
+  }
+  if (locale.value.startsWith("ar")) {
+    return new Intl.DateTimeFormat("ar-AE-u-nu-latn", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))))
   }
 
   return new Intl.DateTimeFormat("en-AE", {
@@ -1013,15 +1038,15 @@ const serviceTimePlaceholder = computed(() => {
     return packageServiceValidationMessage.value
   }
   if (!normalizeText(form.serviceDate)) {
-    return locale.value === "zh" ? "请先选择日期" : "Please select a date first"
+    return locale.value.startsWith('ar') ? "يرجى اختيار التاريخ أولاً" : locale.value === "zh" ? "请先选择日期" : "Please select a date first"
   }
   if (isTimeOptionsLoading.value) {
-    return locale.value === "zh" ? "时间加载中..." : "Loading times..."
+    return locale.value.startsWith('ar') ? "جارٍ تحميل الأوقات..." : locale.value === "zh" ? "时间加载中..." : "Loading times..."
   }
   if (!selectableTimeOptions.value.length) {
-    return locale.value === "zh" ? "暂无可选时间" : "No available times"
+    return locale.value.startsWith('ar') ? "لا توجد أوقات متاحة" : locale.value === "zh" ? "暂无可选时间" : "No available times"
   }
-  return locale.value === "zh" ? "请选择时间" : "Please select time"
+  return locale.value.startsWith('ar') ? "يرجى اختيار الوقت" : locale.value === "zh" ? "请选择时间" : "Please select time"
 })
 
 const clearAvailableTimes = (clearPendingRange = true) => {
@@ -1217,28 +1242,8 @@ const parseQueryJson = <T,>(key: string, fallback: T): T => {
   }
 }
 
-const getPreferredLangs = () =>
-  locale.value === "zh"
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
-
-const pickI18nValue = (i18n?: I18nText, fallback = ""): string => {
-  const valueMap = i18n || {}
-  const preferredLangs = getPreferredLangs()
-  for (const lang of preferredLangs) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  if (typeof firstValue === "string") {
-    return firstValue.trim()
-  }
-  return fallback
-}
+const pickI18nValue = (i18n?: I18nText, fallback = ""): string =>
+  pickContentText(i18n, locale.value, fallback)
 
 const getQueryNumber = (key: string, fallback = 0) => {
   const numeric = Number(getQueryText(key))
@@ -1261,7 +1266,13 @@ const editingCartItemId = computed(() => getQueryText("cartItemId"))
 const isCartMode = computed(() =>
   ["cart", "cart-edit"].includes(getQueryText("mode")),
 )
-const canEditPromo = computed(() => !isCartMode.value && orderId.value !== null)
+const tabby = useTabbyCheckout(computed(() => isCartMode.value ? null : orderId.value), "web", tabbyContext, computed(() => total.value))
+const {
+  selected: checkoutPaymentMethod, available: tabbyAvailable, active: tabbyActive,
+  checking: tabbyChecking, feedback: tabbyFeedback, resumeUrl: tabbyResumeUrl,
+  returned: tabbyReturned, blocked: tabbyBlocked,
+} = tabby
+const canEditPromo = computed(() => !isCartMode.value && orderId.value !== null && !tabbyBlocked.value)
 const cartSkuDetail = computed(() =>
   parseQueryJson<CartSkuDetail | null>("cartSkuDetail", null),
 )
@@ -1282,7 +1293,7 @@ const summaryTitle = computed(() => {
 
 const summaryMeta = computed(() => {
   if (isPackageMode.value) {
-    return getQueryText("specSummary") || (locale.value === "zh" ? "每个服务各预约 1 次" : "One visit for every included service")
+    return getQueryText("specSummary") || (locale.value.startsWith('ar') ? "زيارة واحدة لكل خدمة مشمولة" : locale.value === "zh" ? "每个服务各预约 1 次" : "One visit for every included service")
   }
   const selectedSpecValueIds = parseQueryJson<string[]>(
     "selectedSpecValueIds",
@@ -1480,7 +1491,7 @@ const initStripeElements = async () => {
   }
   if (!stripePublishableKey) {
     throw new Error(
-      locale.value === "zh"
+      locale.value.startsWith('ar') ? "مفتاح Stripe العام مفقود، يرجى ضبط VITE_STRIPE_PUBLISHABLE_KEY." : locale.value === "zh"
         ? "缺少 Stripe 公钥，请配置 VITE_STRIPE_PUBLISHABLE_KEY"
         : "Missing Stripe publishable key, please set VITE_STRIPE_PUBLISHABLE_KEY.",
     )
@@ -1606,7 +1617,7 @@ const handleStripeConfirmResult = async (
   }
 
   throw new Error(
-    locale.value === "zh"
+    locale.value.startsWith('ar') ? `حالة دفع غير متوقعة: ${status}` : locale.value === "zh"
       ? `支付状态异常: ${status}`
       : `Unexpected payment status: ${status}`,
   )
@@ -1618,7 +1629,7 @@ const handleStripeExpressConfirm = async () => {
   }
   if (!stripeInstance.value || !stripeElements.value) {
     ElMessage.error(
-      locale.value === "zh"
+      locale.value.startsWith('ar') ? "دفع محفظة Stripe غير جاهز." : locale.value === "zh"
         ? "Stripe 钱包支付组件尚未初始化"
         : "Stripe wallet checkout is not ready.",
     )
@@ -1647,7 +1658,7 @@ const handleStripeConfirm = async () => {
   }
   if (!stripeInstance.value || !stripeElements.value) {
     ElMessage.error(
-      locale.value === "zh"
+      locale.value.startsWith('ar') ? "مكوّن دفع Stripe غير جاهز." : locale.value === "zh"
         ? "Stripe 支付组件尚未初始化"
         : "Stripe payment component is not ready.",
     )
@@ -1818,7 +1829,7 @@ const startStripePayment = async (targetOrderId: number) => {
   }
 
   throw new Error(
-    locale.value === "zh"
+    locale.value.startsWith('ar') ? "معلمات دفع Stripe غير مكتملة (clientSecret أو رابط التحويل). يرجى المحاولة مرة أخرى." : locale.value === "zh"
       ? "未获取到支付参数（clientSecret/跳转链接），请稍后重试"
       : "Missing Stripe payment params (clientSecret/redirect URL), please try again.",
   )
@@ -1827,12 +1838,12 @@ const startStripePayment = async (targetOrderId: number) => {
 const getValidationMessage = (): string => {
   if (isPackageMode.value) {
     if (orderId.value === null || packageId.value === null) {
-      return locale.value === "zh"
+      return locale.value.startsWith('ar') ? "طلب الباقة غير صالح. ارجع إلى تفاصيل الباقة ثم أعد المحاولة." : locale.value === "zh"
         ? "套餐订单信息无效，请返回套餐详情后重试"
         : "The package order is invalid. Please return to the package details and try again."
     }
     if (packageServicesLoading.value) {
-      return locale.value === "zh"
+      return locale.value.startsWith('ar') ? "خدمات الباقة قيد التحميل. يرجى الانتظار." : locale.value === "zh"
         ? "套餐服务正在加载，请稍候"
         : "Package services are loading. Please wait."
     }
@@ -1847,7 +1858,7 @@ const getValidationMessage = (): string => {
     return t("client.orderConfirm.validation.orderIdMissing")
   }
   if (selectedAddressId.value === null) {
-    return locale.value === "zh"
+    return locale.value.startsWith('ar') ? "يرجى اختيار جهة اتصال محفوظة وعنوان الخدمة" : locale.value === "zh"
       ? "请先选择个人中心中保存的联系信息与服务地址"
       : "Please select a saved contact and service address"
   }
@@ -1885,7 +1896,7 @@ const getValidationMessage = (): string => {
     isTimeOptionsLoading.value || !selectedTimeOption.value?.available ||
     lastLoadedServiceDate.value !== `${getQueryText("orderId")}:${packageServiceSpuIds.value.join(",")}:${normalizeText(form.serviceDate)}`
   )) {
-    return locale.value === "zh"
+    return locale.value.startsWith('ar') ? "اختر وقتاً متاحاً لكل خدمة مشمولة." : locale.value === "zh"
       ? "请选择所有套餐服务均可预约的时段"
       : "Select a time available for every included service."
   }
@@ -1923,7 +1934,7 @@ const goManageAddresses = () => {
 }
 
 const submitBooking = async () => {
-  if (isSubmitting.value) {
+  if (isSubmitting.value || tabbyBlocked.value) {
     return
   }
 
@@ -1949,6 +1960,7 @@ const submitBooking = async () => {
     return
   }
 
+  const useTabby = !isCartMode.value && tabbyAvailable.value && checkoutPaymentMethod.value === "tabby"
   const addressPayload = {
     addressId: selectedAddressId.value as number,
     phoneCountryCode: normalizeText(form.countryCode) || DEFAULT_COUNTRY_CODE,
@@ -1964,7 +1976,7 @@ const submitBooking = async () => {
     category: normalizeAddressCategory(form.category),
     serviceTime: normalizeText(form.serviceDate),
     timeRange: Number(form.timeRange),
-    paymentMethod: ORDER_PAYMENT_METHOD,
+    paymentMethod: useTabby ? "tabby" : ORDER_PAYMENT_METHOD,
   }
 
   const checkoutOrderId = orderId.value
@@ -1973,7 +1985,7 @@ const submitBooking = async () => {
     if (isCartMode.value) {
       if (!cartSkuDetail.value)
         throw new Error(
-          locale.value === "zh"
+          locale.value.startsWith('ar') ? "إعداد خدمة السلة غير صالح" : locale.value === "zh"
             ? "购物车商品规格无效"
             : "Invalid cart service configuration",
         )
@@ -1996,10 +2008,10 @@ const submitBooking = async () => {
       policyDialogVisible.value = false
       ElMessage.success(
         isCartEditMode.value
-          ? locale.value === "zh"
+          ? locale.value.startsWith('ar') ? "تم تحديث حجز السلة" : locale.value === "zh"
             ? "购物车预约已更新"
             : "Cart booking updated"
-          : locale.value === "zh"
+          : locale.value.startsWith('ar') ? "تمت الإضافة إلى سلة الحجز" : locale.value === "zh"
             ? "已加入预订购物车"
             : "Added to booking cart",
       )
@@ -2018,7 +2030,8 @@ const submitBooking = async () => {
       if (orderId.value !== checkoutOrderId) return
       console.info("save contact address success:", result)
       policyDialogVisible.value = false
-      await startStripePayment(checkoutOrderId as number)
+      if (useTabby) await tabby.start(checkoutOrderId as number)
+      else if (!tabbyBlocked.value) await startStripePayment(checkoutOrderId as number)
     }
   } catch (error: any) {
     console.error("save contact address failed:", error)
@@ -2038,7 +2051,7 @@ const syncPromoTotals = async (result: OrderCouponCheckoutResult | null) => {
     throw new Error(t("client.productDetail.booking.createOrderFailed"))
   }
   const nextQuery: Record<string, string> = {}
-  Object.entries(route.query).forEach(([key, value]) => {
+  Object.entries({ ...tabbyContext.value, ...route.query }).forEach(([key, value]) => {
     if (key === "couponCode" || key === "couponDiscount") return
     const text = Array.isArray(value) ? value[0] : value
     if (typeof text === "string") nextQuery[key] = text
@@ -2053,11 +2066,12 @@ const syncPromoTotals = async (result: OrderCouponCheckoutResult | null) => {
     nextQuery.couponDiscount = moneyText(discount)
   }
   promoCode.value = ""
-  await router.replace({ query: nextQuery })
+  if (tabbyReturned.value) tabbyContext.value = nextQuery
+  else await router.replace({ query: nextQuery })
 }
 
 const applyCheckoutPromo = async () => {
-  if (promoLoading.value || orderId.value === null) return
+  if (promoLoading.value || isSubmitting.value || tabbyBlocked.value || orderId.value === null) return
   const code = promoCode.value.trim()
   if (!code) {
     promoError.value = t("client.orderConfirm.summary.promoPlaceholder")
@@ -2067,6 +2081,7 @@ const applyCheckoutPromo = async () => {
   promoError.value = ""
   try {
     await syncPromoTotals(await applyOrderCoupon(orderId.value, code))
+    void tabby.refreshAvailability()
   } catch (error: unknown) {
     promoError.value = promoFailure(error)
   } finally {
@@ -2075,11 +2090,12 @@ const applyCheckoutPromo = async () => {
 }
 
 const removeCheckoutPromo = async () => {
-  if (promoLoading.value || orderId.value === null) return
+  if (promoLoading.value || isSubmitting.value || tabbyBlocked.value || orderId.value === null) return
   promoLoading.value = true
   promoError.value = ""
   try {
     await syncPromoTotals(await applyOrderCoupon(orderId.value, ""))
+    void tabby.refreshAvailability()
   } catch (error: unknown) {
     promoError.value = promoFailure(error)
   } finally {
@@ -2096,7 +2112,7 @@ const promoFailure = (error: unknown) => {
 }
 
 const handleConfirm = () => {
-  if (promoLoading.value) return
+  if (promoLoading.value || tabbyBlocked.value) return
   const validationMessage = getValidationMessage()
   if (validationMessage) {
     ElMessage.warning(validationMessage)
@@ -2119,7 +2135,8 @@ const confirmPolicyAndContinue = async () => {
 }
 
 onMounted(async () => {
-  if (!isCartMode.value) {
+  void tabby.initialize()
+  if (!isCartMode.value && !tabbyReturned.value) {
     trackInitiateCheckout({
       contentId: packageId.value || getQueryText("spuId") || orderId.value,
       contentName: summaryTitle.value,
@@ -2139,7 +2156,7 @@ onMounted(async () => {
     } catch (error: any) {
       ElMessage.warning(
         error?.message ||
-          (locale.value === "zh"
+          (locale.value.startsWith('ar') ? "تعذر تحميل حجز السلة" : locale.value === "zh"
             ? "购物车预约信息加载失败"
             : "Unable to load the cart booking"),
       )
@@ -2393,7 +2410,7 @@ onMounted(async () => {
 }
 
 .order-location-status {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--hourx-brand);
   font-size: 12px;
   font-weight: 700;
@@ -2683,7 +2700,7 @@ onMounted(async () => {
   align-items: center;
   gap: 12px;
   padding: 13px 14px;
-  text-align: left;
+  text-align: start;
   font: inherit;
   cursor: pointer;
 }
@@ -2825,7 +2842,7 @@ onMounted(async () => {
   align-items: flex-start;
   gap: 6px;
   padding: 14px 14px 45px;
-  text-align: left;
+  text-align: start;
   font: inherit;
   cursor: pointer;
 }

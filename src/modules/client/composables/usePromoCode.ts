@@ -80,7 +80,9 @@ export function usePromoCode(signature: () => string) {
       const message = caught && typeof caught === 'object' && 'message' in caught
         ? String((caught as { message?: unknown }).message || '')
         : ''
-      error.value = message || (locale.toLowerCase().startsWith('zh')
+      error.value = message || (locale.toLowerCase().startsWith('ar')
+        ? 'لا يمكن استخدام رمز القسيمة'
+        : locale.toLowerCase().startsWith('zh')
         ? '券码无法使用'
         : 'This coupon code cannot be used')
       return null

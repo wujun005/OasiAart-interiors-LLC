@@ -2,7 +2,7 @@
   <section
     v-if="mode === 'page' || groups.length"
     class="packages"
-    :class="{ 'packages--page': mode === 'page', 'packages--compact': platform === 'h5' }"
+    :class="{ 'packages--page': mode === 'page', 'packages--compact': platform === 'h5', 'packages--h5-catalog': mode === 'page' && platform === 'h5' }"
     aria-labelledby="packages-title"
   >
     <div class="packages__inner">
@@ -119,30 +119,16 @@
                     card.visitCount > 1 ? t('client.home.packages.multiVisitPackage') :
                     card.bundle ? t(card.visitCount === 1 ? 'client.home.packages.singleVisitBundle' : 'client.home.packages.bundle') : card.badge
                   }}</span>
-                  <span v-if="card.visits" class="package-card__visits">{{
-                    card.visitCount === 1 && card.bundle ? t('client.home.packages.combinedVisit') : card.visits
-                  }}</span>
                 </div>
               </div>
               <div class="package-card__body">
                 <div class="package-card__copy">
-                  <span class="package-card__eyebrow">{{ t(card.bundle ? 'client.home.packages.bundleEyebrow' : 'client.home.packages.packageEyebrow') }}</span>
-                  <h3>{{ card.title }}</h3>
-                  <p v-if="card.desc">{{ card.desc }}</p>
-                  <div v-if="card.tags.length" class="biz-tags">
-                    <span v-for="tag in card.tags" :key="tag">{{ tag }}</span>
-                  </div>
+                  <span class="package-card__eyebrow">{{ card.badge }}</span>
+                  <h3 :dir="'auto'">{{ card.title }}</h3>
+                  <p v-if="card.visitCount || card.validDays">
+                    <template v-if="card.visitCount">{{ t('client.home.packages.cardVisits', card.visitCount) }}</template><template v-if="card.visitCount && card.validDays">, </template><template v-if="card.validDays">{{ t('client.home.packages.validDays', { days: card.validDays }) }}</template>
+                  </p>
                 </div>
-                <ul v-if="card.services.length" class="package-card__services" :aria-label="t('client.home.packages.includedServices')">
-                  <li v-for="service in card.services" :key="service.key">
-                    <svg aria-hidden="true" viewBox="0 0 18 18">
-                      <circle cx="9" cy="9" r="7.5" />
-                      <path d="m5.625 9.375 2.25 2.25 4.5-4.5" />
-                    </svg>
-                    <span class="package-card__service-name">{{ service.name }}</span>
-                    <span class="package-card__service-detail">{{ service.detail }}</span>
-                  </li>
-                </ul>
                 <div class="package-card__foot">
                   <div class="package-card__price">
                     <span class="package-card__price-label">{{ t('client.home.packages.dealPrice') }}</span>
@@ -151,9 +137,10 @@
                       <strong>{{ card.sale }}</strong>
                       <small>{{ t('client.home.packages.exclVat') }}</small>
                     </div>
-                    <div v-if="card.original || card.save" class="package-card__savings">
+                    <div v-if="card.perVisit" class="package-card__per">{{ t('client.home.packages.perVisit', { price: card.perVisit }) }}</div>
+                    <div v-if="card.original || card.savePercent" class="package-card__savings">
                       <s v-if="card.original" :aria-label="`${t('client.home.packages.originalPrice')} AED ${card.original}`">AED {{ card.original }}</s>
-                      <span v-if="card.save">{{ card.save }}</span>
+                      <span v-if="card.savePercent">{{ t('client.home.packages.savePercent', { percent: card.savePercent }) }}</span>
                     </div>
                   </div>
                   <span class="package-card__action">
@@ -198,6 +185,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { pickContentText } from '@/modules/client/locales/supported'
 import { useI18n } from 'vue-i18n'
 import {
   packageCatalog,
@@ -208,8 +196,7 @@ import {
 } from '@/modules/client/api'
 import { bizTagLabels } from '@/modules/client/utils/biz-tag'
 import { packageVisitCount } from '@/modules/client/utils/package-visits'
-
-withDefaults(defineProps<{ mode?: 'home' | 'page'; platform?: 'client' | 'h5' }>(), {
+const props = withDefaults(defineProps<{ mode?: 'home' | 'page'; platform?: 'client' | 'h5' }>(), {
   mode: 'home',
   platform: 'client',
 })
@@ -227,24 +214,18 @@ let resizeObserver: ResizeObserver | undefined
 const updateScrollState = () => {
   const grid = gridRef.value
   const overflow = grid ? grid.scrollWidth - grid.clientWidth : 0
-  const left = grid?.scrollLeft || 0
+  const left = (grid?.scrollLeft || 0) * railDirection(grid)
   hasOverflow.value = overflow > 1
   canScrollPrevious.value = hasOverflow.value && left > 1
   canScrollNext.value = hasOverflow.value && left < overflow - 1
 }
 
-const preferredLangs = () =>
-  locale.value === 'zh' ? ['zh-CN', 'zh', 'en', 'en-US'] : ['en', 'en-US', 'zh-CN', 'zh']
+const railDirection = (grid: HTMLElement | null) => (
+  props.mode === 'page' && props.platform === 'h5' && grid && getComputedStyle(grid).direction === 'rtl' ? -1 : 1
+)
 
-const pickText = (i18n?: Record<string, string>, fallback = '') => {
-  const map = i18n || {}
-  for (const lang of preferredLangs()) {
-    const value = map[lang]
-    if (typeof value === 'string' && value.trim()) return plainText(value)
-  }
-  const first = Object.values(map).find((value) => typeof value === 'string' && value.trim())
-  return typeof first === 'string' ? plainText(first) : fallback
-}
+const pickText = (i18n?: Record<string, string>, fallback = '') =>
+  plainText(pickContentText(i18n, locale.value, fallback))
 
 const plainText = (value: string) => {
   let text = String(value || '').trim()
@@ -276,8 +257,11 @@ type CardView = {
   original: string
   visits: string
   visitCount: number
+  validDays: number
   bundle: boolean
   save: string
+  savePercent: number
+  perVisit: string
   badge: string
   images: string[]
   tags: string[]
@@ -387,8 +371,11 @@ const toCard = (item: PackageCatalogCard, categoryName: string, bestSaving: numb
     original: original != null && original > sale ? money(original) : '',
     visits: visits > 0 ? t('client.home.packages.cardVisits', { count: visits }) : '',
     visitCount: visits,
+    validDays: Math.max(0, amount(item.validDays) ?? 0),
     bundle,
     save: saved > 0 ? t('client.home.packages.save', { price: money(saved) }) : '',
+    savePercent: original != null && original > sale ? Math.round(((original - sale) / original) * 100) : 0,
+    perVisit: visits > 1 ? money(sale / visits) : '',
     badge: isBest ? t('client.home.packages.bestValue') : categoryName,
     images: packageImages(bound, cover),
     tags: bizTagLabels(item.tags, locale.value),
@@ -414,7 +401,7 @@ const scrollPackages = (direction: number) => {
   const card = grid.querySelector<HTMLElement>('.package-card')
   const gap = Number.parseFloat(getComputedStyle(grid).columnGap) || 0
   grid.scrollBy({
-    left: direction * (card ? card.getBoundingClientRect().width + gap : grid.clientWidth),
+    left: railDirection(grid) * direction * (card ? card.getBoundingClientRect().width + gap : grid.clientWidth),
     behavior: 'smooth',
   })
 }
@@ -1297,6 +1284,34 @@ onMounted(async () => {
 
   .packages__filter-side {
     width: auto;
+  }
+}
+
+.packages--h5-catalog {
+  .packages__grid {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: min(100%, 340px);
+    justify-content: start;
+    align-items: start;
+    gap: 10px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .packages__carousel.can-scroll-next::after,
+  .packages__edge {
+    display: none;
+  }
+
+  .package-card {
+    scroll-snap-align: start;
+  }
+
+  .h5-package-facts {
+    margin: 0;
   }
 }
 

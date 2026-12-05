@@ -2,8 +2,8 @@
   <section v-if="!props.editorOnly" class="address-manager">
     <header class="address-manager__header">
       <div>
-        <h3>{{ locale === 'zh' ? '联系信息与服务地址' : 'Saved Service Addresses' }}</h3>
-        <p>{{ locale === 'zh' ? '联系人和服务地址在这里统一维护，下单时直接选择。' : 'Save your service locations for faster booking.' }}</p>
+        <h3>{{ locale.startsWith('ar') ? 'عناوين الخدمة المحفوظة' : locale === 'zh' ? '联系信息与服务地址' : 'Saved Service Addresses' }}</h3>
+        <p>{{ locale.startsWith('ar') ? 'احفظ مواقع الخدمة لتسريع الحجز.' : locale === 'zh' ? '联系人和服务地址在这里统一维护，下单时直接选择。' : 'Save your service locations for faster booking.' }}</p>
       </div>
       <button class="address-manager__add" type="button" @click="openCreate">
         <span aria-hidden="true">+</span>
@@ -20,7 +20,7 @@
     </div>
     <div v-else-if="loadFailed" class="address-manager__state address-manager__state--error">
       <span>{{ t('client.orderConfirm.addressBook.listFailed') }}</span>
-      <button type="button" @click="loadAddresses">{{ locale === 'zh' ? '重试' : 'Retry' }}</button>
+      <button type="button" @click="loadAddresses">{{ locale.startsWith('ar') ? 'إعادة المحاولة' : locale === 'zh' ? '重试' : 'Retry' }}</button>
     </div>
     <div v-else-if="addresses.length" class="address-manager__list">
       <article v-for="item in addresses" :key="item.id" class="address-manager__card">
@@ -29,7 +29,7 @@
             <AddressCategoryIcon :category="normalizeCategory(item.category)" />
             {{ categoryLabel(item.category) }}
           </span>
-          <span v-if="item.isDefault" class="is-default">{{ locale === 'zh' ? t('client.orderConfirm.addressBook.defaultTag') : 'Default' }}</span>
+          <span v-if="item.isDefault" class="is-default">{{ locale.startsWith('ar') ? 'افتراضي' : locale === 'zh' ? t('client.orderConfirm.addressBook.defaultTag') : 'Default' }}</span>
         </div>
         <strong>{{ getAddressFullName(item) }}</strong>
         <p>{{ formatPhone(item) }}</p>
@@ -38,14 +38,14 @@
         <div class="address-manager__actions">
           <button type="button" @click="openEdit(item)">{{ t('client.orderConfirm.addressBook.edit') }}</button>
           <button class="is-danger" type="button" :disabled="deletingId === item.id" @click="removeAddress(item)">
-            {{ deletingId === item.id ? (locale === 'zh' ? '删除中…' : 'Deleting…') : t('client.orderConfirm.addressBook.delete') }}
+            {{ deletingId === item.id ? (locale.startsWith('ar') ? 'جارٍ الحذف…' : locale === 'zh' ? '删除中…' : 'Deleting…') : t('client.orderConfirm.addressBook.delete') }}
           </button>
         </div>
       </article>
     </div>
     <div v-else class="address-manager__state address-manager__state--empty">
-      <strong>{{ locale === 'zh' ? '还没有保存的联系地址' : 'No saved contact addresses yet' }}</strong>
-      <span>{{ locale === 'zh' ? '新增后即可在订单确认页直接选择。' : 'Add one to select it directly during checkout.' }}</span>
+      <strong>{{ locale.startsWith('ar') ? 'لا توجد عناوين اتصال محفوظة بعد' : locale === 'zh' ? '还没有保存的联系地址' : 'No saved contact addresses yet' }}</strong>
+      <span>{{ locale.startsWith('ar') ? 'أضف عنواناً لاختياره مباشرة عند الدفع.' : locale === 'zh' ? '新增后即可在订单确认页直接选择。' : 'Add one to select it directly during checkout.' }}</span>
       <button type="button" @click="openCreate">{{ addAddressLabel }}</button>
     </div>
   </section>
@@ -59,7 +59,7 @@
               <h3 id="address-editor-title">{{ editorTitle }}</h3>
             </div>
             <div ref="savedAddressSearchTarget" class="address-editor__header-search" />
-            <button type="button" :disabled="saving" :aria-label="locale === 'zh' ? '关闭' : 'Close'" @click="closeEditor">×</button>
+            <button type="button" :disabled="saving" :aria-label="locale.startsWith('ar') ? 'إغلاق' : locale === 'zh' ? '关闭' : 'Close'" @click="closeEditor">×</button>
           </header>
 
           <div class="address-editor__stage" :class="{ 'is-expanded': addressDetailsExpanded }">
@@ -87,8 +87,8 @@
               >
                 <span class="address-editor__handle" aria-hidden="true" />
                 <span class="address-editor__details-intro">
-                  <strong>{{ locale === 'zh' ? '完善地址详情' : 'Complete address details' }}</strong>
-                  <small>{{ locale === 'zh' ? '地图定位完成后，点击这里补充门牌与联系人信息。' : 'Once the pin is set, tap here to add unit and contact details.' }}</small>
+                  <strong>{{ locale.startsWith('ar') ? 'أكمل تفاصيل العنوان' : locale === 'zh' ? '完善地址详情' : 'Complete address details' }}</strong>
+                  <small>{{ locale.startsWith('ar') ? 'بعد تثبيت الدبوس، اضغط هنا لإضافة الوحدة وبيانات الاتصال.' : locale === 'zh' ? '地图定位完成后，点击这里补充门牌与联系人信息。' : 'Once the pin is set, tap here to add unit and contact details.' }}</small>
                 </span>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
               </button>
@@ -99,7 +99,7 @@
                 :aria-hidden="isMobileEditorViewport && !addressDetailsExpanded"
               >
 
-            <div class="address-editor__categories" role="radiogroup" :aria-label="locale === 'zh' ? '地址类型' : 'Address type'">
+            <div class="address-editor__categories" role="radiogroup" :aria-label="locale.startsWith('ar') ? 'نوع العنوان' : locale === 'zh' ? '地址类型' : 'Address type'">
               <button
                 v-for="item in categoryOptions"
                 :key="item.value"
@@ -118,8 +118,8 @@
               <div class="address-editor__section-title is-wide">
                 <span aria-hidden="true">⌖</span>
                 <div>
-                  <strong>{{ locale === 'zh' ? '地址详情' : 'Address Details' }}</strong>
-                  <small>{{ locale === 'zh' ? '请输入您的迪拜地址' : 'Enter your Dubai address.' }}</small>
+                  <strong>{{ locale.startsWith('ar') ? 'تفاصيل العنوان' : locale === 'zh' ? '地址详情' : 'Address Details' }}</strong>
+                  <small>{{ locale.startsWith('ar') ? 'أدخل عنوانك في دبي.' : locale === 'zh' ? '请输入您的迪拜地址' : 'Enter your Dubai address.' }}</small>
                 </div>
               </div>
               <label class="is-wide"><span>{{ t('client.orderConfirm.fields.areaCommunity') }} *</span><input v-model.trim="form.community" type="text" maxlength="128" :placeholder="t('client.orderConfirm.placeholders.areaCommunity')" /></label>
@@ -130,8 +130,8 @@
               <div class="address-editor__section-title is-wide">
                 <span aria-hidden="true">♙</span>
                 <div>
-                  <strong>{{ locale === 'zh' ? '联系人信息' : 'Contact Details' }}</strong>
-                  <small>{{ locale === 'zh' ? '我们应该联系谁？' : 'Who should we deliver to?' }}</small>
+                  <strong>{{ locale.startsWith('ar') ? 'بيانات الاتصال' : locale === 'zh' ? '联系人信息' : 'Contact Details' }}</strong>
+                  <small>{{ locale.startsWith('ar') ? 'إلى من نقدم الخدمة؟' : locale === 'zh' ? '我们应该联系谁？' : 'Who should we deliver to?' }}</small>
                 </div>
               </div>
               <label class="is-wide"><span>{{ t('client.orderConfirm.fields.fullName') }} *</span><input v-model.trim="form.fullName" type="text" autocomplete="name" :placeholder="t('client.orderConfirm.placeholders.fullName')" /></label>
@@ -162,7 +162,7 @@
               >
                 <button type="button" :disabled="saving" @click="closeEditor">{{ t('client.orderConfirm.addressBook.cancel') }}</button>
                 <button class="is-primary" type="submit" :disabled="saving">
-                  {{ saving ? (locale === 'zh' ? '保存中…' : 'Saving…') : (editingId ? t('client.orderConfirm.addressBook.saveChanges') : t('client.orderConfirm.addressBook.save')) }}
+                  {{ saving ? (locale.startsWith('ar') ? 'جارٍ الحفظ…' : locale === 'zh' ? '保存中…' : 'Saving…') : (editingId ? t('client.orderConfirm.addressBook.saveChanges') : t('client.orderConfirm.addressBook.save')) }}
                 </button>
               </footer>
             </div>
@@ -250,7 +250,7 @@ const categoryOptions = computed(() => [
   { value: 'office' as AddressCategory, label: t('client.orderConfirm.addressBook.categories.office') },
   { value: 'others' as AddressCategory, label: t('client.orderConfirm.addressBook.categories.others') },
 ]);
-const addAddressLabel = computed(() => locale.value === 'zh' ? '新增地址' : 'Add New Address');
+const addAddressLabel = computed(() => locale.value.startsWith('ar') ? 'إضافة عنوان جديد' : locale.value === 'zh' ? '新增地址' : 'Add New Address');
 const editorTitle = computed(() => {
   if (editingId.value) return t('client.orderConfirm.addressBook.editTitle');
   return props.editorOnly ? t('client.orderConfirm.addressBook.addTitle') : addAddressLabel.value;
@@ -326,7 +326,7 @@ const fillWithCurrentLocation = async (overwrite = false) => {
   const requestId = ++locationRequestId;
   locating.value = true;
   locationStatusType.value = 'info';
-  locationStatus.value = locale.value === 'zh'
+  locationStatus.value = locale.value.startsWith('ar') ? 'جارٍ تحديد موقعك الحالي وتعبئة المنطقة والشارع…' : locale.value === 'zh'
     ? '正在获取当前位置并填写区域和街道…'
     : 'Getting your current location and filling the area and street…';
   try {
@@ -341,7 +341,7 @@ const fillWithCurrentLocation = async (overwrite = false) => {
     form.latitude = result.latitude;
     form.longitude = result.longitude;
     locationStatusType.value = 'success';
-    locationStatus.value = locale.value === 'zh'
+    locationStatus.value = locale.value.startsWith('ar') ? 'تمت إضافة المنطقة والشارع. أدخل تفاصيل المبنى أو الفيلا أو الشقة أو الوحدة أو الطابق.' : locale.value === 'zh'
       ? '已自动填写区域和街道，请补充楼栋、别墅、公寓或楼层信息。'
       : 'Area and street added. Enter the building, villa, apartment, unit, or floor details.';
   } catch (error) {
@@ -384,7 +384,7 @@ const applyGoogleAddress = (selection: GoogleAddressSelection) => {
   form.latitude = selection.latitude;
   form.longitude = selection.longitude;
   locationStatusType.value = 'success';
-  locationStatus.value = locale.value === 'zh'
+  locationStatus.value = locale.value.startsWith('ar') ? 'تمت إضافة المنطقة والشارع من خرائط Google. أكدها ثم أضف المبنى أو الوحدة أو الطابق.' : locale.value === 'zh'
     ? '已从 Google 地图填写区域和街道，请确认并补充楼栋、房间或楼层信息。'
     : 'Area and street added from Google Maps. Confirm them and add the building, unit, or floor.';
 };
@@ -475,7 +475,7 @@ const saveAddress = async () => {
     if (!props.editorOnly) await loadAddresses();
     emit('saved', { id: savedId, record: savedRecord });
   } catch (error: any) {
-    formError.value = error?.message || (locale.value === 'zh' ? '地址保存失败，请重试。' : 'Failed to save address. Please try again.');
+    formError.value = error?.message || (locale.value.startsWith('ar') ? 'فشل حفظ العنوان. يرجى المحاولة مرة أخرى.' : locale.value === 'zh' ? '地址保存失败，请重试。' : 'Failed to save address. Please try again.');
     addressDetailsExpanded.value = true;
   } finally {
     saving.value = false;
@@ -564,7 +564,7 @@ onBeforeUnmount(() => {
 .address-editor__stage { position: relative; }
 .address-editor__map { margin-top: 16px; }
 .address-editor__details { position: relative; margin-top: 16px; border-radius: 22px 22px 0 0; background: #fff; box-shadow: 0 -8px 28px rgb(5 21 43 / 6%); }
-.address-editor__details-toggle { width: 100%; padding: 0; display: block; border: 0; background: transparent; text-align: left; }
+.address-editor__details-toggle { width: 100%; padding: 0; display: block; border: 0; background: transparent; text-align: start; }
 .address-editor__details-toggle > svg { display: none; }
 .address-editor__handle { display: none; }
 .address-editor__details-intro { padding: 20px 22px 0; display: grid; gap: 4px; }

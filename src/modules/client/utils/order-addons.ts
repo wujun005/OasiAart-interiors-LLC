@@ -1,3 +1,5 @@
+import { pickContentText } from "@/modules/client/locales/supported"
+
 export type OrderAddonCandidate = {
   orderId?: unknown
   orderNo?: unknown
@@ -34,7 +36,19 @@ export type AddonLineCharge = {
   withTax: number
 }
 
-const ADDON_ORDER_STATUSES = new Set([1, 2, 6])
+const ADDON_ORDER_STATUSES = new Set([1, 6])
+
+function serviceHasPassed(value: unknown) {
+  const text = String(value ?? "").trim()
+  const matched = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2}))?/)
+  if (!matched) return false
+  const year = Number(matched[1])
+  const month = Number(matched[2])
+  const day = Number(matched[3])
+  const hour = matched[4] == null ? 23 : Number(matched[4])
+  const minute = matched[5] == null ? 59 : Number(matched[5])
+  return Date.UTC(year, month - 1, day, hour - 4, minute) <= Date.now()
+}
 
 function isPackageOrder(order: OrderAddonCandidate) {
   const packageId = order.packageId == null ? "" : String(order.packageId).trim()
@@ -50,11 +64,17 @@ function resolvedStatus(order: OrderAddonCandidate, status?: number | null) {
 export function addonGate(
   order: OrderAddonCandidate | null | undefined,
   status?: number | null,
+  serviceTime?: unknown,
 ): AddonGate {
   if (!order) return "missing"
-  if (typeof order.canAddAttach === "boolean") return order.canAddAttach ? "allowed" : "blocked"
   if (isPackageOrder(order)) return "package"
   const orderStatus = resolvedStatus(order, status)
+  if (orderStatus === 2 || orderStatus === 3 || orderStatus === 4 || orderStatus === 5) return "blocked"
+  if (serviceHasPassed(serviceTime)) return "blocked"
+  if (order.canAddAttach === false) return "blocked"
+  if (order.canAddAttach === true && (orderStatus === 1 || orderStatus === 6 || !Number.isFinite(orderStatus))) {
+    return "allowed"
+  }
   if (orderStatus === 0) return "syncing"
   if (!ADDON_ORDER_STATUSES.has(orderStatus)) return "blocked"
   const payment = order.paymentStatus
@@ -70,8 +90,9 @@ export function addonGate(
 export function canAddPaidOrderAddons(
   order: OrderAddonCandidate | null | undefined,
   status?: number | null,
+  serviceTime?: unknown,
 ) {
-  return addonGate(order, status) === "allowed"
+  return addonGate(order, status, serviceTime) === "allowed"
 }
 
 export function singleOrderKey(value: unknown) {
@@ -127,16 +148,7 @@ export function localizedText(
   locale: string,
   fallback = "",
 ) {
-  const valueMap = map || {}
-  const keys = String(locale || "").toLowerCase().startsWith("zh")
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
-  for (const key of keys) {
-    const value = valueMap[key]
-    if (typeof value === "string" && value.trim()) return value.trim()
-  }
-  const first = Object.values(valueMap).find((value) => typeof value === "string" && value.trim())
-  return typeof first === "string" ? first.trim() : fallback
+  return pickContentText(map, locale, fallback)
 }
 
 const configuredPrice = (value: unknown): number | null => {

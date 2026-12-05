@@ -52,15 +52,15 @@
               </p>
               <div v-else-if="loadError" class="order-list-error" role="alert">
                 <strong>{{
-                  locale === "zh" ? "订单暂时无法加载" : "Unable to load orders"
+                  locale.startsWith('ar') ? "تعذر تحميل الطلبات" : locale === "zh" ? "订单暂时无法加载" : "Unable to load orders"
                 }}</strong>
                 <span>{{
-                  locale === "zh"
+                  locale.startsWith('ar') ? "تحقق من الاتصال أو أعد المحاولة بعد قليل." : locale === "zh"
                     ? "请检查网络或稍后重试。"
                     : "Please check your connection or try again shortly."
                 }}</span>
                 <button type="button" @click="loadOrders">
-                  {{ locale === "zh" ? "重试" : "Try Again" }}
+                  {{ locale.startsWith('ar') ? "حاول مرة أخرى" : locale === "zh" ? "重试" : "Try Again" }}
                 </button>
               </div>
               <p v-else-if="!orderCards.length" class="order-list-empty">
@@ -178,7 +178,7 @@
                         :disabled="isManageResolving"
                         @click.stop="goContinueBooking(item)"
                       >
-                        {{ locale === "zh" ? "继续预订" : "Continue Booking" }}
+                        {{ locale.startsWith('ar') ? "متابعة الحجز" : locale === "zh" ? "继续预订" : "Continue Booking" }}
                       </button>
                       <button
                         v-if="item.canBookVisit"
@@ -186,7 +186,7 @@
                         class="order-card__btn order-card__btn--primary"
                         @click.stop="goBookVisit(item)"
                       >
-                        {{ locale === "zh" ? "预约上门" : "Book a visit" }}
+                        {{ locale.startsWith('ar') ? "احجز زيارة" : locale === "zh" ? "预约上门" : "Book a visit" }}
                       </button>
                       <button
                         v-if="item.canManage"
@@ -194,7 +194,7 @@
                         class="order-card__btn order-card__btn--primary"
                         @click.stop="requestReschedule(item)"
                       >
-                        {{ locale === "zh" ? "管理预订" : "Manage Booking" }}
+                        {{ locale.startsWith('ar') ? "إدارة الحجز" : locale === "zh" ? "管理预订" : "Manage Booking" }}
                       </button>
                       <button
                         v-if="item.canManagePackage"
@@ -202,7 +202,7 @@
                         class="order-card__btn order-card__btn--primary"
                         @click.stop="goDetail(item)"
                       >
-                        {{ locale === "zh" ? "管理预订" : "Manage Booking" }}
+                        {{ locale.startsWith('ar') ? "إدارة الحجز" : locale === "zh" ? "管理预订" : "Manage Booking" }}
                       </button>
                       <button
                         v-if="item.canReview && !item.reviewed"
@@ -262,7 +262,7 @@
         <div class="order-review-form__intro">
           <strong>{{ reviewForm.serviceName }}</strong>
           <span>{{
-            locale === "zh"
+            locale.startsWith('ar') ? `كيف كانت خدمة ${reviewForm.serviceName}؟` : locale === "zh"
               ? "这次服务体验怎么样？"
               : `How was your ${reviewForm.serviceName} service?`
           }}</span>
@@ -274,7 +274,7 @@
         </label>
         <div class="order-review-form__field">
           <span>{{
-            locale === "zh" ? "你最满意什么？" : "WHAT DID YOU LIKE MOST?"
+            locale.startsWith('ar') ? "ما الذي أعجبك أكثر؟" : locale === "zh" ? "你最满意什么？" : "WHAT DID YOU LIKE MOST?"
           }}</span>
           <div class="order-review-tags">
             <button
@@ -360,7 +360,7 @@
 
     <el-dialog
       v-model="rescheduleDialogVisible"
-      :title="locale.startsWith('zh') ? '管理预订' : 'Reschedule Booking'"
+      :title="locale.startsWith('ar') ? 'إعادة جدولة الحجز' : locale.startsWith('zh') ? '管理预订' : 'Reschedule Booking'"
       class="order-reschedule-dialog"
       width="min(560px, calc(100vw - 32px))"
       :close-on-click-modal="false"
@@ -370,14 +370,14 @@
         <div class="order-reschedule-form__summary">
           <span>{{ rescheduleForm.serviceName }}</span>
           <small>{{
-            locale.startsWith("zh") ? "当前安排" : "Current Appointment"
+            locale.startsWith('ar') ? "الموعد الحالي" : locale.startsWith("zh") ? "当前安排" : "Current Appointment"
           }}</small>
           <strong>{{ rescheduleForm.currentSchedule }}</strong>
         </div>
         <div class="order-reschedule-form__grid">
           <label>
             <span>{{
-              locale.startsWith("zh") ? "新的服务日期" : "New Service Date"
+              locale.startsWith('ar') ? "تاريخ الخدمة الجديد" : locale.startsWith("zh") ? "新的服务日期" : "New Service Date"
             }}</span>
             <el-config-provider :locale="rescheduleDatePickerLocale">
               <el-date-picker
@@ -390,7 +390,7 @@
                 :clearable="false"
                 :disabled-date="isRescheduleDateDisabled"
                 :placeholder="
-                  locale.startsWith('zh')
+                  locale.startsWith('ar') ? 'اختر تاريخ الخدمة' : locale.startsWith('zh')
                     ? '请选择服务日期'
                     : 'Select service date'
                 "
@@ -403,7 +403,7 @@
           </label>
           <label>
             <span>{{
-              locale.startsWith("zh") ? "新的服务时段" : "Available Time Slots"
+              locale.startsWith('ar') ? "الأوقات المتاحة" : locale.startsWith("zh") ? "新的服务时段" : "Available Time Slots"
             }}</span>
             <select
               v-model.number="rescheduleForm.timeRange"
@@ -421,7 +421,7 @@
                 {{ slot.time
                 }}{{
                   slot.isCurrent
-                    ? locale.startsWith("zh")
+                    ? locale.startsWith('ar') ? " (الموعد الحالي)" : locale.startsWith("zh")
                       ? "（当前时段）"
                       : " (current slot)"
                     : ""
@@ -432,7 +432,7 @@
         </div>
         <p>
           {{
-            locale.startsWith("zh")
+            locale.startsWith('ar') ? "يتم التحقق من التوفر والحد الأدنى لوقت الحجز المسبق عند الإرسال." : locale.startsWith("zh")
               ? "提交后系统会检查时段容量及服务开始前的时间限制。"
               : "Availability and the minimum advance-time rule are checked when you submit."
           }}
@@ -446,7 +446,7 @@
             :disabled="isRescheduleSubmitting"
             @click="cancelFromManage"
           >
-            {{ locale.startsWith("zh") ? "取消预订" : "Cancel Booking" }}
+            {{ locale.startsWith('ar') ? "إلغاء الحجز" : locale.startsWith("zh") ? "取消预订" : "Cancel Booking" }}
           </button>
           <button
             class="order-card__btn order-card__btn--primary"
@@ -456,10 +456,10 @@
           >
             {{
               isRescheduleSubmitting
-                ? locale.startsWith("zh")
+                ? locale.startsWith('ar') ? "جارٍ الإرسال…" : locale.startsWith("zh")
                   ? "提交中…"
                   : "Submitting…"
-                : locale.startsWith("zh")
+                : locale.startsWith('ar') ? "طلب إعادة الجدولة" : locale.startsWith("zh")
                   ? "确认改期"
                   : "Request Reschedule"
             }}
@@ -474,8 +474,10 @@
 import { ElMessage } from "element-plus"
 import elLocaleEn from "element-plus/es/locale/lang/en"
 import elLocaleZhCn from "element-plus/es/locale/lang/zh-cn"
+import elLocaleAr from "element-plus/es/locale/lang/ar"
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
+import { pickContentText } from "@/modules/client/locales/supported"
 import { useRoute, useRouter } from "vue-router"
 import CancellationPolicyGate from "@/modules/client/components/CancellationPolicyGate.vue"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
@@ -487,6 +489,7 @@ import {
   formatServiceSchedule,
 } from "@/modules/client/utils/order-date-time"
 import {
+  customerOrderStatus,
   formatOrderAddOns,
   formatOrderSpecs,
 } from "@/modules/client/utils/order-localization"
@@ -707,7 +710,7 @@ const minRescheduleDate = computed(() => {
   return `${year}-${month}-${day}`
 })
 const rescheduleDatePickerLocale = computed(() =>
-  locale.value.startsWith("zh") ? elLocaleZhCn : elLocaleEn,
+  locale.value.startsWith("ar") ? elLocaleAr : locale.value.startsWith("zh") ? elLocaleZhCn : elLocaleEn,
 )
 const isRescheduleDateDisabled = (date: Date) => {
   const year = date.getFullYear()
@@ -718,7 +721,7 @@ const isRescheduleDateDisabled = (date: Date) => {
 const localizedRescheduleDate = computed(() => {
   const matched = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rescheduleForm.serviceTime)
   if (!matched)
-    return locale.value.startsWith("zh")
+    return locale.value.startsWith('ar') ? "اختر تاريخ خدمة جديد" : locale.value.startsWith("zh")
       ? "请选择新的服务日期"
       : "Choose a new service date"
   const [, year, month, day] = matched
@@ -760,14 +763,14 @@ const selectableRescheduleTimeOptions = computed(() =>
 )
 const rescheduleTimePlaceholder = computed(() => {
   if (!rescheduleForm.serviceTime)
-    return locale.value.startsWith("zh")
+    return locale.value.startsWith('ar') ? "اختر تاريخاً لعرض الأوقات المتاحة." : locale.value.startsWith("zh")
       ? "请先选择日期"
       : "Select a date to check available times."
   if (isRescheduleTimeLoading.value)
-    return locale.value.startsWith("zh") ? "时间加载中…" : "Loading times…"
+    return locale.value.startsWith('ar') ? "جارٍ تحميل الأوقات…" : locale.value.startsWith("zh") ? "时间加载中…" : "Loading times…"
   if (!selectableRescheduleTimeOptions.value.length)
-    return locale.value.startsWith("zh") ? "暂无可选时间" : "No available times"
-  return locale.value.startsWith("zh") ? "请选择时段" : "Select a time slot"
+    return locale.value.startsWith('ar') ? "لا توجد أوقات متاحة" : locale.value.startsWith("zh") ? "暂无可选时间" : "No available times"
+  return locale.value.startsWith('ar') ? "اختر فترة زمنية" : locale.value.startsWith("zh") ? "请选择时段" : "Select a time slot"
 })
 
 const fetchRescheduleAvailableTimes = async (force = false) => {
@@ -808,7 +811,7 @@ const handleRescheduleDateChange = () => {
 const handleRescheduleTimeOpen = () => {
   if (!rescheduleForm.serviceTime) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر تاريخ الخدمة الجديد أولاً" : locale.value.startsWith("zh")
         ? "请先选择新的服务日期"
         : "Select a new service date first",
     )
@@ -818,16 +821,20 @@ const handleRescheduleTimeOpen = () => {
 }
 
 const reviewRatingLabel = computed(() => {
-  const labels = locale.value.startsWith("zh")
-    ? ["", "较差", "一般", "满意", "很好", "非常满意"]
-    : ["", "Poor", "Fair", "Good", "Very good", "Excellent"]
+  const labels = locale.value.startsWith("ar")
+    ? ["", "ضعيف", "مقبول", "جيد", "جيد جداً", "ممتاز"]
+    : locale.value.startsWith("zh")
+      ? ["", "较差", "一般", "满意", "很好", "非常满意"]
+      : ["", "Poor", "Fair", "Good", "Very good", "Excellent"]
   return labels[Math.round(reviewForm.rating)] || ""
 })
 
 const reviewTagOptions = computed(() =>
-  locale.value.startsWith("zh")
-    ? ["准时到达", "服务专业", "沟通顺畅", "细致认真", "物有所值"]
-    : [
+  locale.value.startsWith("ar")
+    ? ["في الموعد", "خدمة احترافية", "تواصل ممتاز", "اهتمام بالتفاصيل", "قيمة جيدة"]
+    : locale.value.startsWith("zh")
+      ? ["准时到达", "服务专业", "沟通顺畅", "细致认真", "物有所值"]
+      : [
         "On time",
         "Professional",
         "Great communication",
@@ -897,25 +904,8 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null
 let pendingActionHandled = false
 let loadRequestId = 0
 
-const preferredLangs = computed(() =>
-  locale.value.startsWith("zh")
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"],
-)
-
-const pickI18nValue = (data?: I18nMap, fallback = "") => {
-  const valueMap = data || {}
-  for (const lang of preferredLangs.value) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  return typeof firstValue === "string" ? firstValue.trim() : fallback
-}
+const pickI18nValue = (data?: I18nMap, fallback = "") =>
+  pickContentText(data, locale.value, fallback)
 
 const ensureRefundReasons = async () => {
   if (refundReasonRecords.value.length) return
@@ -1046,17 +1036,6 @@ const getStatusCode = (record: OrderListRecord): 1 | 2 | 3 | 4 => {
   return 4
 }
 
-const getOrderStatusText = (rawStatus: number | null, fallbackText: string) => {
-  if (rawStatus === 0) return t("client.orderList.statusUnpaid")
-  if (rawStatus === 1) return t("client.orderList.statusConfirmed")
-  if (rawStatus === 2) return t("client.orderList.statusCompleted")
-  if (rawStatus === 3) return t("client.orderList.statusCanceled")
-  if (rawStatus === 4) return t("client.orderList.statusRefunding")
-  if (rawStatus === 5) return t("client.orderList.statusRefunded")
-  if (rawStatus === 6) return t("client.orderList.statusRefundRejected")
-  return fallbackText || t("client.orderList.statusUnknown")
-}
-
 const matchesSelectedStatus = (rawStatus: number | null) => {
   if (selectedStatus.value === "ACTIVE") return rawStatus === 1
   return [2, 3, 4, 5, 6].includes(rawStatus ?? -1)
@@ -1105,10 +1084,8 @@ const orderCards = computed<OrderCardView[]>(() =>
     .map((item, index) => {
       const statusCode = getStatusCode(item)
       const orderStatus = getRawOrderStatus(item)
-      const statusText = getOrderStatusText(
-        orderStatus,
-        normalizeStatusText(item),
-      )
+      const statusText = customerOrderStatus(item, orderStatus, locale.value)?.label
+        ?? normalizeStatusText(item)
       const isPackage =
         item.packageOrder === true ||
         Number(item.orderType) === 2 ||
@@ -1174,9 +1151,7 @@ const orderCards = computed<OrderCardView[]>(() =>
           orderStatus === 5 ? formatAmount(item.refundHandlingFee, "") : "",
         serviceTimeText: isPackage
           ? packageServices.length
-            ? t("client.orderList.packageServiceCount", {
-                count: packageServices.length,
-              })
+            ? t("client.orderList.packageServiceCount", packageServices.length)
             : Number.isFinite(remainingVisits) && Number.isFinite(totalVisits)
               ? t("client.home.packages.remaining", {
                   remaining: remainingVisits,
@@ -1220,10 +1195,10 @@ const orderCards = computed<OrderCardView[]>(() =>
           fallbackImages[0] ||
           "",
         reviewed: item.reviewed === true,
-        canAddAddons: canAddPaidOrderAddons(item, orderStatus),
+        canAddAddons: canAddPaidOrderAddons(item, orderStatus, item.serviceDateTime),
         showActions:
           [0, 1, 2, 3, 4, 5].includes(orderStatus ?? -1) ||
-          canAddPaidOrderAddons(item, orderStatus),
+          canAddPaidOrderAddons(item, orderStatus, item.serviceDateTime),
         canContinue: orderStatus === 0,
         canBookVisit:
           isPackage &&
@@ -1443,7 +1418,7 @@ const goContinueBooking = async (item: OrderCardView) => {
   }
   if (!orderId) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "تعذر العثور على هذا الطلب للدفع. حدّث الصفحة ثم أعد المحاولة." : locale.value.startsWith("zh")
         ? "未查询到订单主键，请刷新后重试"
         : "Unable to find this order for payment. Please refresh and try again.",
     )
@@ -1514,7 +1489,7 @@ const submitReschedule = async () => {
   if (isRescheduleSubmitting.value) return
   if (!rescheduleForm.serviceTime) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر تاريخ خدمة جديد" : locale.value.startsWith("zh")
         ? "请选择新的服务日期"
         : "Select a new service date",
     )
@@ -1522,7 +1497,7 @@ const submitReschedule = async () => {
   }
   if (!rescheduleForm.timeRange) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر فترة زمنية جديدة" : locale.value.startsWith("zh")
         ? "请选择新的服务时段"
         : "Select a new time slot",
     )
@@ -1533,7 +1508,7 @@ const submitReschedule = async () => {
   )
   if (selectedSlot?.isCurrent) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر فترة مختلفة عن الموعد الحالي" : locale.value.startsWith("zh")
         ? "请选择不同于当前安排的新时段"
         : "Choose a time slot different from the current schedule",
     )
@@ -1548,7 +1523,7 @@ const submitReschedule = async () => {
     })
     rescheduleDialogVisible.value = false
     ElMessage.success(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "تمت إعادة جدولة خدمتك" : locale.value.startsWith("zh")
         ? "服务时间已更新"
         : "Your service has been rescheduled",
     )
@@ -1556,7 +1531,7 @@ const submitReschedule = async () => {
   } catch (error: any) {
     ElMessage.error(
       error?.message ||
-        (locale.value.startsWith("zh")
+        (locale.value.startsWith('ar') ? "تعذرت إعادة الجدولة. يرجى اختيار وقت آخر." : locale.value.startsWith("zh")
           ? "改期失败，请重新选择服务时间"
           : "Unable to reschedule. Please choose another time."),
     )
@@ -1616,14 +1591,8 @@ const submitReview = async () => {
   }
 }
 
-const localizedReason = (value?: Record<string, string>) => {
-  if (!value) return ""
-  const preferred = locale.value.startsWith("zh")
-    ? ["zh-CN", "zh", "en"]
-    : ["en", "en-US", "zh"]
-  for (const key of preferred) if (value[key]) return value[key]
-  return Object.values(value).find(Boolean) || ""
-}
+const localizedReason = (value?: Record<string, string>) =>
+  value ? pickContentText(value, locale.value) : ""
 
 const openRefund = async (item: OrderCardView) => {
   try {
@@ -1634,7 +1603,7 @@ const openRefund = async (item: OrderCardView) => {
     if (!check?.canRefund && !check?.canCancelWithoutRefund) {
       ElMessage.warning(
         localizedReason(check?.cannotRefundReason) ||
-          (locale.value === "zh"
+          (locale.value.startsWith('ar') ? "لا يمكن إلغاء هذا الحجز حالياً" : locale.value === "zh"
             ? "该订单当前不可取消"
             : "This booking cannot currently be cancelled"),
       )
@@ -1648,7 +1617,7 @@ const openRefund = async (item: OrderCardView) => {
     if (check.canRefund) {
       const refundAmount = await getOrderRefundAmount(item.orderNo)
       if (!refundAmount) throw new Error(
-        locale.value === "zh" ? "无法获取退款金额" : "Unable to load refund amount",
+        locale.value.startsWith('ar') ? "تعذر تحميل مبلغ الاسترداد" : locale.value === "zh" ? "无法获取退款金额" : "Unable to load refund amount",
       )
       refundForm.amountText = formatAmount(refundAmount.refundAmount)
       refundForm.handlingFeeText = formatAmount(refundAmount.handlingFee)
@@ -1662,7 +1631,7 @@ const openRefund = async (item: OrderCardView) => {
   } catch (error: any) {
     ElMessage.error(
       error?.message ||
-        (locale.value === "zh"
+        (locale.value.startsWith('ar') ? "تعذر التحقق من إمكانية الإلغاء" : locale.value === "zh"
           ? "无法检查取消资格"
           : "Unable to check cancellation eligibility"),
     )
@@ -1686,7 +1655,7 @@ const submitRefund = async () => {
   }
   if (selectedReason.remarkRequired && !refundReasonRemark) {
     ElMessage.warning(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "يرجى إخبارنا بسبب طلب الاسترداد" : locale.value.startsWith("zh")
         ? "请填写退款原因说明"
         : "Please tell us why you are requesting a refund",
     )

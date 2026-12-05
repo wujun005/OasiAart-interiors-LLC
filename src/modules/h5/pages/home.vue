@@ -1,34 +1,46 @@
 <template>
   <div class="h5-home-page">
-    <header class="h5-topbar">
+    <header class="h5-topbar" @keydown.esc="closeHeaderMenus">
       <div class="h5-topbar__main">
         <a class="h5-topbar__brand" href="/h5" @click.prevent="goHome">
           <img class="h5-topbar__logo" :src="logoUrl" alt="HourX" />
-          <!-- <span>HourX</span> -->
         </a>
+        <RouterLink
+          class="h5-topbar__search"
+          :to="{ name: 'h5-service-search' }"
+          :aria-label="t('client.home.sections.searchPlaceholder')"
+        >
+          <van-icon name="search" aria-hidden="true" />
+          <span class="h5-topbar__search-label" aria-hidden="true">{{ t('client.home.sections.searchPlaceholder') }}</span>
+          <span class="h5-topbar__search-short" aria-hidden="true">{{ t('client.home.sections.searchAction') }}</span>
+        </RouterLink>
         <div class="h5-topbar__actions">
-          <RouterLink
-            class="h5-topbar__search"
-            :to="{ name: 'h5-service-search' }"
-            :aria-label="t('client.home.sections.searchPlaceholder')"
-          >
-            <van-icon name="search" aria-hidden="true" />
-          </RouterLink>
-          <button
-            class="h5-pill h5-pill--ghost"
-            type="button"
-            @click="toggleLocale"
-          >
-            <img class="h5-pill__icon" :src="languageIconUrl" alt="" />
-            <span>{{ localeLabel }}</span>
-          </button>
+          <div class="h5-header-locale">
+            <button
+              class="h5-pill h5-pill--ghost"
+              type="button"
+              :aria-label="t('h5.home.changeLanguage')"
+              :aria-expanded="localeMenuOpen"
+              aria-controls="h5-home-language"
+              @click="toggleLocaleMenu"
+            >
+              <img class="h5-pill__icon" :src="languageIconUrl" alt="" />
+              <span>{{ localeLabel }}</span>
+              <van-icon class="h5-pill__caret" name="arrow-down" aria-hidden="true" />
+            </button>
+            <div v-show="localeMenuOpen" id="h5-home-language" class="h5-account__menu h5-header-locale__menu">
+              <button type="button" lang="en" :aria-pressed="locale === 'en'" @click="selectLocale('en')">English</button>
+              <button type="button" lang="zh" :aria-pressed="locale === 'zh'" @click="selectLocale('zh')">中文</button>
+              <button type="button" lang="ar" :aria-pressed="locale === 'ar'" @click="selectLocale('ar')">العربية</button>
+            </div>
+          </div>
           <button
             v-if="!isLoggedIn"
             class="h5-pill h5-pill--primary"
             type="button"
             @click="goAuthEntry"
           >
-            {{ authButtonLabel }}
+            {{ t("h5.home.login") }}
           </button>
           <div v-else class="h5-account">
             <button
@@ -36,7 +48,7 @@
               type="button"
               :aria-label="t('h5.profile.accountMenu.open')"
               :aria-expanded="accountMenuOpen"
-              @click.stop="accountMenuOpen = !accountMenuOpen"
+              @click.stop="toggleAccountMenu"
             >
               <img :src="avatarIconUrl" alt="" />
             </button>
@@ -98,10 +110,10 @@
     </header>
 
     <div
-      v-if="accountMenuOpen"
+      v-if="accountMenuOpen || localeMenuOpen"
       class="h5-account__scrim"
       aria-hidden="true"
-      @click="accountMenuOpen = false"
+      @click="closeHeaderMenus"
     ></div>
 
     <main class="h5-home-main">
@@ -126,15 +138,17 @@
             type="button"
             @click="openServiceList(item)"
           >
-            <span v-if="tilePromo(item.categoryId)" class="h5-service-tile__promo">{{ tilePromo(item.categoryId) }}</span>
+            <span v-if="item.promo" class="h5-service-tile__promo" :title="item.promo">{{ item.promo }}</span>
             <span class="h5-service-tile__head">
-              <span class="h5-service-tile__icon">
-                <img :src="item.icon" :alt="item.title" />
+              <span class="h5-service-tile__icon" aria-hidden="true">
+                <img v-if="item.image && !failedServiceIcons.has(item.image)" :src="item.image" alt="" @error="failedServiceIcons.add(item.image)" />
+                <span v-else-if="item.icon === 'snowflake'">❄︎</span>
+                <van-icon v-else :name="item.icon" />
               </span>
-              <span class="h5-service-tile__label">{{ item.title }}</span>
+              <span class="h5-service-tile__label" :dir="'auto'">{{ item.title }}</span>
             </span>
-            <span class="h5-service-tile__description">{{ item.description }}</span>
-            <span class="h5-service-tile__link">{{ t("client.home.serviceTile.action") }} →</span>
+              <span v-if="item.description" class="h5-service-tile__description" :dir="'auto'">{{ item.description }}</span>
+            <span class="h5-service-tile__link">{{ t("client.home.serviceTile.action") }} <span aria-hidden="true">→</span></span>
           </button>
         </div>
         <button
@@ -179,32 +193,9 @@
         </div>
       </section>
 
-      <section id="why-hourx" class="h5-trust-section">
-        <div class="h5-section__header">
-          <span class="h5-section__eyebrow">{{ t("client.home.sections.aboutEyebrow") }}</span>
-          <h2>{{ t("client.home.sections.aboutTitle") }}</h2>
-          <p>{{ t("client.home.sections.aboutSubtitle") }}</p>
-        </div>
-        <div class="h5-trust-grid">
-          <article
-            v-for="item in trustReasons"
-            :key="item.title"
-            class="h5-trust-card"
-          >
-            <span class="h5-trust-card__icon">
-              <img :src="item.icon" alt="" />
-            </span>
-            <div>
-              <h3>{{ item.title }}</h3>
-              <p>{{ item.desc }}</p>
-            </div>
-          </article>
-        </div>
-      </section>
-
       <section class="h5-final-cta">
         <h2>{{ t("client.home.sections.finalCtaTitle") }}</h2>
-        <p>{{ t("client.home.sections.finalCtaSubtitle") }}</p>
+        <p>{{ t("client.home.sections.finalCtaSubtitleH5") }}</p>
         <div class="h5-final-cta__actions">
           <button
             class="h5-final-cta__button h5-final-cta__button--primary"
@@ -213,23 +204,21 @@
           >
             {{ t("client.home.sections.finalCtaBrowse") }}
           </button>
-          <button
-            class="h5-final-cta__button h5-final-cta__button--whatsapp"
-            type="button"
-            @click="openWhatsApp"
-          >
-            <img :src="whatsappIconUrl" alt="" />
-            <span>WhatsApp</span>
-          </button>
         </div>
       </section>
+
+      <button class="h5-home-address" type="button" @click="openAddressBook">
+        <van-icon name="location-o" aria-hidden="true" />
+        <span>{{ t("h5.home.chooseAddress") }}</span>
+        <van-icon name="arrow-down" aria-hidden="true" />
+      </button>
 
       <footer class="h5-footer">
         <div class="h5-footer__brand-row">
           <a
             class="h5-footer__brand"
             href="/h5/#/"
-            aria-label="Back to homepage"
+            :aria-label="t('h5.common.backToHome')"
             @click.prevent="goHome"
           >
             <img class="h5-footer__logo" :src="logoUrl" alt="HourX" />
@@ -262,15 +251,6 @@
             >
               <img :src="instagramIconUrl" alt="" />
             </a>
-            <a
-              class="h5-footer__social-item"
-              href="https://wa.me/971502100284/?text=Hi%2C+I%E2%80%99m+interested+in+HourX+services.+Could+you+please+help+me%3F"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="WhatsApp"
-            >
-              <img :src="whatsappIconUrl" alt="" />
-            </a>
           </div>
         </div>
 
@@ -285,15 +265,6 @@
             >
               <img :src="emailIconUrl" alt="" />
               <span>{{ t("client.footer.contactEmail") }}</span>
-            </a>
-            <a
-              class="h5-footer__contact-row"
-              href="https://wa.me/971502100284/?text=Hi%2C+I%E2%80%99m+interested+in+HourX+services.+Could+you+please+help+me%3F"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <img :src="whatsappIconUrl" alt="" />
-              <span>{{ t("client.footer.whatsapp") }}</span>
             </a>
             <p class="h5-footer__contact-row">
               <img :src="locationIconUrl" alt="" />
@@ -374,6 +345,14 @@
       <button
         class="h5-tabbar__item"
         type="button"
+        @click="router.push({ name: 'h5-orders', query: { kind: 'package' } })"
+      >
+        <van-icon name="gift-o" />
+        <span>{{ t("client.orderList.packagesTitle") }}</span>
+      </button>
+      <button
+        class="h5-tabbar__item"
+        type="button"
         @click="router.push({ name: 'h5-profile' })"
       >
         <van-icon name="contact-o" />
@@ -393,7 +372,7 @@ import {
   type Level1CategoryRecord,
 } from "@/modules/client/api"
 import { useAuth } from "@/modules/h5/composables/useAuth"
-import { setClientLocale } from "@/modules/client/locales"
+import { normalizeClientLocale, pickContentText, setClientLocale, type ClientLocale } from "@/modules/client/locales"
 import { useCart } from "@/modules/client/composables/useCart"
 import HomeHero from "@/modules/client/components/HomeHero.vue"
 import WebsitePromotions from "@/modules/client/components/WebsitePromotions.vue"
@@ -405,18 +384,13 @@ type ServiceTile = {
   categoryId: string
   title: string
   description: string
+  image: string
   icon: string
-  placeholder: boolean
-  source?: Level1CategoryRecord
+  promo: string
+  source: Level1CategoryRecord
 }
 
 type BookingStep = {
-  title: string
-  desc: string
-  icon: string
-}
-
-type TrustReason = {
   title: string
   desc: string
   icon: string
@@ -441,10 +415,6 @@ const linkedinIconUrl = new URL(
 ).href
 const instagramIconUrl = new URL(
   "@/assets/images/client/icon_instagram.svg",
-  import.meta.url,
-).href
-const whatsappIconUrl = new URL(
-  "@/assets/images/client/icon_whatsapp.svg",
   import.meta.url,
 ).href
 const emailIconUrl = new URL(
@@ -472,59 +442,30 @@ const bookingStepIcons = [
   new URL("@/assets/images/client/Icon5.svg", import.meta.url).href,
   new URL("@/assets/images/client/Icon4.svg", import.meta.url).href,
 ]
-const trustReasonIcons = [
-  new URL("@/assets/images/client/Icon7.svg", import.meta.url).href,
-  new URL("@/assets/images/client/Icon_quick.png", import.meta.url).href,
-  new URL("@/assets/images/client/Icon9.svg", import.meta.url).href,
-]
-
 const serviceFallbackIcons = [
-  "https://www.figma.com/api/mcp/asset/b994c7f7-36cb-4f29-bd2b-3b84781989a8",
-  "https://www.figma.com/api/mcp/asset/d8fd8a35-27a2-481f-ae68-86dfd8853932",
-  "https://www.figma.com/api/mcp/asset/76b9a7d1-56be-4060-8a95-9ee39978d6de",
-  "https://www.figma.com/api/mcp/asset/060f9bb0-e9e2-48af-b272-00840497f1ca",
-  "https://www.figma.com/api/mcp/asset/5c35c482-78ab-476a-8a82-cd11b8bf38a7",
-  "https://www.figma.com/api/mcp/asset/aeead3a4-7d53-4ee9-88e0-a3a4528b2518",
-  "https://www.figma.com/api/mcp/asset/f95b8c61-7087-47e1-b45a-c8e3120953f7",
-  "https://www.figma.com/api/mcp/asset/113f43e4-8c4a-45fa-bea7-37db4d19bc1b",
-  "https://www.figma.com/api/mcp/asset/70fd0bdd-66f0-42af-a430-cb8006b3a606",
-  "https://www.figma.com/api/mcp/asset/7998499a-af87-4d3d-a9a6-16eff69af9fe",
-]
+  [/\bac\b|air conditioning|空调/i, "snowflake"],
+  [/massage|spa|按摩|理疗/i, "flower-o"],
+  [/handyman|repair|maintenance|维修|维护/i, "setting-o"],
+  [/clean|清洁|清洗|保洁/i, "brush-o"],
+] as const
 
 const { t, locale } = useI18n({ useScope: "global" })
 const { home: websitePromotions } = useWebsitePromotion(() => "home")
-const tilePromo = (categoryId: string) =>
-  serviceTagLabels(websitePromotions.value.serviceTags, "", categoryId, locale.value)[0] || ""
 const router = useRouter()
 const { cartCount } = useCart()
 const { isLoggedIn, clearAuth, checkLoginStatus } = useAuth()
 const serviceMenuRecords = ref<Level1CategoryRecord[]>([])
+const failedServiceIcons = ref(new Set<string>())
 const accountMenuOpen = ref(false)
+const localeMenuOpen = ref(false)
 const year = new Date().getFullYear()
-
-const getPreferredLangs = () =>
-  locale.value === "zh"
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
 
 const pickI18nValue = (
   i18n?: Record<string, string>,
   fallback = "",
-): string => {
-  const valueMap = i18n || {}
-  for (const lang of getPreferredLangs()) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  return typeof firstValue === "string" ? firstValue.trim() : fallback
-}
+): string => pickContentText(i18n, locale.value, fallback)
 
-const normalizeLocale = (value: string) => (value === "zh" ? "zh" : "en")
+const normalizeLocale = (value: string) => normalizeClientLocale(value)
 
 const syncLocales = (value: string) => {
   const target = normalizeLocale(value)
@@ -533,38 +474,35 @@ const syncLocales = (value: string) => {
   setClientLocale(target)
 }
 
-const localeLabel = computed(() =>
-  locale.value === "zh"
-    ? t("client.header.languageZh")
-    : "EN",
-)
-const authButtonLabel = computed(() =>
-  isLoggedIn.value ? t("client.header.profile") : t("client.header.auth"),
-)
-
+const localeLabel = computed(() => {
+  if (locale.value === "zh") return t("client.header.languageZh")
+  if (locale.value === "ar") return t("client.header.languageAr")
+  return "EN"
+})
 const mobileServiceTiles = computed<ServiceTile[]>(() => {
   const records = (serviceMenuRecords.value || []).filter((item) => {
     const status = item.category?.status
     return status === undefined || status === null || String(status) === "1"
   })
 
-  return records.slice(0, 10).map((item, index) => ({
-    id: String(
-      item.category?.categoryId || item.category?.id || `service-${index + 1}`,
-    ),
-    categoryId: String(item.category?.categoryId || item.category?.id || ""),
-    title: pickI18nValue(
+  return records.map((item, index) => {
+    const categoryId = String(item.category?.categoryId || item.category?.id || "")
+    const title = pickI18nValue(
       item.nameI18n,
-      item.category?.categoryName?.trim() ||
-        t("client.home.defaults.unnamedService"),
-    ),
-    description: pickI18nValue(item.bannerDescI18n, ""),
-    icon:
-      item.imageUrls?.[0] ||
-      serviceFallbackIcons[index % serviceFallbackIcons.length],
-    placeholder: false,
-    source: item,
-  }))
+      item.category?.categoryName?.trim() || t("client.home.defaults.unnamedService"),
+    )
+    const categoryNames = [title, ...Object.values(item.nameI18n || {})].join(" ")
+    return {
+      id: categoryId || "service-" + (index + 1),
+      categoryId,
+      title,
+      description: pickI18nValue(item.bannerDescI18n, ""),
+      image: item.imageUrls?.[0] || "",
+      icon: serviceFallbackIcons.find(([pattern]) => pattern.test(categoryNames))?.[1] || "apps-o",
+      promo: serviceTagLabels(websitePromotions.value.serviceTags, "", categoryId, locale.value)[0] || "",
+      source: item,
+    }
+  })
 })
 
 const MOBILE_VISIBLE_SERVICES = 4
@@ -593,24 +531,6 @@ const bookingSteps = computed<BookingStep[]>(() => [
     icon: bookingStepIcons[2],
     title: t("client.home.steps.step3Title"),
     desc: t("client.home.steps.step3Desc"),
-  },
-])
-
-const trustReasons = computed<TrustReason[]>(() => [
-  {
-    title: t("client.home.defaults.reason1Title"),
-    desc: t("client.home.defaults.reason1Desc"),
-    icon: trustReasonIcons[0],
-  },
-  {
-    title: t("client.home.defaults.reason2Title"),
-    desc: t("client.home.defaults.reason2Desc"),
-    icon: trustReasonIcons[1],
-  },
-  {
-    title: t("client.home.defaults.reason3Title"),
-    desc: t("client.home.defaults.reason3Desc"),
-    icon: trustReasonIcons[2],
   },
 ])
 
@@ -652,6 +572,17 @@ const openAccountSection = (section?: "addresses" | "payments" | "support") => {
   })
 }
 
+const openAddressBook = () => {
+  checkLoginStatus()
+  if (isLoggedIn.value) {
+    openAccountSection("addresses")
+    return
+  }
+
+  const { fullPath } = router.resolve({ name: "h5-profile", query: { section: "addresses" } })
+  void router.push({ name: "h5-login", query: { redirect: fullPath } })
+}
+
 const openSupport = () => {
   openAccountSection("support")
 }
@@ -674,9 +605,6 @@ const handleHeaderLogout = async () => {
 }
 
 const openServiceList = (item: ServiceTile) => {
-  if (item.placeholder) {
-    return
-  }
   const query: Record<string, string> = {
     name: item.title,
   }
@@ -695,7 +623,7 @@ const selectHomeBanner = (topic: 'cleaning' | 'ac' | 'app') => {
     ac: /\bac\b|air conditioning|空调/i,
   }
   const category = topic === 'app' ? undefined : mobileServiceTiles.value.find(item => {
-    const names = [item.title, ...Object.values(item.source?.nameI18n || {})]
+    const names = [item.title, ...Object.values(item.source.nameI18n || {})]
     return names.some(name => categoryName[topic].test(name.toLowerCase()))
   })
   if (category) openServiceList(category)
@@ -707,21 +635,27 @@ const scrollToServices = () => {
   if (!servicesSection) {
     return
   }
-  const targetTop =
-    servicesSection.getBoundingClientRect().top + window.scrollY - 64
-  window.scrollTo({ top: Math.max(targetTop, 0), behavior: "smooth" })
+  servicesSection.scrollIntoView({ behavior: "smooth" })
 }
 
-const openWhatsApp = () => {
-  window.open(
-    "https://wa.me/971502100284/?text=Hi%2C+I%E2%80%99m+interested+in+HourX+services.+Could+you+please+help+me%3F",
-    "_blank",
-    "noopener,noreferrer",
-  )
+const closeHeaderMenus = () => {
+  accountMenuOpen.value = false
+  localeMenuOpen.value = false
 }
 
-const toggleLocale = () => {
-  syncLocales(locale.value === "zh" ? "en" : "zh")
+const toggleLocaleMenu = () => {
+  accountMenuOpen.value = false
+  localeMenuOpen.value = !localeMenuOpen.value
+}
+
+const toggleAccountMenu = () => {
+  localeMenuOpen.value = false
+  accountMenuOpen.value = !accountMenuOpen.value
+}
+
+const selectLocale = (language: ClientLocale) => {
+  syncLocales(language)
+  localeMenuOpen.value = false
 }
 
 const loadServiceMenus = async () => {
@@ -752,23 +686,25 @@ onMounted(() => {
   position: sticky;
   top: 0;
   z-index: 40;
-  padding: 0 14px;
-  background: rgba(255, 255, 255, 0.94);
+  padding-inline: 0.75rem;
+  background: #fff;
   border-bottom: 1px solid #f1f5f9;
   backdrop-filter: blur(12px);
 }
 
 .h5-topbar__main {
   width: 100%;
-  height: 64px;
+  max-width: 75rem;
+  min-height: 4rem;
+  margin-inline: auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 0.375rem;
 }
 
 .h5-topbar__brand {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   color: var(--hourx-brand);
@@ -778,8 +714,8 @@ onMounted(() => {
 }
 
 .h5-topbar__logo {
-  width: 63px;
-  height: 37px;
+  width: 3.1875rem;
+  height: 2.75rem;
   object-fit: contain;
 }
 
@@ -789,25 +725,46 @@ onMounted(() => {
   object-fit: contain;
 }
 
-.h5-topbar__actions {
-  position: relative;
+.h5-topbar__search {
   display: flex;
+  flex: 1;
+  container: h5-header-search / inline-size;
   align-items: center;
-  gap: 8px;
+  gap: 0.4375rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding-inline: 0.625rem;
+  border-radius: 999px;
+  background: #f2efeb;
+  color: #49525d;
+  font-size: 0.8125rem;
+  text-decoration: none;
 }
 
-.h5-topbar__search {
-  display: grid;
+.h5-topbar__search > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.h5-topbar__search-short {
+  display: none;
+}
+
+@container h5-header-search (max-width: 7.75rem) {
+  .h5-topbar__search-label {
+    display: none;
+  }
+
+  .h5-topbar__search-short {
+    display: inline;
+  }
+}
+
+.h5-topbar__search :deep(.van-icon) {
   flex: none;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border: 1px solid var(--hourx-client-border);
-  border-radius: 50%;
-  background: #fff;
   color: var(--hourx-brand);
-  font-size: 1.25rem;
-  text-decoration: none;
+  font-size: 1.125rem;
 }
 
 .h5-topbar__search:active {
@@ -819,42 +776,59 @@ onMounted(() => {
   outline-offset: 2px;
 }
 
+.h5-topbar__actions {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+}
+
 .h5-pill {
-  height: 32px;
+  min-height: 2.75rem;
   border-radius: 999px;
   border: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  font-size: var(--hourx-client-size-action);
-  font-weight: 600;
+  gap: 0.25rem;
+  padding-inline: 0.625rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .h5-pill__icon {
-  width: 14px;
-  height: 14px;
+  width: 1rem;
+  height: 1rem;
   object-fit: contain;
   flex-shrink: 0;
 }
 
+.h5-pill__caret {
+  font-size: 0.75rem;
+}
+
 .h5-pill--ghost {
-  background: #f8fafc;
-  color: #475569;
+  padding-inline: 0.5rem;
+  background: #f3f4f5;
+  color: var(--hourx-client-text);
 }
 
 .h5-pill--primary {
+  padding-inline: 0.75rem;
   background: var(--hourx-brand);
   color: #fff;
 }
 
+.h5-header-locale,
 .h5-account {
   position: relative;
 }
 
 .h5-account__trigger {
-  width: 34px;
-  height: 34px;
+  width: 2.75rem;
+  height: 2.75rem;
   padding: 0;
   border: 2px solid #e5eaf1;
   border-radius: 999px;
@@ -874,7 +848,7 @@ onMounted(() => {
 .h5-account__menu {
   position: absolute;
   top: 42px;
-  right: 0;
+  inset-inline-end: 0;
   z-index: 2;
   width: 218px;
   padding: 6px;
@@ -882,6 +856,14 @@ onMounted(() => {
   border-radius: 14px;
   background: #fff;
   box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18);
+}
+
+.h5-header-locale__menu {
+  width: 8rem;
+}
+
+.h5-header-locale__menu button[aria-pressed="true"] {
+  background: var(--hourx-brand-soft);
 }
 
 .h5-account__menu button {
@@ -897,7 +879,7 @@ onMounted(() => {
   color: var(--hourx-client-text);
   font-size: var(--hourx-client-size-action);
   font-weight: 600;
-  text-align: left;
+  text-align: start;
 }
 
 .h5-account__menu button:active {
@@ -924,7 +906,7 @@ onMounted(() => {
 
 .h5-account__scrim {
   position: fixed;
-  inset: 64px 0 0;
+  inset: 4rem 0 0;
   z-index: 30;
   background: rgba(15, 23, 42, 0.08);
 }
@@ -933,15 +915,25 @@ onMounted(() => {
   max-width: 75rem;
   margin: 0 auto;
   background: var(--hourx-client-canvas);
-  min-height: calc(100vh - 64px);
+  min-height: calc(100vh - 4rem);
+}
+
+.h5-home-main :deep(.website-promos__grid button) {
+  justify-content: center;
+  text-align: start;
+}
+
+.h5-home-main :deep(.website-promos__grid button em) {
+  margin-top: 0;
 }
 
 .h5-section {
-  padding: 32px 16px 0;
+  padding: 2rem 1rem 0.5rem;
+  scroll-margin-top: 4rem;
 }
 
 .h5-home-intro {
-  text-align: left;
+  text-align: start;
 }
 
 .h5-home-intro__eyebrow {
@@ -957,7 +949,7 @@ onMounted(() => {
 .h5-home-intro h2 {
   margin: 10px 0 0;
   color: var(--hourx-client-text);
-  font-size: var(--hourx-client-size-section);
+  font-size: 1.5rem;
   line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.015em;
@@ -979,7 +971,7 @@ onMounted(() => {
 
 .h5-section__header h2 {
   margin: 0;
-  font-size: var(--hourx-client-size-section);
+  font-size: 1.5rem;
   line-height: 1.25;
   font-weight: 700;
   color: var(--hourx-client-text);
@@ -1017,10 +1009,10 @@ onMounted(() => {
 }
 
 .h5-service-grid {
-  margin-top: 24px;
+  margin-top: 1.5rem;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 0.625rem;
   align-items: stretch;
 }
 
@@ -1028,10 +1020,8 @@ onMounted(() => {
   position: relative;
   box-sizing: border-box;
   width: 100%;
-  height: 168px;
   min-width: 0;
-  min-height: 168px;
-  max-height: 168px;
+  min-height: 10.5rem;
   border: 1px solid var(--hourx-client-border);
   border-radius: 14px;
   background: #fff;
@@ -1062,22 +1052,17 @@ onMounted(() => {
 }
 
 .h5-service-tile__icon {
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  border: 1px solid rgba(5, 21, 43, 0.12);
+  flex: 0 0 2.125rem;
+  width: 2.125rem;
+  height: 2.125rem;
   border-radius: 12px;
-  background: linear-gradient(
-    145deg,
-    var(--hourx-brand-soft) 0%,
-    var(--hourx-brand-soft) 100%
-  );
+  background: #efece6;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   box-sizing: border-box;
-  border-color: var(--hourx-client-border);
+  color: var(--hourx-brand);
+  font-size: 18px;
 }
 
 .h5-service-tile__icon img {
@@ -1090,7 +1075,7 @@ onMounted(() => {
 .h5-service-tile__promo {
   position: absolute;
   top: 8px;
-  right: 8px;
+  inset-inline-end: 8px;
   z-index: 1;
   max-width: 46%;
   overflow: hidden;
@@ -1106,7 +1091,7 @@ onMounted(() => {
 }
 
 .h5-service-tile:has(.h5-service-tile__promo) .h5-service-tile__label {
-  padding-right: 8px;
+  padding-inline-end: 8px;
 }
 
 .h5-service-tile__label {
@@ -1139,6 +1124,9 @@ onMounted(() => {
 
 .h5-service-tile__link {
   margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   overflow: hidden;
   font-size: var(--hourx-client-size-action);
   font-weight: 700;
@@ -1146,6 +1134,7 @@ onMounted(() => {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
 
 .h5-service-toggle {
   width: auto;
@@ -1182,52 +1171,26 @@ onMounted(() => {
   transform: rotate(225deg);
 }
 
-.h5-service-tile--placeholder {
-  opacity: 0.48;
-}
-
-.h5-service-tile--placeholder .h5-service-tile__icon {
-  background: #f3f4f6;
-}
-
-.h5-service-tile--product .h5-service-tile__icon {
-  overflow: hidden;
-}
-
-.h5-service-tile--product .h5-service-tile__icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  filter: none;
-}
-
 @media (max-width: 360px) {
-  .h5-section {
-    padding-right: 14px;
-    padding-left: 14px;
+  .h5-topbar__logo {
+    width: 2.875rem;
   }
 
-  .h5-service-grid {
-    gap: 8px;
+  .h5-topbar__search,
+  .h5-pill {
+    padding-inline: 8px;
   }
 
-  .h5-service-tile {
-    height: 168px;
-    min-height: 168px;
-    max-height: 168px;
-    padding: 12px 10px 10px;
-    gap: 6px;
+  .h5-topbar__search-label {
+    display: none;
   }
 
-  .h5-service-tile__icon {
-    flex-basis: 32px;
-    width: 32px;
-    height: 32px;
+  .h5-topbar__search-short {
+    display: inline;
   }
 
-  .h5-service-tile__icon img {
-    width: 16px;
-    height: 16px;
+  .h5-pill__caret {
+    display: none;
   }
 
 }
@@ -1356,7 +1319,7 @@ onMounted(() => {
 
 .h5-final-cta h2 {
   margin: 0;
-  font-size: var(--hourx-client-size-section);
+  font-size: 1.5rem;
   line-height: 1.25;
   font-weight: 700;
   color: #fff;
@@ -1365,8 +1328,7 @@ onMounted(() => {
 }
 
 .h5-final-cta p {
-  margin: 8px auto 0;
-  max-width: 300px;
+  margin: 8px 0 0;
   color: var(--hourx-client-on-dark);
   font-size: var(--hourx-client-size-body);
   line-height: 1.55;
@@ -1400,15 +1362,46 @@ onMounted(() => {
   color: var(--hourx-brand);
 }
 
-.h5-final-cta__button--whatsapp {
-  border-color: rgba(255, 255, 255, 0.26);
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+.h5-home-address {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  width: calc(100% - 2rem);
+  min-height: 2.75rem;
+  margin: 0 1rem 0.625rem;
+  padding: 0.4375rem 0;
+  border: 0;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: var(--hourx-client-text);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: start;
+  cursor: pointer;
 }
 
-.h5-final-cta__button--whatsapp img {
-  width: 19px;
-  height: 19px;
+.h5-home-address span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.h5-home-address :deep(.van-icon) {
+  flex: none;
+  color: var(--hourx-client-accent-ink);
+  font-size: 1.25rem;
+}
+
+.h5-home-address :deep(.van-icon:last-child) {
+  color: var(--hourx-client-muted);
+  font-size: 1.125rem;
+}
+
+.h5-home-address:focus-visible {
+  outline: 2px solid var(--hourx-client-text);
+  outline-offset: -2px;
 }
 
 .h5-footer {
@@ -1567,12 +1560,12 @@ onMounted(() => {
 
 .h5-tabbar {
   position: fixed;
-  left: 50%;
+  inset-inline: 0;
   bottom: 0;
   z-index: 25;
   width: 100%;
-  max-width: 430px;
-  transform: translateX(-50%);
+  max-width: 26.875rem;
+  margin-inline: auto;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border-top: 1px solid #e5e7eb;

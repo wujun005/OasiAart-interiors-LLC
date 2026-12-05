@@ -70,12 +70,14 @@ const deferred = () => {
 async function harness(t, options = {}) {
   const calls = {
     pages: [],
+    assigns: [],
     queries: [],
     updates: [],
     dispatches: [],
     orderDetails: [],
     details: [],
     statuses: [],
+    fulfilmentAvailability: [],
     messages: [],
     windowEvents: [],
   }
@@ -101,12 +103,19 @@ async function harness(t, options = {}) {
     update: async () => true,
     query: async () => [{ id: 10, supplierName: "Supplier 10" }],
     orderDetail: async (orderId) => ({ data: { orderId, fulfillmentList: [] } }),
+    confirm: async () => { throw new Error("未预期的确认框") },
+    fulfilmentAvailability: async () => true,
   }
   const api = {
     page: async (payload) => {
       calls.pages.push(clone(payload))
-      return { data: { list: [], total: 0 } }
+      return controls.page ? controls.page(payload) : { data: { list: [], total: 0 } }
     },
+    assignFulfillableSupplier: async (payload) => {
+      calls.assigns.push(clone(payload))
+      return true
+    },
+    fulfillableSuppliers: async () => ({ data: [] }),
     querySuppliers: async (params) => {
       calls.queries.push(clone(params))
       return controls.query(params)
@@ -120,6 +129,10 @@ async function harness(t, options = {}) {
     updateOrderStatus: async (payload) => {
       calls.statuses.push(clone(payload))
       return true
+    },
+    updateFulfilmentAvailability: async (payload) => {
+      calls.fulfilmentAvailability.push(clone(payload))
+      return controls.fulfilmentAvailability(payload)
     },
   }
   const exports = {}
@@ -149,14 +162,10 @@ async function harness(t, options = {}) {
               (message) => calls.messages.push({ type, message }),
             ]),
           ),
-          ElMessageBox: {
-            confirm: async () => {
-              throw new Error("未预期的确认框")
-            },
-          },
+          ElMessageBox: { confirm: (...args) => controls.confirm(...args) },
         }
       if (name === "@/modules/admin/api/order") return api
-      if (name === "@/modules/admin/utils/menuPermission") return { canAction: () => true }
+      if (name === "@/modules/admin/utils/menuPermission") return { canAction: options.canAction ?? (() => true) }
       if (name === "@/modules/admin/api/spu")
         return { page: async () => ({ list: [] }) }
       if (name === "@/modules/admin/api/supplier")
@@ -168,6 +177,7 @@ async function harness(t, options = {}) {
         }
       if (name === "@/modules/admin/utils/i18n") return adminI18n
       if (name === "@/modules/admin/utils/supplier-mine") return supplierMine
+      if (name === "@/modules/admin/components/CompletionEvidenceGallery.vue") return { default: {} }
       throw new Error(`未允许的依赖：${name}`)
     },
   })
@@ -188,6 +198,55 @@ async function harness(t, options = {}) {
     })
   return { state, calls, controls, row, locale, translate, route }
 }
+
+test("运营可标记及撤销无法安排服务，列表和详情同步显示", async (t) => {
+  const { state, calls, controls, row, locale } = await harness(t)
+  let status = "arranging"
+  controls.orderDetail = async (orderId) => ({
+    data: { orderId, orderStatus: 1, bookingFulfilmentStatus: status, canMarkFulfilmentUnavailable: true },
+  })
+  controls.fulfilmentAvailability = async ({ unavailable }) => {
+    status = unavailable ? "unable_to_fulfil" : "arranging"
+    return true
+  }
+  controls.confirm = async (message) => assert.match(message, /TEST-100/)
+  state.orders = [row(1)]
+  await state.openOrderDetail(state.orders[0])
+
+  await state.handleFulfilmentAvailabilityChange(state.detailRow)
+  assert.deepEqual(calls.fulfilmentAvailability, [{ orderId: 100, unavailable: true }])
+  assert.equal(state.isFulfilmentUnavailable(state.detailRow), true)
+  assert.equal(state.isFulfilmentUnavailable(state.orders[0]), true)
+
+  locale.value = "zh"
+  await state.handleFulfilmentAvailabilityChange(state.detailRow)
+  assert.deepEqual(calls.fulfilmentAvailability.at(-1), { orderId: 100, unavailable: false })
+  assert.equal(state.isFulfilmentUnavailable(state.detailRow), false)
+  assert.equal(state.isFulfilmentUnavailable(state.orders[0]), false)
+  assert.equal(state.detailRow.orderStatusCode, 1)
+  assert.equal(state.fulfilmentAvailabilityOrderId, null)
+  assert.deepEqual(calls.statuses, [])
+  assert.equal(calls.messages.at(-1).message, "已撤销无法安排标记")
+})
+
+test("无法安排服务标记要求权限、订单资格及运营确认", async (t) => {
+  let canUpdateStatus = false
+  const { state, calls, row } = await harness(t, {
+    canAction: (permission) => permission === "btn:/admin/orders:status" && canUpdateStatus,
+  })
+  const eligible = row(1, { canMarkFulfilmentUnavailable: true })
+  assert.equal(state.canChangeFulfilmentAvailability(eligible), false)
+  await state.handleFulfilmentAvailabilityChange(eligible)
+  canUpdateStatus = true
+  const completed = row(2, { canMarkFulfilmentUnavailable: true, bookingFulfilmentStatus: "unable_to_fulfil" })
+  assert.equal(state.canChangeFulfilmentAvailability(completed), false)
+  assert.equal(state.isFulfilmentUnavailable(completed), false)
+  assert.equal(state.canChangeFulfilmentAvailability(eligible), true)
+  await state.handleFulfilmentAvailabilityChange(completed)
+  await state.handleFulfilmentAvailabilityChange(eligible)
+  assert.deepEqual(calls.fulfilmentAvailability, [])
+  assert.equal(state.fulfilmentAvailabilityOrderId, null)
+})
 
 test("覆盖看板链接在 PC 和 H5 上按迪拜服务日筛选已支付普通订单", async (t) => {
   for (const routeName of ["admin-orders", "admin-orders-h5"]) {
@@ -852,6 +911,65 @@ test("平台订单详情展示首次支付和每次追加付款流水", async (t
   assert.match(descriptor.template.content, /openPaymentReceipt/)
 })
 
+test("运营列表突出显示已支付加购，在预约时间排序时保留后端通知优先顺序", async (t) => {
+  const { state, row, translate } = await harness(t)
+  const paidAddon = row(1, {
+    orderId: 101,
+    serviceTime: "2026-12-07 15:00",
+    attentionUnread: true,
+    attentionKind: "addon_paid",
+    attachItemDetails: [
+      { nameEn: "Towels", source: "INITIAL", quantity: 1 },
+      { nameEn: "Extra hour", source: "ADDON", addonPaymentId: 7, quantity: 2, amountWithTax: 21 },
+    ],
+  })
+  const rescheduled = row(1, { orderId: 102, serviceTime: "2026-12-06 15:00", rescheduled: true })
+  const ordinary = row(1, { orderId: 103, serviceTime: "2026-12-05 15:00" })
+
+  assert.deepEqual(clone(paidAddon.paidAddonDetails), ["Extra hour x 2 · AED 21.00"])
+  assert.match(paidAddon.initialAttachDetailsText, /Towels/)
+  assert.doesNotMatch(paidAddon.initialAttachDetailsText, /Extra hour/)
+  assert.match(paidAddon.attachDetailsText, /#7/)
+  assert.equal(state.attentionNoticeLabel({ kind: "addon_paid" }), "New add-on payment")
+  assert.equal(translate("admin.orders.table.paidAddons"), "Paid add-ons")
+  assert.equal((descriptor.template.content.match(/v-if="row\.paidAddonDetails\.length"/g) || []).length, 2)
+
+  state.query.serviceTimeSort = "SERVICE_TIME_ASC"
+  const sorted = state.sortOrdersByServiceTime([ordinary, paidAddon, rescheduled])
+  assert.deepEqual(clone(sorted.map((entry) => entry.orderId)), [101, 102, 103])
+
+  state.orders = sorted
+  await state.openOrderDetail(paidAddon)
+  assert.equal(state.hasUnreadPaidAddon(state.orders[0]), false)
+  assert.equal(state.orders[0].paidAddonDetails.length, 1)
+})
+
+test("平台订单详情保留每次上门、每家供应商的完工凭证", async (t) => {
+  const { state, row } = await harness(t)
+  const group = {
+    area: "Kitchen",
+    photoUrls: ["https://files.test/kitchen.jpg"],
+    videoUrls: ["https://files.test/kitchen.mp4"],
+  }
+  const assigned = { supplierId: 8, supplierName: "Cleaning", completionEvidenceGroups: [group] }
+  const ordinaryOrder = row(1, { assignedSuppliers: [assigned] })
+  assert.deepEqual(clone(ordinaryOrder.suppliers[0].completionEvidenceGroups), [group])
+  assert.equal(state.showVisitCompletionEvidence(ordinaryOrder), false)
+
+  const packageOrder = state.normalizeOrderDetail({
+    packageOrder: true,
+    fulfillmentList: [
+      { id: 41, suppliers: [assigned] },
+      { id: 42, completePhotos: ["https://files.test/legacy.jpg"] },
+    ],
+  }, ordinaryOrder)
+  assert.equal(state.showVisitCompletionEvidence(packageOrder), true)
+  assert.deepEqual(clone(packageOrder.fulfillments[0].suppliers[0].completionEvidenceGroups), [group])
+  assert.deepEqual(clone(packageOrder.fulfillments[1].completePhotos), ["https://files.test/legacy.jpg"])
+  assert.equal(state.visitHasCompletionEvidence(packageOrder.fulfillments[0]), true)
+  assert.equal(state.visitHasCompletionEvidence(packageOrder.fulfillments[1]), true)
+})
+
 test("平台订单详情保留并按履约展示已分配员工的姓名和手机号", async (t) => {
   const { state, row } = await harness(t)
   const parsed = row(1, {
@@ -962,4 +1080,196 @@ test("分配弹窗用单选分开个人和供应商", async (t) => {
   await flush()
   assert.equal(state.assignForm.supplierId, null)
   assert.deepEqual(clone(state.visibleSupplierOptions.map((item) => item.id)), [10])
+})
+
+test("运营列表保持服务端顺序，详情标已读后回到列表会重新拉取", async (t) => {
+  const { state, calls, controls } = await harness(t)
+  controls.page = async () => ({
+    data: {
+      total: 3,
+      list: [
+        {
+          orderId: 1,
+          orderNo: "A",
+          createdAt: "2026-01-01 00:00:00",
+          attentionUnread: true,
+          attentionCount: 2,
+          attentionKind: "supplier_reject",
+          attentionSeq: 3,
+        },
+        {
+          orderId: 2,
+          orderNo: "B",
+          createdAt: "2026-12-01 00:00:00",
+          attentionUnread: false,
+          attentionKind: "reschedule",
+        },
+        {
+          orderId: 3,
+          orderNo: "C",
+          createdAt: "2026-06-01 00:00:00",
+          attentionUnread: true,
+          attentionCount: 1,
+          attentionKind: "refund",
+          attentionPhase: "pending",
+        },
+      ],
+    },
+  })
+  state.query.serviceTimeSort = ""
+  await state.fetchOrders()
+  assert.deepEqual(state.orders.map((row) => row.orderId), [1, 2, 3])
+  assert.equal(state.attentionLabel(state.orders[0]), "Visit 3 · Supplier declined the order")
+  assert.equal(state.attentionLabel(state.orders[2]), "Refund in progress")
+  assert.equal(state.orders[0].attentionCount, 2)
+  assert.equal(state.attentionLabel({ attentionKind: "cancel" }), "Cancelled")
+  assert.equal(state.attentionLabel({ attentionKind: "package_rebook", attentionSeq: 2 }), "Visit 2 · Package booked another visit")
+  assert.equal(state.attentionLabel({ attentionKind: "refund", attentionPhase: "failed" }), "Refund failed")
+
+  controls.orderDetail = async () => ({
+    data: {
+      orderId: 1,
+      attentionEvents: [
+        {
+          eventId: 9,
+          kind: "supplier_reject",
+          seqNo: 3,
+          fulfillmentId: 44,
+          createdAt: "2026-12-05 10:00:00",
+        },
+      ],
+    },
+  })
+  const pagesBeforeClose = calls.pages.length
+  await state.openOrderDetail(state.orders[0])
+  assert.equal(state.detailRow.attentionEvents.length, 1)
+  assert.equal(state.detailRow.attentionEvents[0].fulfillmentId, 44)
+  assert.equal(state.attentionEventLabel(state.detailRow.attentionEvents[0]), "Visit 3 · Supplier declined the order")
+  assert.equal(state.orders[0].attentionUnread, false)
+  assert.equal(state.orders[0].attentionCount, 0)
+  state.closeOrderDetail()
+  await flush()
+  assert.equal(calls.pages.length, pagesBeforeClose + 1)
+})
+
+test("套餐分配可以不指定某一次上门", async (t) => {
+  const { state, calls, row } = await harness(t)
+  const order = row(1, {
+    packageOrder: true,
+    paymentStatus: 1,
+    fulfillmentList: [
+      { id: 11, seqNo: 1, serviceStatus: 1, scheduleStatus: 1 },
+      { id: 12, seqNo: 2, serviceStatus: 0, scheduleStatus: 1 },
+    ],
+  })
+  await state.openRecommendDialog(order)
+  assert.equal(state.recommendFulfillmentId, "all")
+  state.recommendSupplierId = 8
+  await state.submitRecommendSupplier()
+  assert.deepEqual(calls.assigns, [{ orderId: 100, supplierId: 8 }])
+
+  state.recommendFulfillmentId = 12
+  await state.submitRecommendSupplier()
+  assert.deepEqual(calls.assigns.at(-1), { orderId: 100, supplierId: 8, fulfillmentId: 12 })
+})
+
+test("供应商结算按整单和每一次履约展示，不把子服务拆成新单价", async (t) => {
+  const { state, row } = await harness(t)
+  const parsed = row(1, {
+    packageOrder: true,
+    fulfillmentList: [
+      { id: 11, seqNo: 1, spuName: "深度清洁", serviceStatus: 1 },
+    ],
+    packageView: {
+      packageItems: [{ skuId: 7, spuNameI18n: { zh: "深度清洁", en: "Deep clean" } }],
+    },
+    supplierSettlements: [{
+      supplierId: 8,
+      supplierName: "Clean Co",
+      supplierNo: "S-8",
+      supplierType: 1,
+      skuAmountWithTax: 90,
+      skuAmountWithoutTax: 90,
+      skuTaxAmount: 0,
+      addonAmountWithTax: 10,
+      addonAmountWithoutTax: 10,
+      addonTaxAmount: 0,
+      totalAmountWithTax: 100,
+      totalAmountWithoutTax: 100,
+      totalTaxAmount: 0,
+      items: [{
+        lineType: "sku",
+        quoteMode: 1,
+        quotePrice: 90,
+        quantity: 1,
+        amountWithTax: 90,
+        amountWithoutTax: 90,
+        taxAmount: 0,
+        formula: "quotePrice × quantity",
+      }, {
+        lineType: "attach",
+        quoteMode: 4,
+        quoteModeI18n: { en: "Per quantity", zh: "按数量" },
+        quantity: 2,
+        unitRate: 5,
+        amountWithTax: 10,
+        amountWithoutTax: 10,
+        taxAmount: 0,
+        formula: "quotePrice × quantity",
+      }],
+      visits: [
+        {
+          fulfillmentId: 11,
+          seqNo: 1,
+          totalTimes: 3,
+          skuId: 7,
+          skuAmountWithTax: 30,
+          skuAmountWithoutTax: 30,
+          skuTaxAmount: 0,
+          addonAmountWithTax: 3.33,
+          addonAmountWithoutTax: 3.33,
+          addonTaxAmount: 0,
+          amountWithTax: 33.33,
+          amountWithoutTax: 33.33,
+          taxAmount: 0,
+        },
+        {
+          fulfillmentId: null,
+          seqNo: 3,
+          totalTimes: 3,
+          skuId: 7,
+          skuAmountWithTax: 30,
+          skuAmountWithoutTax: 30,
+          skuTaxAmount: 0,
+          addonAmountWithTax: 3.34,
+          addonAmountWithoutTax: 3.34,
+          addonTaxAmount: 0,
+          amountWithTax: 33.34,
+          amountWithoutTax: 33.34,
+          taxAmount: 0,
+        },
+      ],
+    }],
+  })
+  const settlement = parsed.supplierSettlements[0]
+  assert.equal(settlement.supplierName, "Clean Co")
+  assert.match(settlement.supplierMeta, /S-8/)
+  assert.equal(settlement.total.withTax, "AED 100.00")
+  assert.equal(settlement.items[0].lineLabel, "Service")
+  assert.equal(settlement.items[0].quoteModeLabel, "Fixed price")
+  assert.equal(settlement.items[0].formula, "quotePrice × quantity")
+  assert.equal(settlement.items[1].lineLabel, "Add-on")
+  assert.equal(settlement.items[1].quoteModeLabel, "Per quantity")
+  assert.equal(settlement.visits.length, 2)
+  assert.equal(settlement.visits[0].scheduled, true)
+  assert.match(settlement.visits[0].title, /Visit 1 of 3/)
+  assert.equal(settlement.visits[0].total.withTax, "AED 33.33")
+  assert.equal(settlement.visits[1].scheduled, false)
+  assert.equal(settlement.visits[1].total.withTax, "AED 33.34")
+  assert.equal(settlement.visits[1].addon.withTax, "AED 3.34")
+  assert.match(descriptor.template.content, /settlementUnscheduled/)
+  assert.match(descriptor.template.content, /settlement\.visits/)
+
+  const cleared = state.normalizeOrderDetail({ orderId: 100, supplierSettlements: [] }, parsed)
+  assert.equal(cleared.supplierSettlements.length, 0)
 })

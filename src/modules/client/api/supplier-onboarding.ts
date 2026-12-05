@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { getClientLocale } from '@/modules/client/locales';
+import { getClientLocale, pickContentText } from '@/modules/client/locales';
 
 const clientBase = import.meta.env.VITE_CLIENT_API_BASE_URL || '/client-api';
 
@@ -59,13 +59,7 @@ export function isOtherService(option: Pick<ServiceCategoryOption, 'categoryId' 
 }
 
 export function serviceCategoryLabel(option: ServiceCategoryOption, locale: string) {
-  const names = option.nameI18n || {};
-  const keys = locale.startsWith('zh') ? ['zh-CN', 'zh', 'en', 'en-US'] : ['en', 'en-US', 'zh-CN', 'zh'];
-  for (const key of keys) {
-    const text = names[key];
-    if (typeof text === 'string' && text.trim()) return text.trim();
-  }
-  return option.categoryName || option.categoryId;
+  return pickContentText(option.nameI18n, locale, option.categoryName || option.categoryId);
 }
 
 export function categoryIdPayload(ids: string[]) {

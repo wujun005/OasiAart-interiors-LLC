@@ -4,13 +4,13 @@
       <button type="button" :aria-label="t('h5.common.back')" @click="router.back()">
         <van-icon name="arrow-left" />
       </button>
-      <h1>{{ t('client.cart.title') }}</h1>
       <button type="button" :aria-label="t('client.cart.browseServices')" @click="goServices">
         <van-icon name="apps-o" />
       </button>
     </header>
 
     <main class="h5-cart-main">
+      <h1>{{ t('client.cart.title') }}</h1>
       <section v-if="items.length" class="h5-cart-hero">
         <div>
           <h2>{{ t('client.cart.allItems') }}</h2>
@@ -112,6 +112,9 @@
         <p>{{ t('client.cart.empty.desc') }}</p>
         <button type="button" @click="goServices">{{ t('client.cart.browseServices') }}</button>
       </section>
+      <button v-if="!items.length && !isLoggedIn" class="h5-cart-sign-in" type="button" @click="ensureLogin">
+        {{ t('h5.cart.signIn') }}
+      </button>
     </main>
 
     <div class="h5-cart-dock">
@@ -130,15 +133,15 @@
           <dl>
             <div>
               <dt>{{ t('client.cart.subtotal') }}</dt>
-              <dd>{{ formatAed(subtotal) }}</dd>
+              <dd><bdi dir="ltr">{{ formatAed(subtotal) }}</bdi></dd>
             </div>
             <div>
               <dt>{{ t('client.cart.vat') }}</dt>
-              <dd>{{ formatAed(tax) }}</dd>
+              <dd><bdi dir="ltr">{{ formatAed(tax) }}</bdi></dd>
             </div>
             <div class="is-total">
               <dt>{{ t('client.cart.estimatedTotal') }}</dt>
-              <dd>{{ formatAed(total) }}</dd>
+              <dd><bdi dir="ltr">{{ formatAed(total) }}</bdi></dd>
             </div>
           </dl>
         </div>
@@ -242,11 +245,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { pickContentText } from '@/modules/client/locales/supported';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
 import fallbackImage from '@/assets/images/client/kv.png';
 import { useCart, type CartItem, type CartLocalizedText } from '@/modules/client/composables/useCart';
+import { useAuth } from '@/modules/h5/composables/useAuth';
 import { checkoutCart } from '@/modules/client/api';
 import CheckoutPromoRow from '@/modules/client/components/CheckoutPromoRow.vue';
 import { usePromoCode } from '@/modules/client/composables/usePromoCode';
@@ -262,6 +267,7 @@ import { formatServiceSchedule } from '@/modules/client/utils/order-date-time';
 const { t, locale } = useI18n({ useScope: 'global' });
 const router = useRouter();
 const route = useRoute();
+const { isLoggedIn } = useAuth();
 const checkoutVisible = ref(false);
 const checkoutPolicyAgreed = ref(false);
 const isCheckingOut = ref(false);
@@ -317,17 +323,8 @@ const promoNotice = computed(() => (
   promoDropped.value ? t('client.productDetail.booking.promoRemoved') : ''
 ));
 
-const pickLocalizedText = (value?: CartLocalizedText, fallback = '') => {
-  const source = value || {};
-  const preferred = locale.value === 'zh'
-    ? ['zh-CN', 'zh', 'en', 'en-US']
-    : ['en', 'en-US', 'zh-CN', 'zh'];
-  for (const lang of preferred) {
-    const text = source[lang];
-    if (typeof text === 'string' && text.trim()) return text.trim();
-  }
-  return Object.values(source).find((text) => typeof text === 'string' && text.trim()) || fallback;
-};
+const pickLocalizedText = (value?: CartLocalizedText, fallback = '') =>
+  pickContentText(value, locale.value, fallback);
 
 const itemTitle = (item: CartItem) => pickLocalizedText(item.titleI18n, t('client.cart.unnamedService'));
 const itemCategory = (item: CartItem) => item.packageId
@@ -462,7 +459,7 @@ const confirmCheckout = async () => {
       orderId: (result?.orderIds || []).join(', '),
       service: checkoutItems.value.length === 1 && checkoutItems.value[0]
         ? itemTitle(checkoutItems.value[0])
-        : (locale.value === 'zh' ? `${checkoutItems.value.length} 项家居服务` : `${checkoutItems.value.length} home services`),
+        : (locale.value.startsWith('ar') ? `${checkoutItems.value.length} خدمات منزلية` : locale.value === 'zh' ? `${checkoutItems.value.length} 项家居服务` : `${checkoutItems.value.length} home services`),
       scheduled: checkoutItems.value.length === 1 ? itemSchedule(checkoutItems.value[0]!) : '',
       amount: String(result?.totalAmount || payableTotal.value || ''),
     };
@@ -480,14 +477,14 @@ const confirmCheckout = async () => {
       window.location.href = approvalUrl;
       return;
     }
-    if (!clientSecret) throw new Error(locale.value === 'zh' ? '未获取到支付参数' : 'Missing payment parameters');
+    if (!clientSecret) throw new Error(locale.value.startsWith('ar') ? 'معلمات الدفع غير مكتملة' : locale.value === 'zh' ? '未获取到支付参数' : 'Missing payment parameters');
     checkoutVisible.value = false;
     stripeClientSecret.value = clientSecret;
     stripeCustomerSessionClientSecret.value = String(payment?.customerSessionClientSecret || '').trim();
     stripeVisible.value = true;
   } catch (error: any) {
     checkedOutItemIds.value = [];
-    showFailToast(error?.message || (locale.value === 'zh' ? '购物车结算失败' : 'Cart checkout failed'));
+    showFailToast(error?.message || (locale.value.startsWith('ar') ? 'فشل إتمام السلة' : locale.value === 'zh' ? '购物车结算失败' : 'Cart checkout failed'));
   } finally {
     isCheckingOut.value = false;
   }
@@ -505,7 +502,7 @@ const handlePaymentSuccess = async () => {
     console.warn('Payment succeeded but refreshing the cart failed:', error);
     void refreshCart();
   }
-  showSuccessToast(locale.value === 'zh' ? '支付成功' : 'Payment successful');
+  showSuccessToast(locale.value.startsWith('ar') ? 'تم الدفع بنجاح' : locale.value === 'zh' ? '支付成功' : 'Payment successful');
   window.setTimeout(() => void router.push({ name: 'h5-booking-success', query: checkoutSummary.value }), 2000);
 };
 
@@ -537,21 +534,12 @@ onMounted(async () => {
   min-height: 58px;
   flex-shrink: 0;
   padding: 0.375rem 0.875rem;
-  display: grid;
-  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
-  gap: 0.5rem;
+  display: flex;
+  justify-content: space-between;
   align-items: center;
   background: rgba(255, 255, 255, 0.94);
   border-bottom: 1px solid rgba(226, 232, 240, 0.9);
   backdrop-filter: blur(14px);
-}
-
-.h5-cart-topbar h1 {
-  margin: 0;
-  overflow-wrap: anywhere;
-  text-align: center;
-  color: var(--hourx-client-text);
-  font: 700 var(--hourx-client-size-card)/1.25 var(--hourx-client-heading-font);
 }
 
 .h5-cart-topbar button {
@@ -565,21 +553,31 @@ onMounted(async () => {
   font-size: 19px;
 }
 
+:dir(rtl) .h5-cart-topbar button:first-child :deep(.van-icon) {
+  transform: scaleX(-1);
+}
+
 .h5-cart-main {
   width: min(430px, 100%);
   margin: 0 auto;
-  padding: 16px 14px 24px;
+  padding: 16px 14px;
+}
+
+.h5-cart-main h1 {
+  margin: 0 0 20px;
+  color: var(--hourx-client-text);
+  font: 700 var(--hourx-client-size-page)/1.2 var(--hourx-client-heading-font);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
 .h5-cart-hero {
   min-height: 104px;
   padding: 17px 18px;
   border-radius: 22px;
-  background:
-    linear-gradient(125deg, rgba(25, 74, 124, 0.72), transparent 52%),
-    #05152b;
+  background: linear-gradient(110deg, #143754, #05152b);
   color: #fff;
-  box-shadow: 0 18px 35px rgba(5, 21, 43, 0.2);
+  box-shadow: 0 8px 24px rgba(5, 21, 43, 0.14);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -594,7 +592,7 @@ onMounted(async () => {
 .h5-cart-hero p {
   max-width: 250px;
   margin: 0;
-  color: rgba(255, 255, 255, 0.62);
+  color: rgba(255, 255, 255, 0.7);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -671,13 +669,14 @@ onMounted(async () => {
 .h5-cart-item {
   position: relative;
   min-width: 0;
-  padding: 14px 14px 14px 48px;
+  padding: 14px;
+  padding-inline-start: 48px;
   border: 1px solid transparent;
   border-radius: 20px;
   background: #fff;
   box-shadow: 0 8px 25px rgba(36, 52, 73, 0.07);
   display: grid;
-  grid-template-columns: clamp(3.75rem, 19vw, 5.875rem) minmax(0, 1fr);
+  grid-template-columns: 94px minmax(0, 1fr);
   gap: 13px;
   cursor: pointer;
   transition: border-color 180ms ease, box-shadow 180ms ease;
@@ -695,7 +694,7 @@ onMounted(async () => {
 
 .h5-cart-item__check {
   position: absolute;
-  left: 14px;
+  inset-inline-start: 14px;
   top: 50%;
   transform: translateY(-50%);
 }
@@ -762,7 +761,7 @@ onMounted(async () => {
   font-size: 14px;
   font-weight: 900;
   line-height: 1.35;
-  text-align: left;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 
@@ -890,7 +889,18 @@ onMounted(async () => {
   color: #fff;
   font-weight: 800;
 }
-.h5-cart-empty .h5-cart-empty__restore { margin-top: 9px; background: transparent; color: var(--hourx-client-text); }
+
+.h5-cart-sign-in {
+  display: block;
+  min-height: 44px;
+  margin: 12px auto 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--hourx-client-text);
+  font-weight: 700;
+}
 
 .h5-cart-dock {
   position: sticky;
@@ -901,11 +911,10 @@ onMounted(async () => {
 }
 
 .h5-cart-settlement {
-  padding: 0.625rem 0.75rem;
-  background: rgba(255, 255, 255, 0.97);
+  padding: 0.5625rem 0.75rem;
+  background: #fff;
   border-top: 1px solid #e5ebf2;
-  box-shadow: 0 -10px 28px rgba(5, 21, 43, 0.1);
-  backdrop-filter: blur(14px);
+  box-shadow: 0 -4px 12px rgba(5, 21, 43, 0.09);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -913,7 +922,7 @@ onMounted(async () => {
 }
 
 .h5-cart-settlement__select {
-  flex: 0 0 2.75rem;
+  flex: 0 0 3.375rem;
   min-height: 2.75rem;
   padding: 0;
   border: 0;
@@ -933,10 +942,15 @@ onMounted(async () => {
 
 .h5-cart-settlement__price {
   min-width: 0;
-  flex: 1 1 8.5rem;
+  flex: 1 1 7.25rem;
 }
 
-.h5-cart-settlement__price small { color: var(--hourx-client-muted); font-size: 0.6875rem; }
+.h5-cart-settlement__price small {
+  display: block;
+  color: var(--hourx-client-muted);
+  font-size: 0.625rem;
+  text-align: end;
+}
 .h5-cart-settlement__price dl {
   margin: 2px 0 0;
 }
@@ -944,34 +958,51 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   align-items: baseline;
-  gap: 0.25rem;
+  gap: 0.375rem;
   color: var(--hourx-client-muted);
   font-size: 0.6875rem;
   line-height: 1.35;
 }
-.h5-cart-settlement__price dt,
-.h5-cart-settlement__price dd { margin: 0; overflow-wrap: anywhere; }
-.h5-cart-settlement__price dd { color: #435168; font-weight: 700; text-align: end; }
+.h5-cart-settlement__price dt { margin: 0; overflow-wrap: break-word; }
+.h5-cart-settlement__price dd {
+  margin: 0;
+  color: #435168;
+  font-weight: 700;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 .h5-cart-settlement__price .is-total {
   margin-top: 1px;
   color: var(--hourx-client-text);
   font-size: 0.6875rem;
   font-weight: 800;
 }
-.h5-cart-settlement__price .is-total dd { color: var(--hourx-client-text); font-size: 0.875rem; }
+.h5-cart-settlement__price .is-total dd { color: var(--hourx-client-text); font-size: 0.8125rem; }
 
 .h5-cart-settlement__checkout {
-  min-width: 5rem;
+  flex: 0 0 6.75rem;
   min-height: 3rem;
   margin-inline-start: auto;
-  padding: 0.375rem 0.5rem;
+  padding: 0.5rem 0.625rem;
   border: 0;
   border-radius: 14px;
-  background: linear-gradient(135deg, #153b65, #05152b);
+  background: #0c284a;
   color: #fff;
   font-size: 0.875rem;
-  font-weight: 900;
-  box-shadow: 0 10px 20px rgba(5, 21, 43, 0.2);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 360px) {
+  .h5-cart-settlement__checkout {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 345px) {
+  .h5-cart-item {
+    grid-template-columns: 70px minmax(0, 1fr);
+  }
 }
 
 .h5-cart-settlement__checkout:disabled { opacity: 0.42; box-shadow: none; }

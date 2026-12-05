@@ -38,15 +38,15 @@
         </p>
         <div v-else-if="loadError" class="h5-orders-error" role="alert">
           <strong>{{
-            locale === "zh" ? "订单暂时无法加载" : "Unable to load orders"
+            locale.startsWith('ar') ? "تعذر تحميل الطلبات" : locale === "zh" ? "订单暂时无法加载" : "Unable to load orders"
           }}</strong>
           <span>{{
-            locale === "zh"
+            locale.startsWith('ar') ? "تحقق من الاتصال أو أعد المحاولة بعد قليل." : locale === "zh"
               ? "请检查网络或稍后重试。"
               : "Please check your connection or try again shortly."
           }}</span>
           <button type="button" @click="loadOrders">
-            {{ locale === "zh" ? "重试" : "Try Again" }}
+            {{ locale.startsWith('ar') ? "حاول مرة أخرى" : locale === "zh" ? "重试" : "Try Again" }}
           </button>
         </div>
         <p v-else-if="!orderCards.length" class="h5-orders-empty">
@@ -63,8 +63,7 @@
         >
           <header class="h5-order-card__head">
             <div class="h5-order-card__order-no">
-              <van-icon name="label-o" />
-              <span>{{ item.orderNo }}</span>
+              <span>{{ orderReferenceLabel }} {{ item.orderNo }}</span>
             </div>
             <span
               class="h5-order-card__badge"
@@ -81,18 +80,20 @@
               :alt="item.title"
             />
             <div class="h5-order-card__content">
-              <div class="h5-order-card__title-row">
-                <div class="h5-order-card__title-copy">
-                  <h3>{{ item.title }}</h3>
-                  <span
-                    class="h5-order-card__kind-badge"
-                    :class="`h5-order-card__kind-badge--${item.orderKind}`"
-                  >
-                    {{ item.orderKindText }}
-                  </span>
-                </div>
-                <strong>{{ item.amountText }}</strong>
+              <h3>{{ item.title }}</h3>
+              <p class="h5-order-card__kind">{{ item.orderKindText }}</p>
+              <ul v-if="item.packageServices.length" class="h5-order-card__services">
+                <li v-for="service in item.packageServices" :key="service.key">
+                  <b>{{ service.name }}</b>
+                  <span v-if="service.spec">{{ service.spec }}</span>
+                  <em>{{ service.timesText }}</em>
+                </li>
+              </ul>
+              <div v-if="!item.packageServices.length" class="h5-order-card__schedule">
+                <van-icon name="clock-o" aria-hidden="true" />
+                <span>{{ item.serviceTimeText }}</span>
               </div>
+              <strong v-if="item.amountText" class="h5-order-card__amount">{{ item.amountText }}</strong>
               <div
                 v-if="item.specText || item.addOnsText"
                 class="h5-order-card__selections"
@@ -110,10 +111,11 @@
 
           <div class="h5-order-card__meta">
             <div class="h5-order-card__meta-row">
-              <van-icon name="clock-o" />
+              <van-icon name="location-o" />
               <span>
-                <small>{{ item.scheduleLabel || t("client.orderList.serviceTime") }}</small>
-                <strong>{{ item.serviceTimeText }}</strong>
+                <small>{{ item.addressLabel || t("client.orderList.serviceAddress") }}</small>
+                <strong>{{ item.addressText }}</strong>
+                <em v-if="item.additionalNotes" class="h5-order-card__note">{{ t('client.orderList.additionalNotes') }}: {{ item.additionalNotes }}</em>
               </span>
             </div>
             <div class="h5-order-card__meta-row">
@@ -123,23 +125,7 @@
                 <strong>{{ item.createdTimeText }}</strong>
               </span>
             </div>
-            <div class="h5-order-card__meta-row">
-              <van-icon name="location-o" />
-              <span>
-                <small>{{ item.addressLabel || t("client.orderList.serviceAddress") }}</small>
-                <strong>{{ item.addressText }}</strong>
-                <em v-if="item.additionalNotes" class="h5-order-card__note">{{ t('client.orderList.additionalNotes') }}: {{ item.additionalNotes }}</em>
-              </span>
-            </div>
           </div>
-
-          <ul v-if="item.packageServices.length" class="h5-order-card__services">
-            <li v-for="service in item.packageServices" :key="service.key">
-              <b>{{ service.name }}</b>
-              <span v-if="service.spec">{{ service.spec }}</span>
-              <em>{{ service.timesText }}</em>
-            </li>
-          </ul>
 
           <div
             v-if="item.refundHandlingFeeText"
@@ -157,7 +143,15 @@
             <AddExtraServiceButton compact @click.stop="goAddAddons(item)" />
           </div>
 
-          <div v-if="item.showActions" class="h5-order-card__actions">
+          <div class="h5-order-card__actions">
+            <button
+              v-if="!item.canContinue"
+              type="button"
+              class="h5-order-card__btn h5-order-card__btn--ghost"
+              @click.stop="goDetail(item)"
+            >
+              {{ locale.startsWith("zh") ? "查看详情" : locale.startsWith("ar") ? "عرض التفاصيل" : "View details" }}
+            </button>
             <button
               v-if="item.canContinue"
               type="button"
@@ -165,7 +159,7 @@
               :disabled="isManageResolving"
               @click.stop="goContinueBooking(item)"
             >
-              {{ locale === "zh" ? "继续预订" : "Continue Booking" }}
+              {{ locale.startsWith('ar') ? "متابعة الحجز" : locale === "zh" ? "继续预订" : "Continue Booking" }}
             </button>
             <button
               v-if="item.canBookVisit"
@@ -173,23 +167,15 @@
               class="h5-order-card__btn h5-order-card__btn--primary"
               @click.stop="goBookVisit(item)"
             >
-              {{ locale === "zh" ? "预约上门" : "Book a visit" }}
+              {{ item.scheduleVisitLabel }}
             </button>
             <button
               v-if="item.canManage"
               type="button"
               class="h5-order-card__btn h5-order-card__btn--primary"
-              @click.stop="requestReschedule(item)"
+              @click.stop="manageBookingItem = item"
             >
-              {{ locale === "zh" ? "管理预订" : "Manage Booking" }}
-            </button>
-            <button
-              v-if="item.canManagePackage"
-              type="button"
-              class="h5-order-card__btn h5-order-card__btn--primary"
-              @click.stop="goDetail(item)"
-            >
-              {{ locale === "zh" ? "管理预订" : "Manage Booking" }}
+              {{ locale.startsWith('ar') ? "إدارة الحجز" : locale === "zh" ? "管理预订" : "Manage Booking" }}
             </button>
             <button
               v-if="item.canReview && !item.reviewed"
@@ -275,7 +261,7 @@
         <div class="h5-review-sheet__intro">
           <strong>{{ reviewForm.serviceName }}</strong>
           <span>{{
-            locale === "zh"
+            locale.startsWith('ar') ? `كيف كانت خدمة ${reviewForm.serviceName}؟` : locale === "zh"
               ? "这次服务体验怎么样？"
               : `How was your ${reviewForm.serviceName} service?`
           }}</span>
@@ -287,7 +273,7 @@
         </div>
         <div class="h5-review-sheet__field">
           <span>{{
-            locale === "zh" ? "你最满意什么？" : "WHAT DID YOU LIKE MOST?"
+            locale.startsWith('ar') ? "ما الذي أعجبك أكثر؟" : locale === "zh" ? "你最满意什么？" : "WHAT DID YOU LIKE MOST?"
           }}</span>
           <div class="h5-review-tags">
             <button
@@ -363,119 +349,23 @@
       />
     </van-popup>
 
-    <van-popup
-      v-model:show="reschedulePopupVisible"
-      class="h5-reschedule-popup"
-      round
-      position="bottom"
-      :close-on-click-overlay="!isRescheduleSubmitting"
-      :style="{ maxHeight: 'calc(100dvh - 16px)' }"
-    >
-      <div class="h5-review-sheet h5-reschedule-sheet">
-        <div class="h5-review-sheet__header">
-          <h3>{{ locale.startsWith("zh") ? "管理预订" : "Reschedule Booking" }}</h3>
-          <button
-            type="button"
-            :aria-label="locale.startsWith('zh') ? '关闭' : 'Close'"
-            :disabled="isRescheduleSubmitting"
-            @click="reschedulePopupVisible = false"
-          >
-            <van-icon name="cross" aria-hidden="true" />
-          </button>
-        </div>
-        <div class="h5-reschedule-sheet__summary">
-          <span>{{ rescheduleForm.serviceName }}</span>
-          <small>{{
-            locale.startsWith("zh") ? "当前安排" : "Current Appointment"
-          }}</small>
-          <strong>{{ rescheduleForm.currentSchedule }}</strong>
-        </div>
-        <div class="h5-reschedule-sheet__fields">
-          <div class="h5-reschedule-sheet__field">
-            <span id="h5-reschedule-date-label">{{
-              locale.startsWith("zh") ? "新的服务日期" : "New Service Date"
-            }}</span>
-            <button
-              type="button"
-              class="h5-reschedule-sheet__date"
-              aria-labelledby="h5-reschedule-date-label h5-reschedule-date-value"
-              :disabled="isRescheduleSubmitting"
-              @click="openRescheduleDatePicker"
-            >
-              <van-icon name="calendar-o" aria-hidden="true" />
-              <span id="h5-reschedule-date-value">{{ localizedRescheduleDate }}</span>
-              <van-icon name="arrow" aria-hidden="true" />
-            </button>
-          </div>
-          <label class="h5-reschedule-sheet__field">
-            <span>{{
-              locale.startsWith("zh") ? "新的服务时段" : "Available Time Slots"
-            }}</span>
-            <select
-              v-model.number="rescheduleForm.timeRange"
-              :disabled="isRescheduleSubmitting"
-              @mousedown="handleRescheduleTimeOpen"
-            >
-              <option :value="null" disabled>{{ rescheduleTimePlaceholder }}</option>
-              <option
-                v-for="slot in selectableRescheduleTimeOptions"
-                :key="slot.timeRange"
-                :value="slot.timeRange"
-                :disabled="!slot.available || slot.isCurrent"
-              >
-                {{ slot.time }}{{
-                  slot.isCurrent
-                    ? locale.startsWith("zh")
-                      ? "（当前时段）"
-                      : " (current slot)"
-                    : ""
-                }}
-              </option>
-            </select>
-          </label>
-        </div>
-        <p>
-          {{
-            locale.startsWith("zh")
-              ? "提交时会检查时段容量及服务开始前的时间限制。"
-              : "Availability and the minimum advance-time rule are checked when you submit."
-          }}
-        </p>
-        <div class="h5-reschedule-sheet__actions">
-          <button
-            class="h5-review-sheet__submit"
-            type="button"
-            :disabled="isRescheduleSubmitting || isRescheduleTimeLoading"
-            @click="submitReschedule"
-          >
-            {{
-              isRescheduleSubmitting
-                ? locale.startsWith("zh")
-                  ? "提交中…"
-                  : "Submitting…"
-                : locale.startsWith("zh")
-                  ? "确认改期"
-                  : "Request Reschedule"
-            }}
-          </button>
-          <button
-            class="h5-reschedule-sheet__cancel"
-            type="button"
-            :disabled="isRescheduleSubmitting"
-            @click="cancelFromManage"
-          >
-            {{ locale.startsWith("zh") ? "取消预订" : "Cancel Booking" }}
-          </button>
-        </div>
-      </div>
-    </van-popup>
-    <van-calendar
-      v-model:show="rescheduleDateCalendarVisible"
-      :title="locale.startsWith('zh') ? '新的服务日期' : 'New service date'"
-      :min-date="rescheduleDateMinDate"
-      :default-date="rescheduleDateDefaultDate"
-      :show-confirm="false"
-      @confirm="handleRescheduleDateConfirm"
+    <H5BookingRescheduleSheet
+      :view="reschedulePopupVisible ? 'reschedule' : manageBookingItem ? 'manage' : null"
+      :locale="locale"
+      :date="rescheduleForm.serviceTime"
+      :minimum-date="minRescheduleDate"
+      :time-range="rescheduleForm.timeRange"
+      :slots="selectableRescheduleTimeOptions"
+      :loading="isRescheduleTimeLoading"
+      :failed="rescheduleTimeFailed"
+      :submitting="isRescheduleSubmitting"
+      @close="closeBookingSheet"
+      @open-reschedule="rescheduleFromManage"
+      @open-refund="cancelFromManage"
+      @change-date="changeRescheduleDate"
+      @change-time="rescheduleForm.timeRange = $event"
+      @retry="fetchRescheduleAvailableTimes(true)"
+      @submit="submitReschedule"
     />
   </div>
 </template>
@@ -483,6 +373,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
+import { pickContentText } from "@/modules/client/locales/supported"
 import { useRoute, useRouter } from "vue-router"
 import { showFailToast, showSuccessToast } from "vant"
 import {
@@ -501,6 +392,8 @@ import {
   type RefundReasonRecord,
 } from "@/modules/client/api"
 import { useCart } from "@/modules/client/composables/useCart"
+import { buildPackageVisitProgress } from "@/modules/client/utils/package-visit-progress"
+import H5BookingRescheduleSheet from "../components/H5BookingRescheduleSheet.vue"
 import CancellationPolicyGate from "@/modules/client/components/CancellationPolicyGate.vue"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
@@ -510,6 +403,7 @@ import {
   formatServiceSchedule,
 } from "@/modules/client/utils/order-date-time"
 import {
+  customerOrderStatus,
   formatOrderAddOns,
   formatOrderSpecs,
 } from "@/modules/client/utils/order-localization"
@@ -550,12 +444,10 @@ type OrderCardView = {
   statusCode: 1 | 2 | 3 | 4
   rawOrderStatus: number | null
   title: string
-  orderKind: "package" | "regular"
   orderKindText: string
   amountText: string
   refundHandlingFeeText: string
   serviceTimeText: string
-  scheduleLabel?: string
   createdTimeText: string
   addressText: string
   addressLabel?: string
@@ -565,11 +457,10 @@ type OrderCardView = {
   statusText: string
   image: string
   reviewed: boolean
-  showActions: boolean
   canContinue: boolean
   canBookVisit: boolean
+  scheduleVisitLabel: string
   canManage: boolean
-  canManagePackage: boolean
   canAddAddons: boolean
   canReview: boolean
   canRebook: boolean
@@ -591,6 +482,7 @@ const fallbackImages = [
 ]
 
 const { t, locale } = useI18n({ useScope: "global" })
+const orderReferenceLabel = computed(() => locale.value.startsWith("zh") ? "预约编号" : locale.value.startsWith("ar") ? "مرجع الحجز" : "Booking Reference")
 const router = useRouter()
 const route = useRoute()
 const listKind = computed(() => orderListKind(route.query.kind))
@@ -638,6 +530,7 @@ const refundPopupVisible = ref(false)
 const isRefundSubmitting = ref(false)
 const reschedulePopupVisible = ref(false)
 const isRescheduleSubmitting = ref(false)
+const manageBookingItem = ref<OrderCardView | null>(null)
 const isManageResolving = ref(false)
 const cancelConfirmed = ref(false)
 const reviewForm = ref({
@@ -660,57 +553,26 @@ const refundReasonRecords = ref<RefundReasonRecord[]>([])
 const rescheduleForm = ref({
   orderNo: "",
   spuId: "",
-  serviceName: "",
-  currentSchedule: "",
   currentServiceDate: "",
   currentTimeText: "",
   serviceTime: "",
   timeRange: null as number | null,
-  item: null as OrderCardView | null,
 })
 const rescheduleAvailableTimeRecords = ref<AvailableTimeRecord[]>([])
 const isRescheduleTimeLoading = ref(false)
+const rescheduleTimeFailed = ref(false)
+let rescheduleTimeRequest = 0
 const lastLoadedRescheduleKey = ref("")
 const normalizeTimeSlot = (value: string) =>
   String(value || "")
     .replace(/\s/g, "")
     .replace(/[–—]/g, "-")
-const rescheduleDateCalendarVisible = ref(false)
 const minRescheduleDate = computed(() => {
   const today = new Date()
   const year = today.getFullYear()
   const month = String(today.getMonth() + 1).padStart(2, "0")
   const day = String(today.getDate()).padStart(2, "0")
   return `${year}-${month}-${day}`
-})
-const rescheduleDateMinDate = computed(() => {
-  const parsed = new Date(`${minRescheduleDate.value}T00:00:00`)
-  return Number.isNaN(parsed.getTime()) ? new Date() : parsed
-})
-const rescheduleDateDefaultDate = computed(() => {
-  const parsed = new Date(`${rescheduleForm.value.serviceTime}T00:00:00`)
-  if (Number.isNaN(parsed.getTime())) return rescheduleDateMinDate.value
-  return parsed.getTime() < rescheduleDateMinDate.value.getTime()
-    ? rescheduleDateMinDate.value
-    : parsed
-})
-const localizedRescheduleDate = computed(() => {
-  const matched = /^(\d{4})-(\d{2})-(\d{2})$/.exec(
-    rescheduleForm.value.serviceTime,
-  )
-  if (!matched)
-    return locale.value.startsWith("zh")
-      ? "请选择新的服务日期"
-      : "Choose a new service date"
-  const [, year, month, day] = matched
-  if (locale.value.startsWith("zh"))
-    return `${year}年${Number(month)}月${Number(day)}日`
-  return new Intl.DateTimeFormat("en-AE", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))))
 })
 const selectableRescheduleTimeOptions = computed(() =>
   rescheduleAvailableTimeRecords.value
@@ -740,18 +602,6 @@ const selectableRescheduleTimeOptions = computed(() =>
       } => Boolean(item),
     ),
 )
-const rescheduleTimePlaceholder = computed(() => {
-  if (!rescheduleForm.value.serviceTime)
-    return locale.value.startsWith("zh")
-      ? "请先选择日期"
-      : "Select a date to check available times."
-  if (isRescheduleTimeLoading.value)
-    return locale.value.startsWith("zh") ? "时间加载中…" : "Loading times…"
-  if (!selectableRescheduleTimeOptions.value.length)
-    return locale.value.startsWith("zh") ? "暂无可选时间" : "No available times"
-  return locale.value.startsWith("zh") ? "请选择时段" : "Select a time slot"
-})
-
 const fetchRescheduleAvailableTimes = async (force = false) => {
   const serviceTime = rescheduleForm.value.serviceTime.trim()
   const spuId = rescheduleForm.value.spuId.trim()
@@ -763,61 +613,51 @@ const fetchRescheduleAvailableTimes = async (force = false) => {
     rescheduleAvailableTimeRecords.value.length
   )
     return
+  const request = ++rescheduleTimeRequest
   isRescheduleTimeLoading.value = true
+  rescheduleTimeFailed.value = false
   try {
     const payload = await getAvailableSelectTime({
       spuId: Number.isFinite(Number(spuId)) ? Number(spuId) : spuId,
       serviceTime,
     })
+    if (request !== rescheduleTimeRequest) return
     rescheduleAvailableTimeRecords.value = Array.isArray(payload) ? payload : []
     lastLoadedRescheduleKey.value = cacheKey
   } catch (error) {
+    if (request !== rescheduleTimeRequest) return
+    rescheduleTimeFailed.value = true
     console.error("load reschedule available time failed:", error)
     rescheduleAvailableTimeRecords.value = []
     lastLoadedRescheduleKey.value = ""
   } finally {
-    isRescheduleTimeLoading.value = false
+    if (request === rescheduleTimeRequest) isRescheduleTimeLoading.value = false
   }
 }
 
-const openRescheduleDatePicker = () => {
-  rescheduleDateCalendarVisible.value = true
-}
-
-const handleRescheduleDateConfirm = (date: Date) => {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  rescheduleForm.value.serviceTime = `${year}-${month}-${day}`
+const changeRescheduleDate = (date: string) => {
+  if (date === rescheduleForm.value.serviceTime) return
+  rescheduleForm.value.serviceTime = date
   rescheduleForm.value.timeRange = null
   rescheduleAvailableTimeRecords.value = []
   lastLoadedRescheduleKey.value = ""
-  rescheduleDateCalendarVisible.value = false
   void fetchRescheduleAvailableTimes(true)
 }
 
-const handleRescheduleTimeOpen = () => {
-  if (!rescheduleForm.value.serviceTime) {
-    showFailToast(
-      locale.value.startsWith("zh")
-        ? "请先选择新的服务日期"
-        : "Select a new service date first",
-    )
-    return
-  }
-  void fetchRescheduleAvailableTimes()
-}
-
 const reviewRatingLabel = computed(() => {
-  const labels = locale.value.startsWith("zh")
-    ? ["", "较差", "一般", "满意", "很好", "非常满意"]
-    : ["", "Poor", "Fair", "Good", "Very good", "Excellent"]
+  const labels = locale.value.startsWith("ar")
+    ? ["", "ضعيف", "مقبول", "جيد", "جيد جداً", "ممتاز"]
+    : locale.value.startsWith("zh")
+      ? ["", "较差", "一般", "满意", "很好", "非常满意"]
+      : ["", "Poor", "Fair", "Good", "Very good", "Excellent"]
   return labels[Math.round(reviewForm.value.rating)] || ""
 })
 const reviewTagOptions = computed(() =>
-  locale.value.startsWith("zh")
-    ? ["准时到达", "服务专业", "沟通顺畅", "细致认真", "物有所值"]
-    : [
+  locale.value.startsWith("ar")
+    ? ["في الموعد", "خدمة احترافية", "تواصل ممتاز", "اهتمام بالتفاصيل", "قيمة جيدة"]
+    : locale.value.startsWith("zh")
+      ? ["准时到达", "服务专业", "沟通顺畅", "细致认真", "物有所值"]
+      : [
         "On time",
         "Professional",
         "Great communication",
@@ -885,25 +725,8 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null
 let pendingActionHandled = false
 let loadRequestId = 0
 
-const preferredLangs = computed(() =>
-  locale.value.startsWith("zh")
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"],
-)
-
-const pickI18nValue = (data?: I18nMap, fallback = "") => {
-  const valueMap = data || {}
-  for (const lang of preferredLangs.value) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  return typeof firstValue === "string" ? firstValue.trim() : fallback
-}
+const pickI18nValue = (data?: I18nMap, fallback = "") =>
+  pickContentText(data, locale.value, fallback)
 
 const ensureRefundReasons = async () => {
   if (refundReasonRecords.value.length) return
@@ -1034,17 +857,6 @@ const getStatusCode = (record: OrderListRecord): 1 | 2 | 3 | 4 => {
   return 4
 }
 
-const getOrderStatusText = (rawStatus: number | null, fallbackText: string) => {
-  if (rawStatus === 0) return t("client.orderList.statusUnpaid")
-  if (rawStatus === 1) return t("client.orderList.statusConfirmed")
-  if (rawStatus === 2) return t("client.orderList.statusCompleted")
-  if (rawStatus === 3) return t("client.orderList.statusCanceled")
-  if (rawStatus === 4) return t("client.orderList.statusRefunding")
-  if (rawStatus === 5) return t("client.orderList.statusRefunded")
-  if (rawStatus === 6) return t("client.orderList.statusRefundRejected")
-  return fallbackText || t("client.orderList.statusUnknown")
-}
-
 const matchesSelectedStatus = (rawStatus: number | null) => {
   if (selectedStatus.value === "ACTIVE") return rawStatus === 1
   return [2, 3, 4, 5, 6].includes(rawStatus ?? -1)
@@ -1108,10 +920,8 @@ const orderCards = computed<OrderCardView[]>(() =>
     .map((item, index) => {
       const statusCode = getStatusCode(item)
       const orderStatus = getRawOrderStatus(item)
-      const statusText = getOrderStatusText(
-        orderStatus,
-        normalizeStatusText(item),
-      )
+      const statusText = customerOrderStatus(item, orderStatus, locale.value)?.label
+        ?? normalizeStatusText(item)
       const specSelections = Array.isArray(item.specSelections)
         ? item.specSelections
             .map((selection) => ({
@@ -1151,6 +961,13 @@ const orderCards = computed<OrderCardView[]>(() =>
             ),
           }))
         : []
+      const canBookVisit = isPackage && orderStatus === 1 && packageStillValid(item) && packageHasRemainingVisit(item)
+      const nextVisit = canBookVisit ? buildPackageVisitProgress(item.packageItems, item.fulfillmentList, true).next : null
+      const scheduleVisitLabel = locale.value.startsWith("zh")
+        ? nextVisit === null ? "预约上门" : `预约第 ${nextVisit} 次`
+        : locale.value.startsWith("ar")
+          ? nextVisit === null ? "جدولة زيارة" : `جدولة الزيارة ${nextVisit}`
+          : nextVisit === null ? "Schedule a visit" : `Schedule Visit ${nextVisit}`
       return {
         orderId: String(item.orderId ?? ""),
         orderNo: String(item.orderNo || `order-${index + 1}`),
@@ -1167,7 +984,6 @@ const orderCards = computed<OrderCardView[]>(() =>
               String(item.spuName || "").trim() ||
                 t("client.orderList.unknownService"),
             ),
-        orderKind: isPackage ? "package" : "regular",
         orderKindText: isPackage
           ? t("client.orderList.packageOrder")
           : t("client.orderList.regularOrder"),
@@ -1176,9 +992,7 @@ const orderCards = computed<OrderCardView[]>(() =>
           orderStatus === 5 ? formatAmount(item.refundHandlingFee, "") : "",
         serviceTimeText: isPackage
           ? packageServices.length
-            ? t("client.orderList.packageServiceCount", {
-                count: packageServices.length,
-              })
+            ? t("client.orderList.packageServiceCount", packageServices.length)
             : Number.isFinite(remainingVisits) && Number.isFinite(totalVisits)
               ? t("client.home.packages.remaining", {
                   remaining: remainingVisits,
@@ -1190,11 +1004,6 @@ const orderCards = computed<OrderCardView[]>(() =>
               locale.value,
               t("client.orderList.notProvided"),
             ),
-        scheduleLabel: isPackage
-          ? packageServices.length
-            ? t("client.orderList.packageServices")
-            : t("client.home.packages.remainingLabel")
-          : undefined,
         createdTimeText: formatCreatedAt(
           item.createTime,
           locale.value,
@@ -1222,18 +1031,11 @@ const orderCards = computed<OrderCardView[]>(() =>
           fallbackImages[0] ||
           "",
         reviewed: item.reviewed === true,
-        canAddAddons: canAddPaidOrderAddons(item, orderStatus),
-        showActions:
-          [0, 1, 2, 3, 4, 5].includes(orderStatus ?? -1) ||
-          canAddPaidOrderAddons(item, orderStatus),
+        canAddAddons: canAddPaidOrderAddons(item, orderStatus, item.serviceDateTime),
         canContinue: orderStatus === 0,
-        canBookVisit:
-          isPackage &&
-          orderStatus === 1 &&
-          packageStillValid(item) &&
-          packageHasRemainingVisit(item),
+        canBookVisit,
+        scheduleVisitLabel,
         canManage: orderStatus === 1 && !isPackage,
-        canManagePackage: orderStatus === 1 && isPackage,
         canReview: orderStatus === 2 || orderStatus === 3,
         canRebook: !isPackage && [2, 3, 4, 5].includes(orderStatus ?? -1),
         specSelections,
@@ -1351,11 +1153,8 @@ const loadOrders = async () => {
         pendingActionHandled = true
         if (requestedAction === "review") openReview(target)
         else if (requestedAction === "cancel") void openRefund(target)
-        else if (
-          requestedAction === "reschedule" ||
-          requestedAction === "manage-booking"
-        )
-          void requestReschedule(target)
+        else if (requestedAction === "reschedule") requestReschedule(target)
+        else if (requestedAction === "manage-booking") manageBookingItem.value = target
         else if (requestedAction === "manage") void goContinueBooking(target)
       }
     }
@@ -1445,7 +1244,7 @@ const goContinueBooking = async (item: OrderCardView) => {
   }
   if (!orderId) {
     showFailToast(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "تعذر العثور على هذا الطلب للدفع. حدّث الصفحة ثم أعد المحاولة." : locale.value.startsWith("zh")
         ? "未查询到订单主键，请刷新后重试"
         : "Unable to find this order for payment. Please refresh and try again.",
     )
@@ -1491,17 +1290,15 @@ const requestReschedule = (item: OrderCardView) => {
   const rawSchedule = String(item.record.serviceDateTime || "").trim()
   const dateMatch = /\d{4}-\d{2}-\d{2}/.exec(rawSchedule)
   const timeMatch = /(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})/.exec(rawSchedule)
+  const currentServiceDate = dateMatch?.[0] || ""
   const timeText = timeMatch ? `${timeMatch[1]}-${timeMatch[2]}` : ""
   rescheduleForm.value = {
     orderNo: item.orderNo,
     spuId: item.spuId,
-    serviceName: item.title,
-    currentSchedule: item.serviceTimeText,
-    currentServiceDate: dateMatch?.[0] || "",
+    currentServiceDate,
     currentTimeText: timeText,
-    serviceTime: dateMatch?.[0] || "",
+    serviceTime: currentServiceDate >= minRescheduleDate.value ? currentServiceDate : minRescheduleDate.value,
     timeRange: null,
-    item,
   }
   rescheduleAvailableTimeRecords.value = []
   lastLoadedRescheduleKey.value = ""
@@ -1509,9 +1306,19 @@ const requestReschedule = (item: OrderCardView) => {
   void fetchRescheduleAvailableTimes(true)
 }
 
-const cancelFromManage = () => {
-  const item = rescheduleForm.value.item
+const closeBookingSheet = () => {
+  manageBookingItem.value = null
   reschedulePopupVisible.value = false
+}
+const rescheduleFromManage = () => {
+  const item = manageBookingItem.value
+  if (!item) return
+  manageBookingItem.value = null
+  requestReschedule(item)
+}
+const cancelFromManage = () => {
+  const item = manageBookingItem.value
+  closeBookingSheet()
   if (item) void openRefund(item)
 }
 
@@ -1519,7 +1326,7 @@ const submitReschedule = async () => {
   if (isRescheduleSubmitting.value) return
   if (!rescheduleForm.value.serviceTime) {
     showFailToast(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر تاريخ خدمة جديد" : locale.value.startsWith("zh")
         ? "请选择新的服务日期"
         : "Select a new service date",
     )
@@ -1527,7 +1334,7 @@ const submitReschedule = async () => {
   }
   if (!rescheduleForm.value.timeRange) {
     showFailToast(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر فترة زمنية جديدة" : locale.value.startsWith("zh")
         ? "请选择新的服务时段"
         : "Select a new time slot",
     )
@@ -1538,7 +1345,7 @@ const submitReschedule = async () => {
   )
   if (selectedSlot?.isCurrent) {
     showFailToast(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "اختر فترة مختلفة عن الموعد الحالي" : locale.value.startsWith("zh")
         ? "请选择不同于当前安排的新时段"
         : "Choose a time slot different from the current schedule",
     )
@@ -1553,13 +1360,13 @@ const submitReschedule = async () => {
     })
     reschedulePopupVisible.value = false
     showSuccessToast(
-      locale.value.startsWith("zh") ? "服务时间已更新" : "Service rescheduled",
+      locale.value.startsWith('ar') ? "تمت إعادة جدولة الخدمة" : locale.value.startsWith("zh") ? "服务时间已更新" : "Service rescheduled",
     )
     await loadOrders()
   } catch (error: any) {
     showFailToast(
       error?.message ||
-        (locale.value.startsWith("zh")
+        (locale.value.startsWith('ar') ? "تعذرت إعادة الجدولة. يرجى اختيار وقت آخر." : locale.value.startsWith("zh")
           ? "改期失败，请重新选择服务时间"
           : "Unable to reschedule. Please choose another time."),
     )
@@ -1626,14 +1433,8 @@ const submitReview = async () => {
   }
 }
 
-const localizedReason = (value?: Record<string, string>) => {
-  if (!value) return ""
-  const preferred = locale.value.startsWith("zh")
-    ? ["zh-CN", "zh", "en"]
-    : ["en", "en-US", "zh"]
-  for (const key of preferred) if (value[key]) return value[key]
-  return Object.values(value).find(Boolean) || ""
-}
+const localizedReason = (value?: Record<string, string>) =>
+  value ? pickContentText(value, locale.value) : ""
 
 const openRefund = async (item: OrderCardView) => {
   try {
@@ -1644,7 +1445,7 @@ const openRefund = async (item: OrderCardView) => {
     if (!check?.canRefund && !check?.canCancelWithoutRefund) {
       showFailToast(
         localizedReason(check?.cannotRefundReason) ||
-          (locale.value === "zh"
+          (locale.value.startsWith('ar') ? "لا يمكن إلغاء هذا الحجز حالياً" : locale.value === "zh"
             ? "该订单当前不可取消"
             : "This booking cannot currently be cancelled"),
       )
@@ -1654,7 +1455,7 @@ const openRefund = async (item: OrderCardView) => {
       ? await getOrderRefundAmount(item.orderNo)
       : null
     if (check.canRefund && !refundAmount) {
-      throw new Error(locale.value === "zh" ? "无法获取退款金额" : "Unable to load refund amount")
+      throw new Error(locale.value.startsWith('ar') ? "تعذر تحميل مبلغ الاسترداد" : locale.value === "zh" ? "无法获取退款金额" : "Unable to load refund amount")
     }
     refundForm.value = {
       orderNo: item.orderNo,
@@ -1671,7 +1472,7 @@ const openRefund = async (item: OrderCardView) => {
   } catch (error: any) {
     showFailToast(
       error?.message ||
-        (locale.value === "zh"
+        (locale.value.startsWith('ar') ? "تعذر التحقق من إمكانية الإلغاء" : locale.value === "zh"
           ? "无法检查取消资格"
           : "Unable to check cancellation eligibility"),
     )
@@ -1695,7 +1496,7 @@ const submitRefund = async () => {
   }
   if (selectedReason.remarkRequired && !refundReasonRemark) {
     showFailToast(
-      locale.value.startsWith("zh")
+      locale.value.startsWith('ar') ? "يرجى إخبارنا بسبب طلب الاسترداد" : locale.value.startsWith("zh")
         ? "请填写退款原因说明"
         : "Please tell us why you are requesting a refund",
     )
@@ -1774,8 +1575,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
-@use '../../client/style/booking-schedule' as schedule;
-
 .h5-orders-page {
   min-height: 100vh;
   background: var(--hourx-client-canvas);
@@ -1893,34 +1692,32 @@ onBeforeUnmount(() => {
 }
 
 .h5-order-card__services {
-  margin: 10px 0 0;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .h5-order-card__services li {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--hourx-client-canvas);
+  overflow-wrap: anywhere;
 }
 
 .h5-order-card__services b {
   color: rgba(15, 23, 42, 0.86);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .h5-order-card__services span,
 .h5-order-card__services em {
   color: rgba(15, 23, 42, 0.56);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 11px;
+  line-height: 1.35;
   font-style: normal;
 }
 
@@ -2033,13 +1830,13 @@ onBeforeUnmount(() => {
 
 .h5-order-card__badge {
   min-width: 54px;
-  max-width: 100%;
+  max-width: min(8.75rem, 100%);
   min-height: 1.375rem;
-  border-radius: 8px;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.25rem 0.5rem;
+  padding: 0.25rem 0.625rem;
   font-size: 10px;
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -2067,15 +1864,15 @@ onBeforeUnmount(() => {
 }
 
 .h5-order-card__body {
-  margin-top: 12px;
+  margin-top: 14px;
   display: flex;
   gap: 12px;
 }
 
 .h5-order-card__image {
-  width: 64px;
-  height: 64px;
-  border-radius: 10px;
+  width: 68px;
+  height: 76px;
+  border-radius: 8px;
   object-fit: cover;
   flex-shrink: 0;
 }
@@ -2085,64 +1882,44 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.h5-order-card__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.35rem 0.625rem;
-}
-
-.h5-order-card__title-copy {
-  min-width: 0;
-  flex: 1 1 8rem;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 7px;
-}
-
-.h5-order-card__title-row h3 {
+.h5-order-card__content h3 {
   margin: 0;
   color: var(--hourx-client-text);
-  font-size: 1.0625rem;
-  line-height: 1.3;
+  font-size: 0.875rem;
+  line-height: 1.4;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.h5-order-card__kind-badge {
-  min-height: 19px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  font-size: 9px;
-  line-height: 1;
-  font-weight: 800;
-  white-space: nowrap;
+.h5-order-card__kind {
+  margin: 4px 0 0;
+  color: var(--hourx-client-muted);
+  font-size: 0.625rem;
+  line-height: 1.4;
 }
 
-.h5-order-card__kind-badge--package {
-  border-color: rgba(183, 125, 31, 0.2);
-  background: #fbf1df;
-  color: #9a6510;
-}
-
-.h5-order-card__kind-badge--regular {
-  border-color: rgba(71, 92, 117, 0.12);
-  background: #eef3f7;
-  color: #52657a;
-}
-
-.h5-order-card__title-row strong {
-  max-width: 100%;
+.h5-order-card__amount {
+  display: block;
+  margin-top: 7px;
   color: var(--hourx-client-text);
-  font-size: var(--hourx-client-size-card);
+  font-size: 0.9375rem;
   line-height: 1.3;
-  font-weight: 700;
+  font-weight: 800;
   overflow-wrap: anywhere;
+}
+.h5-order-card__schedule {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 5px;
+  color: var(--hourx-client-muted);
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+}
+.h5-order-card__schedule :deep(.van-icon) {
+  flex: none;
+  margin-top: 2px;
+  font-size: 0.8125rem;
 }
 
 .h5-order-card__meta {
@@ -2232,11 +2009,8 @@ onBeforeUnmount(() => {
 }
 
 .h5-order-card__actions {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--hourx-client-border);
+  margin-top: 14px;
   display: flex;
-  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
 }
@@ -2246,12 +2020,14 @@ onBeforeUnmount(() => {
 }
 
 .h5-order-card__btn {
-  min-width: 46px;
-  min-height: 36px;
+  flex: 1 1 7rem;
+  min-width: 0;
+  min-height: 44px;
   border-radius: 10px;
   font-size: var(--hourx-client-size-label);
   font-weight: 600;
   padding: 0 10px;
+  overflow-wrap: anywhere;
 }
 
 .h5-order-card__btn--ghost {
@@ -2353,117 +2129,6 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.h5-reschedule-sheet {
-  max-width: 32rem;
-  margin-inline: auto;
-  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
-}
-.h5-reschedule-sheet .h5-review-sheet__header {
-  gap: 0.75rem;
-}
-.h5-reschedule-sheet .h5-review-sheet__header h3 {
-  font-size: clamp(1.25rem, 5vw, 1.625rem);
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-.h5-reschedule-sheet .h5-review-sheet__header button {
-  display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  flex: none;
-  place-items: center;
-  padding: 0;
-  border-radius: 50%;
-  background: #f1f5f9;
-}
-.h5-reschedule-sheet__summary {
-  margin-top: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 15px;
-  border: 1px solid #dbe8f5;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #edf5ff, #f9fbfe);
-  overflow-wrap: anywhere;
-}
-.h5-reschedule-sheet__summary span {
-  color: #05152b;
-  font-size: 15px;
-  font-weight: 800;
-}
-.h5-reschedule-sheet__summary small {
-  margin-top: 4px;
-  color: #64748b;
-  font-size: 11px;
-}
-.h5-reschedule-sheet__summary strong {
-  color: #1769c2;
-  font-size: 13px;
-}
-.h5-reschedule-sheet__fields {
-  display: grid;
-  gap: 0.75rem;
-  margin-top: 1rem;
-}
-.h5-reschedule-sheet__field {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-.h5-reschedule-sheet__field > span {
-  color: #334155;
-  font-size: 0.8125rem;
-  font-weight: 800;
-}
-.h5-reschedule-sheet__field select,
-.h5-reschedule-sheet__date {
-  @include schedule.control;
-}
-.h5-reschedule-sheet__field select {
-  @include schedule.select-indicator;
-}
-.h5-reschedule-sheet__date {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.625rem;
-  text-align: start;
-}
-.h5-reschedule-sheet__date :deep(.van-icon) {
-  color: #526176;
-}
-.h5-reschedule-sheet__date span {
-  overflow-wrap: anywhere;
-}
-.h5-reschedule-sheet > p {
-  margin: 13px 0 0;
-  color: #64748b;
-  font-size: 0.75rem;
-  line-height: 1.55;
-}
-.h5-reschedule-sheet__actions {
-  margin-top: 1rem;
-  display: grid;
-  gap: 0.25rem;
-}
-.h5-reschedule-sheet__actions .h5-review-sheet__submit {
-  @include schedule.primary-action;
-  margin: 0;
-  border-radius: 0.625rem;
-}
-.h5-reschedule-sheet__cancel {
-  justify-self: center;
-  min-height: 2.75rem;
-  padding: 0.25rem 0.75rem;
-  border: 0;
-  background: transparent;
-  color: #526176;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
 .h5-review-sheet__header {
   display: flex;
   align-items: center;

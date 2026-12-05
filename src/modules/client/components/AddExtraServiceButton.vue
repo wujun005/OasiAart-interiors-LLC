@@ -14,7 +14,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="5" /><path d="M12 8v8M8 12h8" /></svg>
     </span>
     <span class="addon-entry__copy">
-      <strong>{{ t('client.orderList.addExtra') }}</strong>
+      <strong>{{ t('client.orderAddons.entryTitle') }}</strong>
       <small>{{ t('client.orderAddons.entryHint') }}</small>
     </span>
     <span class="addon-entry__action" aria-hidden="true">

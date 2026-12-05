@@ -55,6 +55,7 @@ const loadModule = (path, context = {}) => {
 const i18n = loadModule("src/modules/admin/utils/i18n.ts")
 const supplierMap = loadModule("src/modules/admin/utils/supplierMap.ts", { URL })
 const serviceDay = loadModule("src/modules/admin/utils/serviceDay.ts")
+const completionEvidence = loadModule("src/modules/admin/utils/completion-evidence.ts")
 const messages = Object.fromEntries(
   ["en", "zh"].map((language) => [
     language,
@@ -199,6 +200,12 @@ async function harness(t, overrides = {}) {
       if (name === "@/modules/admin/utils/supplierMap") return supplierMap
       if (name === "@/modules/admin/utils/serviceDay") return serviceDay
       if (name === "@/modules/admin/utils/supplier-mine") return mineExports
+      if (name === "@/modules/admin/components/SupplierRescheduleNotice.vue") {
+        return { default: { render: () => null } }
+      }
+      if (name === "@/modules/admin/components/CompletionEvidenceGallery.vue") return { default: {} }
+      if (name === "@/modules/admin/components/CompletionEvidenceEditor.vue") return { default: {} }
+      if (name === "@/modules/admin/utils/completion-evidence") return completionEvidence
       throw new Error(`Unexpected dependency: ${name}`)
     },
   })
@@ -226,6 +233,10 @@ test("the real H5 SFC template, scoped styles and guarded action layout compile 
   assert.match(
     descriptor.template.content,
     /<footer class="staff-detail__foot"[^>]*>[\s\S]*canAct\(order, 0\)[\s\S]*canAct\(order, 4\)[\s\S]*canAct\(order, 3\)[\s\S]*canAct\(order, 1\)/,
+  )
+  assert.match(
+    descriptor.template.content,
+    /:disabled="action\.uploading \|\| !actionEvidenceReady" @click="submitAction"/,
   )
   const css = descriptor.styles.map((style) => style.content).join("\n")
   assert.match(css, /\.staff-detail__foot\s*\{[^}]*position:\s*fixed/)
@@ -306,6 +317,36 @@ test("a failed detail is non-actionable and retry is the only way back", async (
   assert.equal(state.detailReady, true)
   assert.equal(state.order.orderId, 501)
   assert.equal(state.canAct(state.order, 0), true)
+})
+
+test("a read reschedule uses the visit's updated slot and keeps acceptance", async (t) => {
+  const previous = orderRow({
+    serviceDate: "Saturday, 5 Dec 2026",
+    serviceTime: "19:30–20:30",
+    rescheduled: true,
+    rescheduleRead: false,
+  })
+  const { state } = await harness(t, {
+    detail: async () => ({
+      data: {
+        ...previous,
+        supplierStage: "UPCOMING",
+        serviceStatus: 4,
+        rescheduleRead: true,
+        previousServiceDate: previous.serviceDate,
+        previousServiceTime: previous.serviceTime,
+        serviceDate: "Tuesday, 1 Dec 2026",
+        serviceTime: "20:00–21:00",
+      },
+    }),
+  })
+  await state.openDetail(previous)
+  assert.equal(state.visitRescheduled, true)
+  assert.equal(state.order.serviceDate, "Tuesday, 1 Dec 2026")
+  assert.equal(state.order.serviceTime, "20:00–21:00")
+  assert.equal(state.order.previousServiceTime, "19:30–20:30")
+  assert.equal(state.canAct(state.order, 0), false)
+  assert.equal(state.canAct(state.order, 4), true)
 })
 
 test("cancellation wins over labels and all service states map deliberately", async (t) => {
@@ -460,6 +501,7 @@ test("the shared action lock prevents duplicate confirmation and writes", async 
   await state.openDetail(arrivalRow)
   state.openAction(state.order, "arrive")
   assert.equal(state.action.open, true)
+  await state.addPhotos(fileEvent([imageFile("arrival.jpg", "image/jpeg")]))
   const arrival = deferred()
   controls.arrive = () => arrival.promise
   const firstSubmit = state.submitAction()
@@ -468,13 +510,63 @@ test("the shared action lock prevents duplicate confirmation and writes", async 
   assert.equal(state.action.saving, true)
   assert.equal(state.actionBusy, true)
   assert.equal(calls.arrives.length, 1)
-  assert.deepEqual(calls.arrives[0].photos, [])
+  assert.deepEqual(calls.arrives[0].photos, ["https://files.test/arrival.jpg"])
   assert.equal(calls.arrives[0].remark, null)
   arrival.resolve({ data: true })
   await Promise.all([firstSubmit, duplicateSubmit])
   assert.equal(calls.arrives.length, 1)
   assert.equal(calls.completes.length, 0)
   assert.equal(state.actionBusy, false)
+})
+
+test("arrival still requires one photo with an optional note", async (t) => {
+  const { state, calls, controls, locale } = await harness(t)
+  locale.value = "zh"
+  const row = orderRow({ serviceStatus: 3, supplierStage: "IN_PROGRESS" })
+  controls.detail = async () => ({ data: row })
+  await state.openDetail(row)
+  state.openAction(state.order, "arrive")
+  await state.submitAction()
+  assert.equal(calls.arrives.length, 0)
+  assert.match(calls.messages.at(-1).message, /到达照片/)
+  const photo = imageFile("arrive.jpg", "image/jpeg")
+  await state.addPhotos(fileEvent([photo]))
+  state.removePhoto(0)
+  await state.submitAction()
+  assert.equal(calls.arrives.length, 0)
+  await state.addPhotos(fileEvent([photo]))
+  await state.submitAction()
+  assert.deepEqual(calls.arrives[0].photos, ["https://files.test/arrive.jpg"])
+  assert.equal(calls.arrives[0].remark, null)
+})
+
+test("completion submits distinct areas and a video is mandatory for deep cleaning", async (t) => {
+  const { state, calls, controls } = await harness(t)
+  const row = orderRow({ serviceStatus: 1, supplierStage: "IN_PROGRESS", requiresCompletionVideo: true })
+  controls.detail = async () => ({ data: row })
+  await state.openDetail(row)
+  state.openAction(state.order, "complete")
+  const kitchen = { area: "  Kitchen ", photoUrls: ["https://files.test/kitchen.jpg"], videoUrls: [] }
+  const bathroom = { area: "Bathroom", photoUrls: ["https://files.test/bathroom.jpg"], videoUrls: [] }
+  state.action.groups = [kitchen]
+  await state.submitAction()
+  state.action.groups = [kitchen, bathroom]
+  await state.submitAction()
+  assert.equal(calls.completes.length, 0)
+  assert.equal(state.action.open, true)
+  kitchen.videoUrls.push("https://files.test/kitchen.mov")
+  state.action.groups = [kitchen, { ...bathroom, area: "kitchen" }]
+  await state.submitAction()
+  assert.equal(calls.completes.length, 0)
+  state.action.groups = [kitchen, bathroom]
+  await state.submitAction()
+  assert.deepEqual(calls.completes, [{
+    orderId: row.orderId,
+    fulfillmentId: row.fulfillmentId,
+    remark: null,
+    completionEvidenceGroups: [{ ...kitchen, area: "Kitchen" }, bathroom],
+  }])
+  assert.deepEqual(calls.arrives, [])
 })
 
 test("photo validation and action sessions prevent unsafe or stale uploads", async (t) => {

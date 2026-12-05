@@ -102,6 +102,7 @@
               <el-select v-model="item.lang" :placeholder="text('admin.specType.form.languagePlaceholder')" style="width: 140px">
                 <el-option :label="t('admin.common.langZhCn')" value="zh-CN" />
                 <el-option :label="t('admin.common.langEnCode')" value="en" />
+                <el-option :label="t('admin.common.langAr')" value="ar" />
               </el-select>
               <el-input v-model="item.value" :placeholder="text('admin.specType.form.namePlaceholder')" />
               <el-button link type="danger" :disabled="nameI18nList.length===1" @click="removeI18n(idx)">
@@ -137,7 +138,7 @@ import { useI18n } from 'vue-i18n';
 import { getSpecTypePage, addOrUpdateSpecType, deleteSpecType } from '@/modules/admin/api/specType';
 import { searchCategory } from '@/modules/admin/api/category';
 import { getPage as getPackageServiceCategoryPage } from '@/modules/admin/api/packageServiceCategory';
-import { ADMIN_LANG_EN, pickI18nText } from '@/modules/admin/utils/i18n';
+import { ADMIN_LANG_EN, nextAdminContentLang, pickI18nText } from '@/modules/admin/utils/i18n';
 
 const props = withDefaults(defineProps<{ catalog?: 'service' | 'package' }>(), {
   catalog: 'service',
@@ -508,7 +509,10 @@ const fetchSubCategoryOptions = async () => {
 };
 
 const addI18n = () => {
-  nameI18nList.value.push(createEmptyI18nItem());
+  nameI18nList.value.push({
+    lang: nextAdminContentLang(nameI18nList.value.map((item) => item.lang)),
+    value: '',
+  });
 };
 
 const removeI18n = (idx: number) => {

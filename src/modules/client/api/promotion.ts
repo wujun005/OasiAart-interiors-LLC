@@ -45,6 +45,7 @@ export type CampaignDealCard = {
   coverImage?: string;
   spuId?: number;
   skuId?: number;
+  packageId?: number;
   originalPrice?: number;
   campaignPrice?: number;
   discountPercent?: number;

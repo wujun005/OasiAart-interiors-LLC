@@ -2,7 +2,7 @@
   <section
     ref="carousel"
     class="home-hero"
-    :class="{ 'is-image-only': active.imageOnly, 'home-hero--compact': compact }"
+    :class="{ 'is-image-only': active.imageOnly && !compact, 'home-hero--compact': compact }"
     aria-roledescription="carousel"
     :aria-label="t('client.home.hero.headline')"
     @focusin="handleFocusChange"
@@ -11,7 +11,7 @@
     @pointerup="finishSwipe"
     @pointercancel="cancelSwipe"
   >
-    <div class="home-hero__media" @click="openImage">
+    <div v-if="!compact" class="home-hero__media" @click="openImage">
       <img
         v-for="(banner, index) in banners"
         :key="banner.key"
@@ -27,10 +27,26 @@
         height="1024"
       />
     </div>
-    <button class="home-hero__photo-link" type="button" :aria-label="active.alt || active.title" @click="openImage" />
+    <button v-if="!compact" class="home-hero__photo-link" type="button" :aria-label="active.alt || active.title" @click="openImage" />
 
-    <div class="home-hero__inner">
-      <div v-if="!active.imageOnly" class="home-hero__copy">
+    <div :class="compact ? 'home-hero__compact-layout' : 'home-hero__inner'">
+      <CompactHomeBanner
+        v-if="compact"
+        :image="active.image"
+        :alt="active.alt"
+        :eyebrow="active.eyebrow"
+        :title="active.title"
+        :accent="active.accent"
+        :description="active.description"
+        :offer="active.offer"
+        :action="active.action"
+        :image-only="active.imageOnly"
+        :priority="activeIndex === 0"
+        interactive
+        @action="choose"
+        @image="openCompactImage"
+      />
+      <div v-else-if="!active.imageOnly" class="home-hero__copy">
         <p class="home-hero__eyebrow">{{ active.eyebrow }}</p>
         <h1>
           <span>{{ active.title }}</span>
@@ -49,7 +65,7 @@
       </div>
       <button v-else class="home-hero__image-link" type="button" @click="choose">{{ active.alt }}</button>
 
-      <div class="home-hero__controls">
+      <div v-if="banners.length > 1 || !compact" class="home-hero__controls">
         <button
           v-for="(banner, index) in banners"
           :key="banner.key"
@@ -67,6 +83,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import CompactHomeBanner from './CompactHomeBanner.vue'
 import cleaningImage from '@/assets/images/client/home-hero-cleaning.webp'
 import acImage from '@/assets/images/client/home-hero-ac.webp'
 import appImage from '@/assets/images/client/home-hero-app.webp'
@@ -96,13 +113,14 @@ type Slide = {
   card?: PromotionCard
 }
 
-defineProps<{ compact?: boolean }>()
+const props = defineProps<{ compact?: boolean }>()
 const emit = defineEmits<{
   select: [topic: 'cleaning' | 'ac' | 'app']
 }>()
 const { t, locale } = useI18n()
 const router = useRouter()
 const { home } = useWebsitePromotion(() => 'home')
+const device = () => props.compact ? 'mobile' : promotionDevice()
 const fallbackSlides = computed<Slide[]>(() => [
   ['cleaning', cleaningImage],
   ['ac', acImage],
@@ -125,7 +143,7 @@ const banners = computed<Slide[]>(() => {
   if (!remote.length) return fallbackSlides.value
   return remote.map((card, index) => ({
     key: String(card.id || index),
-    image: promotionImage(card, locale.value, promotionDevice()) || cleaningImage,
+    image: promotionImage(card, locale.value, device()) || cleaningImage,
     alt: promotionText(card.altI18n, promotionText(card.titleI18n, '', locale.value), locale.value),
     imageOnly: Number(card.cardStyle) === 2,
     eyebrow: promotionText(card.eyebrowI18n, '', locale.value),
@@ -144,10 +162,12 @@ const active = computed(() => banners.value[activeIndex.value] || banners.value[
 let rotationTimer: ReturnType<typeof setTimeout> | undefined
 let motionPreference: MediaQueryList | undefined
 let swipeStart: { x: number; y: number; pointerId: number } | null = null
+let skipMediaClick = false
 
 function startSwipe(event: PointerEvent) {
   const target = event.target instanceof Element ? event.target : null
-  if (target?.closest('button, a, input, textarea, select')) return
+  skipMediaClick = false
+  if (target?.closest('button, a, input, textarea, select') && !target.closest('.compact-home-banner__media')) return
   swipeStart = { x: event.clientX, y: event.clientY, pointerId: event.pointerId }
 }
 
@@ -161,6 +181,7 @@ function finishSwipe(event: PointerEvent) {
   const dy = event.clientY - swipeStart.y
   swipeStart = null
   if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy)) return
+  skipMediaClick = true
   const next = dx < 0
     ? (activeIndex.value + 1) % banners.value.length
     : (activeIndex.value - 1 + banners.value.length) % banners.value.length
@@ -168,7 +189,7 @@ function finishSwipe(event: PointerEvent) {
 }
 
 function canRotate() {
-  return carousel.value && !motionPreference?.matches && !carousel.value.querySelector(':focus-visible')
+  return banners.value.length > 1 && carousel.value && !motionPreference?.matches && !carousel.value.querySelector(':focus-visible')
 }
 
 function scheduleRotation() {
@@ -193,7 +214,7 @@ function handleFocusChange() {
 
 function choose() {
   if (active.value.card) {
-    void openPromotion(active.value.card, router, promotionDevice() === 'mobile', home.value.limitedTimeDeals)
+    void openPromotion(active.value.card, router, device() === 'mobile', home.value.limitedTimeDeals)
     return
   }
   if (active.value.topic) emit('select', active.value.topic)
@@ -202,7 +223,7 @@ function choose() {
 async function openAddress(url: string) {
   const id = Number(active.value.card?.id || 0)
   if (id) void trackPromotion(id, 2)
-  await openSitePath(router, promotionDevice() === 'mobile', url)
+  await openSitePath(router, device() === 'mobile', url)
 }
 
 function openImage() {
@@ -214,9 +235,18 @@ function openImage() {
   choose()
 }
 
+function openCompactImage(event: MouseEvent) {
+  if (skipMediaClick && event.detail > 0) {
+    skipMediaClick = false
+    return
+  }
+  openImage()
+}
+
 watch(active, (slide) => rememberImpression(slide.card?.id), { immediate: true })
 watch(banners, () => {
   if (activeIndex.value >= banners.value.length) activeIndex.value = 0
+  scheduleRotation()
 })
 
 onMounted(() => {
@@ -244,7 +274,9 @@ onUnmounted(() => {
 
 .home-hero__media {
   position: absolute;
-  inset: 0 0 0 auto;
+  inset-block: 0;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
   z-index: -1;
   width: min(56%, 64rem);
   overflow: hidden;
@@ -253,7 +285,7 @@ onUnmounted(() => {
 .home-hero__photo-link {
   position: absolute;
   top: 0;
-  right: 0;
+  inset-inline-end: 0;
   bottom: 4.5rem;
   z-index: 1;
   width: min(42%, 36rem);
@@ -269,6 +301,7 @@ onUnmounted(() => {
   inset: 0;
   background: linear-gradient(90deg, var(--hero-navy), rgb(9 26 48 / 72%) 13%, rgb(9 26 48 / 13%) 37%, transparent 53%);
 }
+
 
 .home-hero__image {
   position: absolute;
@@ -373,6 +406,7 @@ onUnmounted(() => {
   letter-spacing: -0.035em;
 }
 
+
 .home-hero__copy h1 span,
 .home-hero__copy h1 em {
   display: block;
@@ -434,7 +468,7 @@ onUnmounted(() => {
   font-size: var(--hourx-client-size-action);
   font-weight: 600;
   line-height: 1.32;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -445,7 +479,7 @@ onUnmounted(() => {
 .home-hero__controls {
   position: absolute;
   bottom: 1.125rem;
-  left: -0.625rem;
+  inset-inline-start: -0.625rem;
   display: flex;
   align-items: center;
 }
@@ -541,10 +575,32 @@ onUnmounted(() => {
   }
 }
 
-.home-hero--compact .home-hero__copy h1 {
-  font-size: clamp(1.1875rem, 4.9vw, 1.5rem);
-  line-height: 1.16;
-  overflow-wrap: anywhere;
+.home-hero--compact {
+  margin: 0.875rem 1rem 0;
+  overflow: visible;
+  background: transparent;
+}
+
+.home-hero--compact .home-hero__controls {
+  position: static;
+  justify-content: center;
+  margin: 0;
+}
+
+.home-hero--compact .home-hero__controls button {
+  width: 1.75rem;
+  height: 2rem;
+}
+
+.home-hero--compact .home-hero__controls button::before {
+  width: 0.3125rem;
+  height: 0.3125rem;
+  background: #a1a6aa;
+}
+
+.home-hero--compact .home-hero__controls [aria-current]::before {
+  width: 0.9375rem;
+  background: #bb955d;
 }
 
 @media (max-width: 26rem) {

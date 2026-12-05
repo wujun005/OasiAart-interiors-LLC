@@ -49,6 +49,91 @@ body {
   font-family: var(--hourx-client-font-family);
 }
 
+html[lang='ar'] {
+  --hourx-client-font-family: "Noto Naskh Arabic", "Noto Sans Arabic", "Geeza Pro", "Segoe UI", Arial, system-ui, sans-serif;
+  --hourx-client-heading-font: var(--hourx-client-font-family);
+}
+
+html[lang='ar'] :is(h1, h2, h3) {
+  line-height: 1.45;
+}
+
+html[lang='ar'] :is(h1, h2, h3, h4, p, button, a, label, li, span, small, strong) {
+  letter-spacing: 0 !important;
+}
+
+html[dir='rtl'] .hourx-wordmark {
+  letter-spacing: 0;
+}
+
+html[dir='rtl'] .van-icon-arrow-left,
+html[dir='rtl'] .van-icon-arrow,
+html[dir='rtl'] .van-icon-arrow-right,
+html[dir='rtl'] .client-order-detail__back > span[aria-hidden='true'],
+html[dir='rtl'] .order-addons__back > span[aria-hidden='true'],
+html[dir='rtl'] .profile-return-checkout > span[aria-hidden='true'],
+html[dir='rtl'] .h5-profile-return-checkout > span[aria-hidden='true'],
+html[dir='rtl'] .site-header__search-results button > span[aria-hidden='true'],
+html[dir='rtl'] .compact-home-banner__cta > span[aria-hidden='true'],
+html[dir='rtl'] .order-addons__pay > span[aria-hidden='true'],
+html[dir='rtl'] .home-hero__book > span[aria-hidden='true'],
+html[dir='rtl'] .website-promos__deals-nav svg,
+html[dir='rtl'] .promo-popup__action svg,
+html[dir='rtl'] .services-grid__link > span,
+html[dir='rtl'] .h5-service-tile__link > span,
+html[dir='rtl'] .package-card__action svg {
+  display: inline-block;
+  transform: scaleX(-1);
+}
+
+html[dir='rtl'] .services-grid__item:hover .services-grid__link > span {
+  transform: scaleX(-1) translateX(4px);
+}
+
+html[dir='rtl'] .package-card:hover .package-card__action svg {
+  transform: scaleX(-1) translateX(2px);
+}
+
+html[dir='rtl'] .home-hero__media::after {
+  background: linear-gradient(270deg, var(--hero-navy), rgb(9 26 48 / 72%) 13%, rgb(9 26 48 / 13%) 37%, transparent 53%);
+}
+
+html[dir='rtl'] .home-hero.is-image-only .home-hero__media::after {
+  background: linear-gradient(270deg, rgb(9 26 48 / 28%), transparent 42%);
+}
+
+html[lang='ar'] .home-hero__copy h1 {
+  line-height: 1.45;
+}
+
+html[dir='rtl'] .el-dialog__headerbtn,
+html[dir='rtl'] .el-message-box__headerbtn,
+html[dir='rtl'] .el-drawer__close-btn {
+  right: auto;
+  left: 16px;
+}
+
+html[dir='rtl'] .el-form-item__label {
+  text-align: start;
+}
+
+html[dir='rtl'] .booking-policy-detail-rule__status {
+  white-space: normal;
+  text-align: center;
+}
+
+html[dir='rtl'] input[type='email'],
+html[dir='rtl'] input[type='tel'],
+html[dir='rtl'] input[type='url'],
+html[dir='rtl'] input[type='number'],
+html[dir='rtl'] input[inputmode='email'],
+html[dir='rtl'] input[inputmode='tel'],
+html[dir='rtl'] input[inputmode='numeric'],
+html[dir='rtl'] input[inputmode='decimal'] {
+  direction: ltr;
+  text-align: end;
+}
+
 body {
   color: var(--hourx-client-text);
   background: var(--hourx-client-canvas);

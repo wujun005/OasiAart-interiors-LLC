@@ -215,7 +215,9 @@
 
             <div class="booking-price-card" :aria-busy="priceLoading">
               <div class="booking-price-card__top">
-                <span class="booking-price-card__label">{{ t('client.home.packages.dealPrice') }}</span>
+                <span class="booking-price-card__label">
+                  {{ t(view.campaign ? 'client.home.packages.campaignPrice' : 'client.home.packages.dealPrice') }}
+                </span>
               </div>
               <div class="booking-price-card__row">
                 <div class="booking-price-card__main">
@@ -227,6 +229,10 @@
                 </div>
                 <p v-if="view.perVisit" class="package-price-per-visit">{{ view.perVisit }}</p>
               </div>
+              <p v-if="view.campaign" class="booking-price-card__campaign">
+                <strong v-if="view.campaign.name">{{ view.campaign.name }}</strong>
+                <span>{{ t('client.home.packages.campaignSavings', { price: formatAed(view.campaign.savings) }) }}</span>
+              </p>
               <div v-if="!priceReady" class="package-price-status" :class="{ 'is-error': !!priceError }" role="status">
                 <span>{{ priceLoading ? t('client.home.packages.priceLoading') : priceError || t('client.home.packages.chooseSkuRequired') }}</span>
                 <button v-if="priceError" type="button" @click="loadPrice">{{ t('client.home.packages.retryPrice') }}</button>
@@ -280,6 +286,16 @@
 
             <div class="booking-summary">
               <div class="booking-summary__caption">{{ t('client.productDetail.booking.summaryTitle') }}</div>
+              <template v-if="view.campaign">
+                <div class="booking-summary__row">
+                  <span>{{ t('client.home.packages.basePriceBeforeCampaign') }}</span>
+                  <strong>{{ formatAed(view.campaign.basePackagePrice) }}</strong>
+                </div>
+                <div class="booking-summary__row">
+                  <span>{{ t('client.home.packages.campaignDiscount') }}</span>
+                  <strong>{{ formatAed(-view.campaign.savings) }}</strong>
+                </div>
+              </template>
               <div class="booking-summary__row">
                 <span>
                   {{ t('client.home.packages.subtotal') }}
@@ -332,13 +348,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { bizTagLabels } from '@/modules/client/utils/biz-tag'
 import { toPlainText as plainText } from '@/modules/client/utils/plain-text'
 import { findSharedSpecs, getSharedSpecGroups, resolveSharedSpecs, type SkuChoice, type SpecItem } from '@/modules/client/utils/package-shared-specs'
 import { packageVisitCount } from '@/modules/client/utils/package-visits'
 import { hydratePackageSpecIds } from '@/modules/client/utils/package-spec-identity'
 import { isOfferedFlag } from '@/modules/client/utils/sku-availability'
+import { pickContentText } from '@/modules/client/locales/supported'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -365,6 +382,11 @@ const detailPackageId = ref('')
 const loading = ref(false)
 const missing = ref(false)
 let loadRequestSeq = 0
+type PackageQuoteCampaign = {
+  nameI18n?: Record<string, unknown>
+  basePackagePrice: number
+  savings: number
+}
 type PriceQuote = {
   originalPrice: number
   salePrice: number
@@ -372,6 +394,7 @@ type PriceQuote = {
   taxPrice: number
   totalPriceWithTax: number
   discount: number
+  campaign: PackageQuoteCampaign | null
 }
 const priceQuote = ref<PriceQuote | null>(null)
 const priceLoading = ref(false)
@@ -423,18 +446,8 @@ const h5BookingResume = computed<PackageBookingMode | undefined>(() => {
   return mode === 'cart' || mode === 'checkout' ? mode : undefined
 })
 
-const preferredLangs = () =>
-  locale.value === 'zh' ? ['zh-CN', 'zh', 'en', 'en-US'] : ['en', 'en-US', 'zh-CN', 'zh']
-
-const pickRaw = (i18n?: Record<string, string>, fallback = '') => {
-  const map = i18n || {}
-  for (const lang of preferredLangs()) {
-    const value = map[lang]
-    if (typeof value === 'string' && value.trim()) return value.trim()
-  }
-  const first = Object.values(map).find((value) => typeof value === 'string' && value.trim())
-  return typeof first === 'string' ? first.trim() : fallback
-}
+const pickRaw = (i18n?: Record<string, unknown>, fallback = '') =>
+  pickContentText(i18n, locale.value, fallback)
 
 const asHtml = (value: string) => {
   const text = String(value || '').trim()
@@ -457,6 +470,18 @@ const money = (value: number) =>
 const formatAed = (value: number | null) => value == null ? '—' : `AED ${value.toFixed(2)}`
 const selectedSkuIds = ref<Record<string, string>>({})
 const positiveId = (value: unknown) => /^[1-9]\d*$/.test(String(value ?? '')) && Number.isSafeInteger(Number(value))
+const normalizeQuoteCampaign = (value: unknown, salePrice: number): PackageQuoteCampaign | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const { id, nameI18n, basePackagePrice, savings } = value as Record<string, unknown>
+  if ((typeof id !== 'number' && typeof id !== 'string') || !positiveId(id)) return null
+  const base = typeof basePackagePrice === 'number' || typeof basePackagePrice === 'string' ? amount(basePackagePrice) : null
+  const saved = typeof savings === 'number' || typeof savings === 'string' ? amount(savings) : null
+  if (base == null || saved == null || base <= salePrice || saved <= 0 || Math.abs(base - saved - salePrice) >= 0.005) return null
+  const names = nameI18n && typeof nameI18n === 'object' && !Array.isArray(nameI18n)
+    ? nameI18n as Record<string, unknown>
+    : undefined
+  return { nameI18n: names, basePackagePrice: base, savings: saved }
+}
 const offeredSkuOptions = <T extends { skuId?: number | string; valid?: unknown }>(options?: T[]) =>
   (options || []).filter((option) => positiveId(option.skuId) && isOfferedFlag(option.valid))
 const itemKey = (item: NonNullable<PackageCatalogCard['items']>[number], index: number) => String(item.packageItemId || item.skuId || index)
@@ -481,10 +506,19 @@ const pricePayload = computed<PackagePricePayload | null>(() => {
 const priceSignature = computed(() => pricePayload.value ? JSON.stringify(pricePayload.value) : '')
 const priceReady = computed(() => Boolean(priceQuote.value && !priceLoading.value && quotedSignature.value === priceSignature.value))
 
+const currentQuoteSession = () => {
+  const auth = getStoredAuthSnapshot()
+  return auth.isLoggedIn ? auth.token || auth.userInfo?.userId || '' : ''
+}
+let quoteSession = currentQuoteSession()
+
 const loadPrice = async () => {
   const requestSeq = ++priceRequestSeq
+  const session = currentQuoteSession()
+  quoteSession = session
   const payload = pricePayload.value
   const signature = priceSignature.value
+  const isCurrent = () => requestSeq === priceRequestSeq && signature === priceSignature.value && session === currentQuoteSession()
   priceQuote.value = null
   quotedSignature.value = ''
   priceError.value = ''
@@ -492,20 +526,28 @@ const loadPrice = async () => {
   if (!payload) return
   try {
     const result = await packagePrice(payload)
-    if (requestSeq !== priceRequestSeq || signature !== priceSignature.value) return
+    if (!isCurrent()) return
     const fields = ['originalPrice', 'salePrice', 'savedPrice', 'taxPrice', 'totalPriceWithTax', 'discount'] as const
     const values = Object.fromEntries(fields.map((key) => [key, amount(result?.[key])]))
     if (fields.some((key) => values[key] == null || values[key] < 0) || !(Number(values.discount) > 0)) {
       throw new Error(t('client.home.packages.priceFailed'))
     }
-    priceQuote.value = values as PriceQuote
+    const pricing = values as Omit<PriceQuote, 'campaign'>
+    priceQuote.value = { ...pricing, campaign: normalizeQuoteCampaign(result?.campaign, pricing.salePrice) }
     quotedSignature.value = signature
   } catch (error: any) {
-    if (requestSeq !== priceRequestSeq || signature !== priceSignature.value) return
+    if (!isCurrent()) return
     priceError.value = error?.message || t('client.home.packages.priceFailed')
   } finally {
-    if (requestSeq === priceRequestSeq) priceLoading.value = false
+    if (requestSeq === priceRequestSeq) {
+      if (session !== currentQuoteSession()) void loadPrice()
+      else priceLoading.value = false
+    }
   }
+}
+
+const refreshQuoteForSession = () => {
+  if (quoteSession !== currentQuoteSession()) void loadPrice()
 }
 
 const specLabel = (lines?: PackageSpecLine[]) => (lines || [])
@@ -594,6 +636,7 @@ const view = computed(() => {
   const sale = quote?.salePrice ?? null
   const original = quote?.originalPrice ?? null
   const saved = quote?.savedPrice ?? 0
+  const campaign = quote?.campaign
   const visits = packageVisitCount(card)
   const name = plainText(pickRaw(card.nameI18n, card.packageName || ''))
   return {
@@ -602,6 +645,7 @@ const view = computed(() => {
     mark: Array.from(name)[0] || 'H',
     category: plainText(pickRaw(card.categoryNameI18n)),
     visits: visits > 0 ? t('client.home.packages.visits', { count: visits }) : '',
+    visitCount: visits,
     descHtml: asHtml(pickRaw(card.descI18n, card.packageDesc || '')),
     aboutHtml: asHtml(pickRaw(card.serviceContentTextI18n)),
     noticeHtml: asHtml(pickRaw(card.bookingNoticeI18n)),
@@ -610,8 +654,18 @@ const view = computed(() => {
     perVisit: sale != null && visits > 1
       ? t('client.home.packages.perVisitTimes', { price: money(sale / visits), count: visits })
       : '',
-    save: saved > 0 ? t('client.home.packages.save', { price: money(saved) }) : '',
+    campaign: campaign ? {
+      name: plainText(pickRaw(campaign.nameI18n)),
+      basePackagePrice: campaign.basePackagePrice,
+      savings: campaign.savings,
+    } : null,
+    save: saved > 0
+      ? campaign
+        ? t('client.home.packages.campaignTotalSavings', { price: formatAed(saved) })
+        : t('client.home.packages.save', { price: money(saved) })
+      : '',
     validDays: Number(card.validDays) > 0 ? t('client.home.packages.validDays', { days: card.validDays }) : '',
+    validityDays: Number(card.validDays) || 0,
     vat: quote?.taxPrice ?? null,
     total: quote?.totalPriceWithTax ?? null,
     images: (card.imageUrls || []).map((url) => String(url || '').trim()).filter(Boolean),
@@ -620,7 +674,7 @@ const view = computed(() => {
     sharedGroups: sharedGroups.value.map((group) => ({
       ...group,
       serviceNames: (card.items || []).filter((item, index) => group.itemIds.includes(itemKey(item, index)))
-        .map((item) => plainText(pickRaw(item.spuNameI18n)) || t('client.orderList.unknownService')).join(locale.value === 'zh' ? '、' : ', '),
+        .map((item) => plainText(pickRaw(item.spuNameI18n)) || t('client.orderList.unknownService')).join(locale.value.startsWith('ar') ? '، ' : locale.value === 'zh' ? '、' : ', '),
     })),
     items: (card.items || []).map((item, index) => {
       const id = itemKey(item, index)
@@ -638,7 +692,7 @@ const view = computed(() => {
         spuId: item.spuId != null && String(item.spuId) !== '' ? String(item.spuId) : '',
         name: plainText(pickRaw(item.spuNameI18n)) || t('client.orderList.unknownService'),
         spec: specLabel(item.specI18n),
-        times: t('client.home.packages.itemTimes', { count: Number(item.redeemTimes || 0) }),
+        times: t('client.home.packages.itemTimes', Number(item.redeemTimes || 0)),
         choices,
         options: choices.map((choice) => ({ id: choice.id, label: choice.label })),
         groups,
@@ -855,7 +909,7 @@ const openCheckout = async () => {
         orderId: String(createdOrderId),
         title: selectedPackage.title,
         titleI18n: JSON.stringify(titleI18n),
-        specSummary: locale.value === 'zh' ? '下单时预约首次服务' : 'Book your first visit at checkout',
+        specSummary: locale.value.startsWith('ar') ? 'احجز زيارتك الأولى عند الدفع' : locale.value === 'zh' ? '下单时预约首次服务' : 'Book your first visit at checkout',
         imageUrls: JSON.stringify(selectedPackage.images),
         subtotal: String(selectedPackage.saleAmount),
         tax: String(summaryVat.value),
@@ -897,7 +951,13 @@ watch(detail, (card) => {
 
 watch(priceSignature, () => { void loadPrice() }, { flush: 'sync' })
 watch(() => String(route.params.id || ''), load, { immediate: true })
+onMounted(() => {
+  window.addEventListener('storage', refreshQuoteForSession)
+  window.addEventListener('focus', refreshQuoteForSession)
+})
 onBeforeUnmount(() => {
+  window.removeEventListener('storage', refreshQuoteForSession)
+  window.removeEventListener('focus', refreshQuoteForSession)
   loadRequestSeq += 1
   priceRequestSeq += 1
 })
@@ -1056,14 +1116,25 @@ onBeforeUnmount(() => {
 .booking-price-card__main span { color: var(--hourx-client-muted); font-size: 0.8125rem; font-weight: 600; }
 .booking-price-card__main strong { font-size: var(--hourx-client-size-price); font-weight: 700; line-height: 1; }
 .booking-price-card__main del { color: var(--hourx-client-muted); font-size: 14px; font-weight: 500; }
+.booking-price-card__campaign {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--hourx-client-text);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .booking-price-card .package-price-status { width: 100%; margin: 0; }
 
 .package-price-per-visit {
-  margin: 0 0 0 auto;
+  margin: 0;
+  margin-inline-start: auto;
   color: var(--hourx-client-muted);
   font-size: 13px;
   line-height: 1.4;
-  text-align: right;
+  text-align: end;
 }
 
 .package-visit-note {

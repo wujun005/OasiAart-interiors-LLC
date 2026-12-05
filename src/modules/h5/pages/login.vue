@@ -8,7 +8,7 @@
         </button>
         <button class="auth-tool" type="button" :aria-label="localeButtonText" @click="toggleLocale">
           <img :src="languageIconUrl" alt="" />
-          <span>{{ locale === 'zh' ? '中' : 'EN' }}</span>
+          <span>{{ localeShortLabel(locale) }}</span>
         </button>
       </header>
 
@@ -154,7 +154,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { showFailToast, showSuccessToast } from 'vant';
 import { login as loginByPassword, loginByVerifyCode, sendCode } from '@/modules/client/api/login';
-import { setClientLocale } from '@/modules/client/locales';
+import { localeShortLabel, nextClientLocale, setClientLocale } from '@/modules/client/locales';
 import { preferEmailErrorCode, preferEmailMessage } from '@/modules/client/utils/verificationChannel';
 import { openClientLegalPage, saveClientToken } from '@/modules/h5/utils/auth';
 import {
@@ -202,9 +202,11 @@ const isCodeDestinationValid = computed(() => {
   return /^\+?[\d\s()-]{7,}$/.test(value) && value.replace(/\D/g, '').length >= 7;
 });
 const passwordInputType = computed(() => (showPassword.value ? 'text' : 'password'));
-const localeButtonText = computed(() =>
-  locale.value === 'zh' ? t('client.header.languageZh') : t('client.header.languageEn'),
-);
+const localeButtonText = computed(() => {
+  if (locale.value === 'zh') return t('client.header.languageZh');
+  if (locale.value === 'ar') return t('client.header.languageAr');
+  return t('client.header.languageEn');
+});
 const codeBtnText = computed(() => {
   if (codeCooldown.value > 0) {
     return t('client.login.password.resendIn', { seconds: codeCooldown.value });
@@ -232,7 +234,7 @@ const codeSentHint = computed(() => {
 });
 
 const toggleLocale = () => {
-  const next = locale.value === 'zh' ? 'en' : 'zh';
+  const next = nextClientLocale(locale.value);
   locale.value = setClientLocale(next);
   localStorage.setItem('h5-locale', next);
 };

@@ -8,7 +8,9 @@ const getStoredClientLocale = () => {
     return CLIENT_DEFAULT_LOCALE;
   }
   const stored = localStorage.getItem(CLIENT_LOCALE_STORAGE_KEY) || '';
-  return stored.startsWith('zh') ? 'zh' : 'en';
+  if (stored.startsWith('zh')) return 'zh';
+  if (stored.startsWith('ar')) return 'ar';
+  return 'en';
 };
 
 const getH5RedirectPath = () => {

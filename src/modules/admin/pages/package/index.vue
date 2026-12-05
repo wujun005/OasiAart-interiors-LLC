@@ -286,6 +286,7 @@
               <el-select v-model="item.lang" :placeholder="t('admin.packageList.form.languagePlaceholder')" style="width: 140px">
                 <el-option :label="t('admin.common.langEnCode')" value="en" />
                 <el-option :label="t('admin.common.langZhCn')" value="zh" />
+                <el-option :label="t('admin.common.langAr')" value="ar" />
               </el-select>
               <el-input
                 v-if="!field.rich"
@@ -409,7 +410,7 @@ import {
   uploadPackageImage,
 } from '@/modules/admin/api/package';
 import { listBySpu, page as spuPage } from '@/modules/admin/api/spu';
-import { pickI18nText } from '@/modules/admin/utils/i18n';
+import { nextAdminContentLang, pickI18nText } from '@/modules/admin/utils/i18n';
 import { getAdminAuthStorageValue } from '@/utils/auth-state';
 import { useBizTagPicker } from '@/modules/admin/utils/bizTagPicker';
 import { bizTagsByRef } from '@/modules/admin/api/bizTag';
@@ -962,8 +963,8 @@ const textFields = computed(() => [
 ]);
 
 const addLang = (target: LangRow[]) => {
-  const used = new Set(target.map((item) => normalizeLang(item.lang)));
-  target.push({ lang: used.has(LANG_ZH) ? '' : LANG_ZH, value: '' });
+  const used = target.map((item) => normalizeLang(item.lang));
+  target.push({ lang: nextAdminContentLang(used, LANG_ZH), value: '' });
 };
 
 const blankServiceBlock = (): SpuBlock => ({

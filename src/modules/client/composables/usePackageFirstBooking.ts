@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 import { getClientOrderDetailById, type OrderListRecord } from '@/modules/client/api';
+import { pickContentText } from '@/modules/client/locales/supported';
 import { toPlainText } from '@/modules/client/utils/plain-text';
 
 export interface PackageFirstServiceOption {
@@ -26,11 +27,8 @@ export const usePackageFirstBooking = (
   const failed = ref(false);
   let requestSequence = 0;
   const isChinese = computed(() => locale.value.startsWith('zh'));
-  const localized = (map?: Record<string, string>) => {
-    const languages = isChinese.value ? ['zh-CN', 'zh', 'en', 'en-US'] : ['en', 'en-US', 'zh-CN', 'zh'];
-    return toPlainText(languages.map((key) => map?.[key]).find((value) => typeof value === 'string' && value.trim())
-      || Object.values(map || {}).find((value) => typeof value === 'string' && value.trim()) || '');
-  };
+  const localized = (map?: Record<string, string>) =>
+    toPlainText(pickContentText(map, locale.value));
   const parsedServices = computed<PackageFirstServiceOption[] | null>(() => {
     const items = order.value?.packageSnapshot?.items;
     if (!Array.isArray(items) || !items.length) return null;
@@ -48,7 +46,7 @@ export const usePackageFirstBooking = (
       services.push({
         value,
         spuId,
-        label: localized(item.spuNameI18n) || (isChinese.value ? '套餐服务' : 'Included service'),
+        label: localized(item.spuNameI18n) || (locale.value.startsWith('ar') ? 'خدمة الباقة' : isChinese.value ? '套餐服务' : 'Included service'),
         spec: (Array.isArray(item.specs) ? item.specs : []).filter(Boolean)
           .map((line) => [localized(line.specTypeNameI18n), localized(line.specValueNameI18n)]
             .filter(Boolean).join(': ')).filter(Boolean).join(' · '),
@@ -58,7 +56,7 @@ export const usePackageFirstBooking = (
   });
   const options = computed(() => parsedServices.value || []);
   const error = computed(() => failed.value
-    ? (isChinese.value ? '套餐服务加载失败，请重试' : 'Unable to load included services. Please try again.') : '');
+    ? (locale.value.startsWith('ar') ? 'تعذر تحميل خدمات الباقة. يرجى المحاولة مرة أخرى.' : isChinese.value ? '套餐服务加载失败，请重试' : 'Unable to load included services. Please try again.') : '');
   const reload = async () => {
     const sequence = ++requestSequence;
     order.value = null;
@@ -90,9 +88,11 @@ export const usePackageFirstBooking = (
   };
   const validationMessage = computed(() => {
     if (!isPackageMode.value) return '';
-    if (loading.value) return isChinese.value ? '正在加载套餐服务，请稍候' : 'Included services are loading. Please wait.';
+    if (loading.value) return locale.value.startsWith('ar') ? 'جارٍ تحميل خدمات الباقة. يرجى الانتظار.' : isChinese.value ? '正在加载套餐服务，请稍候' : 'Included services are loading. Please wait.';
     if (error.value) return error.value;
-    if (!parsedServices.value?.length) return isChinese.value
+    if (!parsedServices.value?.length) return locale.value.startsWith('ar')
+      ? 'بيانات خدمات الباقة المشتراة غير مكتملة. ارجع إلى تفاصيل الباقة وحاول مرة أخرى.'
+      : isChinese.value
       ? '套餐已购服务信息不完整，请返回套餐详情后重试'
       : 'The purchased package services are incomplete. Please return to the package details and try again.';
     return '';

@@ -4,11 +4,19 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 
-const code = ts.transpileModule(readFileSync(new URL('../src/modules/client/utils/order-addons.ts', import.meta.url), 'utf8'), {
+const transpile = (relativePath) => ts.transpileModule(readFileSync(new URL(relativePath, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
+const supportedExports = {}
+runInNewContext(transpile('../src/modules/client/locales/supported.ts'), { exports: supportedExports })
 const exports = {}
-runInNewContext(code, { exports })
+runInNewContext(transpile('../src/modules/client/utils/order-addons.ts'), {
+  exports,
+  require: (id) => {
+    if (String(id).includes('supported')) return supportedExports
+    throw new Error(id)
+  },
+})
 const {
   addonGate,
   canAddPaidOrderAddons,
@@ -25,7 +33,7 @@ const paid = { orderId: 11, orderNo: 'HX11', orderType: 1, orderStatus: 1, payme
 
 test('paid regular orders can add extras, packages and closed orders cannot', () => {
   assert.equal(canAddPaidOrderAddons(paid), true)
-  assert.equal(addonGate({ ...paid, orderStatus: 2 }), 'allowed')
+  assert.equal(addonGate({ ...paid, orderStatus: 2 }), 'blocked')
   assert.equal(addonGate({ ...paid, orderStatus: 6 }), 'allowed')
   assert.equal(addonGate({ ...paid, paymentStatus: undefined }), 'allowed')
   assert.equal(addonGate({ ...paid, orderStatus: 0 }), 'syncing')
@@ -40,9 +48,11 @@ test('paid regular orders can add extras, packages and closed orders cannot', ()
   assert.equal(addonGate({ ...paid, orderId: '', orderNo: '' }), 'missing')
   assert.equal(canAddPaidOrderAddons(null), false)
   assert.equal(canAddPaidOrderAddons({ ...paid, orderStatus: null }, 1), true)
-  assert.equal(canAddPaidOrderAddons({ ...paid, canAddAttach: true, orderStatus: 3 }), true)
+  assert.equal(canAddPaidOrderAddons({ ...paid, canAddAttach: true, orderStatus: 3 }), false)
   assert.equal(canAddPaidOrderAddons({ ...paid, canAddAttach: false }), false)
-  assert.equal(addonGate({ ...paid, canAddAttach: true, orderStatus: 3 }), 'allowed')
+  assert.equal(addonGate({ ...paid, canAddAttach: true, orderStatus: 3 }), 'blocked')
+  assert.equal(addonGate({ ...paid, serviceDateTime: '2099-01-01 10:00:00' }, 1, '2099-01-01 10:00:00'), 'allowed')
+  assert.equal(addonGate({ ...paid }, 1, '2000-01-01 10:00:00'), 'blocked')
   assert.equal(addonGate({ ...paid, canAddAttach: false }), 'blocked')
   assert.equal(canAddPaidOrderAddons({ ...paid, canAddAttach: null }), true)
 })

@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
     width: 60px;
     display: flex;
     align-items: center;
-    margin-left: auto;
+    margin-inline-start: auto;
     img {
       width: 20px;
       height: 20px;

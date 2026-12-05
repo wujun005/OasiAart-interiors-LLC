@@ -18,16 +18,23 @@ const load = (source, require = name => { throw new Error(`Unexpected dependency
   runInNewContext(transpile(source), { exports, require })
   return exports
 }
-const realModule = name => load(read(`src/modules/client/utils/${name}.ts`))
+const supportedLocales = load(read('src/modules/client/locales/supported.ts'))
+const realModule = name => load(read(`src/modules/client/utils/${name}.ts`), dependency => {
+  assert.equal(dependency, '@/modules/client/locales/supported')
+  return supportedLocales
+})
 const addons = realModule('order-addons')
 const dates = realModule('order-date-time')
 const localization = realModule('order-localization')
 const listPage = realModule('order-list-page')
 const visitProgress = realModule('package-visit-progress')
 const richText = realModule('richText')
-const messages = load(read('src/modules/client/locales/index.ts'), name => {
-  if (name === './account-deletion') return load(read('src/modules/client/locales/account-deletion.ts'))
-  assert.ok(name === './en.json' || name === './zh.json')
+const accountDeletion = load(read('src/modules/client/locales/account-deletion.ts'))
+const messages = load(read('src/modules/client/locales/index.ts'), function loadLocaleDependency(name) {
+  if (name === './account-deletion') return accountDeletion
+  if (name === './supported') return supportedLocales
+  if (name === './extra-ar') return load(read('src/modules/client/locales/extra-ar.ts'), loadLocaleDependency)
+  assert.ok(['./en.json', './zh.json', './ar.json'].includes(name))
   return JSON.parse(read(`src/modules/client/locales/${name.slice(2)}`))
 }).default
 
@@ -100,8 +107,11 @@ function context(query = {}) {
     if (name === 'vue') return Vue
     if (name === 'vue-i18n') return { useI18n: () => ({ locale, t: translate }) }
     if (name === 'vue-router') return { useRoute: () => route, useRouter: () => router }
+    if (name === '@/modules/client/locales/supported') return supportedLocales
     if (name === '@/modules/client/utils/order-date-time') return dates
     if (name === '@/modules/client/utils/order-addons') return addons
+    if (name === '@/modules/client/utils/order-localization') return localization
+    if (name === '@/modules/client/utils/metaPixel') return { trackPurchaseOnce() {} }
     if (name === '@/modules/client/components/AddExtraServiceButton.vue') return { __esModule: true, default: component(entry, require) }
     throw new Error(`Unexpected entry dependency: ${name}`)
   }
@@ -129,7 +139,7 @@ test('shared extra-service entry renders localized title, explanation and action
   const { container, locale, props } = await mount(t, entry, { compact: true, onClick: event => clicks.push(event) })
   assert.equal(entries(container).length, 1)
   const button = entries(container)[0]
-  for (const value of ['Add extra services', 'A little more, for this visit.', 'Choose extras']) {
+  for (const value of ['+ Add-ons', 'Add more services to your existing booking.', 'Choose extras']) {
     assert.ok(textOf(button).includes(value))
   }
   assert.equal(button.props.type, 'button')
@@ -140,7 +150,12 @@ test('shared extra-service entry renders localized title, explanation and action
   assert.equal(clicks[0], click, 'The parent must receive the same event so .stop can block card navigation')
   locale.value = 'zh'
   await flush()
-  for (const value of ['追加服务', '为这次服务，再加一点', '去挑选']) {
+  for (const value of ['+ 追加服务', '为已有预约添加更多服务。', '去挑选']) {
+    assert.ok(textOf(entries(container)[0]).includes(value))
+  }
+  locale.value = 'ar'
+  await flush()
+  for (const value of ['+ الإضافات', 'أضف المزيد من الخدمات إلى حجزك الحالي.', 'اختر الإضافات']) {
     assert.ok(textOf(entries(container)[0]).includes(value))
   }
   props.disabled = true
@@ -172,12 +187,38 @@ for (const mobile of [false, true]) {
   test(`${mobile ? 'H5' : 'web'} booking success renders one prominent entry and keeps both order references when navigating`, async t => {
     const ctx = context({ kind: 'booking', orderId: '11', orderNo: 'HX11', amount: '105.00', service: 'Cleaning' })
     const { container, pushes } = await mount(t, success, { mobile }, ctx)
+    assert.equal(textOf(nodesOf(container).find(node => node.type === 'h1')), 'Payment received')
+    assert.ok(textOf(container).includes('Payment received. We are arranging your service professional.'))
     assert.equal(entries(container).length, 1)
     assert.equal(entries(container)[0].parent.type, 'section', 'The callout is separate from the ordinary action buttons')
     invoke(entries(container)[0].props.onClick, new Event('click'))
     assert.deepEqual(pushes, [{ name: mobile ? 'h5-order-addons' : 'order-addons', query: { orderId: '11', orderNo: 'HX11' } }])
   })
 }
+
+test('customer booking status follows supplier acceptance, operations and refund-provider data', async t => {
+  const { state, locale } = await detailHarness(t, true)
+  const paid = { ...state.order }
+  const cases = [
+    [{}, 'Payment received. We are arranging your service professional.'],
+    [{ supplierAssigned: true, supplierServiceStatus: 0 }, 'We are still arranging your service. Our support team will assist you shortly.'],
+    [{ supplierServiceStatus: 4 }, 'Your booking is confirmed.'],
+    [{ bookingFulfilmentStatus: 'unable_to_fulfil' }, 'We are unable to fulfil your booking. Our support team will contact you regarding rescheduling or a refund.'],
+    [{ orderStatus: 5, refundInfo: { status: 'pending' } }, 'Your refund is being processed.'],
+    [{ orderStatus: 5, refundInfo: { status: 'issued' } }, 'Your refund is being processed.'],
+    [{ orderStatus: 5, refundInfo: { status: 'succeeded' } }, 'Your refund has been issued.'],
+    [{ orderStatus: 5, refundInfo: { status: 'failed' } }, 'The refund could not be completed. Please contact support.'],
+    [{ orderStatus: 5 }, 'Please contact support for an update on your refund.'],
+    [{ orderType: 2, supplierServiceStatus: 4 }, 'Your package is active. View Package Visits for individual booking updates.'],
+    [{ orderStatus: undefined, statusNameI18n: { en: 'Completed', zh: '已完成' } }, 'This service has been completed. Thank you for choosing HourX.'],
+  ]
+  for (const [data, message] of cases) {
+    state.order = { ...paid, ...data }
+    assert.equal(state.statusBoxMessage, message)
+  }
+  locale.value = 'zh'
+  assert.equal(state.statusText, '已完成')
+})
 
 test('success entry accepts either single reference and reacts when the current order reference changes', async t => {
   const ctx = context({ orderNo: 'HX11' })
@@ -189,6 +230,16 @@ test('success entry accepts either single reference and reacts when the current 
   await flush()
   invoke(entries(container)[0].props.onClick, new Event('click'))
   assert.deepEqual(pushes.at(-1), { name: 'order-addons', query: { orderId: '22' } })
+})
+
+test('package and mixed checkout receipts confirm payment without claiming a supplier has been arranged', async t => {
+  const ctx = context({ kind: 'package', orderNo: 'PK11' })
+  const { container, route } = await mount(t, success, {}, ctx)
+  assert.ok(textOf(container).includes('You can find the latest status in My Packages.'))
+  route.query = { orderNo: 'HX11, PK11' }
+  await flush()
+  assert.ok(textOf(container).includes('You can check the latest status of each order.'))
+  assert.ok(!textOf(container).includes('We are arranging your service professional.'))
 })
 
 test('success hides extra-service entry for packages, missing references, and any multiple-order reference', async t => {
@@ -210,11 +261,11 @@ test('success hides extra-service entry for packages, missing references, and an
   assert.deepEqual(pushes, [], 'The route guard also blocks stale or programmatic CTA callbacks')
 })
 
-async function detailHarness(t, mobile) {
+async function detailHarness(t, mobile, statusFields = {}) {
   const ctx = context()
   const api = {
     getClientOrderDetail: async () => ({ orderId: 11, orderNo: 'HX11', orderType: 1, orderStatus: 1,
-      paymentStatus: 1, spuId: 8, email: 'customer@example.test', reviewed: true }),
+      paymentStatus: 1, spuId: 8, email: 'customer@example.test', reviewed: true, ...statusFields }),
   }
   const require = name => {
     if (name === '@/modules/client/api') return api

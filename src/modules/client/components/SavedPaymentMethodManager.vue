@@ -190,7 +190,46 @@ let elements: any = null
 let paymentElement: any = null
 
 const copy = computed(() =>
-  locale.value === "zh"
+  locale.value.startsWith("ar")
+    ? {
+        title: "طرق الدفع المحفوظة",
+        description: "احفظ بطاقتك بأمان عبر Stripe واخترها مباشرة عند الدفع.",
+        add: "إضافة طريقة دفع",
+        loading: "جارٍ تحميل طرق الدفع…",
+        retry: "إعادة المحاولة",
+        empty: "لا توجد طرق دفع محفوظة",
+        emptyHint: "أضف بطاقة ليكون الدفع أسرع في المرة القادمة.",
+        default: "افتراضية",
+        expires: "تنتهي في",
+        makeDefault: "تعيين كافتراضية",
+        remove: "حذف البطاقة",
+        processing: "جارٍ المعالجة…",
+        addTitle: "إضافة طريقة دفع",
+        close: "إغلاق",
+        secureHint:
+          "تتولى Stripe معالجة بيانات البطاقة بأمان. لا تحفظ HourX رقم البطاقة كاملاً ولا رمز الأمان.",
+        loadingForm: "جارٍ تحميل النموذج الآمن…",
+        save: "حفظ طريقة الدفع",
+        saving: "جارٍ الحفظ…",
+        loadFailed: "تعذر تحميل طرق الدفع. يرجى المحاولة مرة أخرى.",
+        setupFailed: "تعذر تحميل نموذج البطاقة.",
+        saveSuccess: "تم حفظ طريقة الدفع.",
+        saveFailed: "تعذر حفظ طريقة الدفع.",
+        defaultSuccess: "تم تحديث طريقة الدفع الافتراضية.",
+        actionFailed: "تعذر إكمال هذا الإجراء.",
+        removeConfirm: "حذف طريقة الدفع المنتهية بـ {last4}؟",
+        saveConsent:
+          "أوافق على حفظ هذه البطاقة لدى Stripe وعرضها واستخدامها عندما أختار الدفع لاحقاً. يمكنني حذفها من هنا في أي وقت. حفظها لن يخصم أي مبلغ.",
+        consentRequired: "يرجى الموافقة على حفظ هذه البطاقة للدفع لاحقاً.",
+        consentNeeded: "يلزم التفويض لاختيارها عند الدفع",
+        checkoutReady: "متاحة عند الدفع",
+        enableReuse: "تفعيلها للدفع",
+        reuseConfirm:
+          "هل توافق على حفظ البطاقة المنتهية بـ {last4} لدى Stripe وعرضها واستخدامها عندما تختار الدفع لاحقاً؟ يمكنك حذفها من هنا في أي وقت. هذا التفويض لن يخصم أي مبلغ.",
+        reuseSuccess: "تم التفعيل. يمكنك اختيارها في المرة القادمة عند فتح الدفع.",
+        savePending: "لم يكتمل التحقق من البطاقة. أكمل التحقق ثم أعد المحاولة.",
+      }
+    : locale.value === "zh"
     ? {
         title: "已保存的支付方式",
         description: "使用 Stripe 安全保存银行卡，结账时可直接选择。",
@@ -346,12 +385,12 @@ const openAddDialog = async () => {
     ).trim()
     if (!publishableKey)
       throw new Error(
-        locale.value === "zh"
+        locale.value.startsWith('ar') ? "مفتاح Stripe العام غير مُعد." : locale.value === "zh"
           ? "Stripe 公钥未配置。"
           : "Stripe publishable key is not configured.",
       )
     stripe = (window as any).Stripe(publishableKey, {
-      locale: locale.value.startsWith("zh") ? "zh" : "en",
+      locale: locale.value.startsWith("ar") ? "ar" : locale.value.startsWith("zh") ? "zh" : "en",
     })
     elements = stripe.elements({
       clientSecret,

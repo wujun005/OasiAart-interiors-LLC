@@ -44,21 +44,21 @@ const section = (key: string, label: string, icon: typeof User) => ({
 
 const groups = computed(() => [
   {
-    label: locale.value === 'zh' ? '预订' : 'Bookings',
+    label: locale.value.startsWith('ar') ? 'الحجوزات' : locale.value === 'zh' ? '预订' : 'Bookings',
     items: [
       { key: 'booking', label: t('client.profile.menu.bookings'), icon: Calendar, to: { name: 'order-list', query: { kind: 'booking' } } },
       { key: 'package', label: t('client.profile.menu.packages'), icon: Box, to: { name: 'order-list', query: { kind: 'package' } } },
     ],
   },
   {
-    label: locale.value === 'zh' ? '账户' : 'Account',
+    label: locale.value.startsWith('ar') ? 'الحساب' : locale.value === 'zh' ? '账户' : 'Account',
     items: [
       section('addresses', t('client.profile.menu.addresses'), Location),
       section('payments', t('client.profile.menu.payments'), CreditCard),
     ],
   },
   {
-    label: locale.value === 'zh' ? '设置' : 'Settings',
+    label: locale.value.startsWith('ar') ? 'الإعدادات' : locale.value === 'zh' ? '设置' : 'Settings',
     items: [
       section('personal', t('client.profile.menu.personal'), User),
       section('notifications', t('client.profile.menu.notifications'), Bell),

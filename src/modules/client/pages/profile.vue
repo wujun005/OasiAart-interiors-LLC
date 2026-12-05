@@ -18,7 +18,7 @@
             <div class="profile-sections">
               <div v-if="activeSection === 'personal'" class="profile-section__content">
                 <div class="personal-details__toolbar">
-                  <span>{{ profileLoading ? (locale === 'zh' ? '加载中…' : 'Loading…') : '' }}</span>
+                  <span>{{ profileLoading ? (locale.startsWith('ar') ? 'جارٍ التحميل…' : locale === 'zh' ? '加载中…' : 'Loading…') : '' }}</span>
                   <button type="button" class="text-action" @click="profileEditing ? cancelProfileEdit() : startProfileEdit()">
                     {{ t(profileEditing ? "client.profile.personal.cancel" : "client.profile.personal.edit") }}
                   </button>
@@ -180,7 +180,7 @@
 
               <div v-else-if="activeSection === 'addresses'" class="profile-section__content">
                 <button v-if="checkoutReturnPath" type="button" class="profile-return-checkout" @click="router.push(checkoutReturnPath)">
-                  ← {{ locale === 'zh' ? '返回订单确认' : 'Back to checkout' }}
+                  <span aria-hidden="true">←</span> {{ locale.startsWith('ar') ? 'العودة إلى الدفع' : locale === 'zh' ? '返回订单确认' : 'Back to checkout' }}
                 </button>
                 <SavedAddressManager />
               </div>
@@ -245,6 +245,7 @@
               <div v-else-if="activeSection === 'language'" class="profile-section__content language-options">
                 <button type="button" :class="{ 'is-active': locale === 'en' }" @click="changeLocale('en')">English</button>
                 <button type="button" :class="{ 'is-active': locale === 'zh' }" @click="changeLocale('zh')">中文</button>
+                <button type="button" lang="ar" :class="{ 'is-active': locale === 'ar' }" @click="changeLocale('ar')">العربية</button>
               </div>
             </div>
             <button v-if="!isLoggedIn" class="profile-signin" type="button" @click="goLogin">
@@ -391,16 +392,16 @@ const startProfileEdit = () => {
 const cancelProfileEdit = () => { profileEditing.value = false }
 const saveProfile = async () => {
   if (!profileForm.name && !profileForm.phone && !profileForm.email) {
-    ElMessage.warning(locale.value === "zh" ? "请至少填写一项个人信息" : "Please provide at least one profile field")
+    ElMessage.warning(locale.value.startsWith('ar') ? "يرجى تعبئة حقل واحد على الأقل في الملف" : locale.value === "zh" ? "请至少填写一项个人信息" : "Please provide at least one profile field")
     return
   }
   profileSubmitting.value = true
   try {
     profileData.value = await updateClientProfile({ ...profileForm })
     profileEditing.value = false
-    ElMessage.success(locale.value === "zh" ? "个人信息已更新" : "Profile updated")
+    ElMessage.success(locale.value.startsWith('ar') ? "تم تحديث الملف" : locale.value === "zh" ? "个人信息已更新" : "Profile updated")
   } catch (error: any) {
-    ElMessage.error(error?.message || (locale.value === "zh" ? "个人信息更新失败" : "Failed to update profile"))
+    ElMessage.error(error?.message || (locale.value.startsWith('ar') ? "فشل تحديث الملف" : locale.value === "zh" ? "个人信息更新失败" : "Failed to update profile"))
   } finally { profileSubmitting.value = false }
 }
 
@@ -481,7 +482,7 @@ const handleSubmit = async () => {
 }
 
 const handleForgotPasswordSuccess = async () => {
-  ElMessage.success(locale.value === "zh" ? "密码已重置，请重新登录" : "Password reset. Please sign in again.")
+  ElMessage.success(locale.value.startsWith('ar') ? "تمت إعادة تعيين كلمة المرور. يرجى تسجيل الدخول مرة أخرى." : locale.value === "zh" ? "密码已重置，请重新登录" : "Password reset. Please sign in again.")
   clearAuth()
   await router.replace({ name: "login" })
 }
@@ -490,7 +491,7 @@ const goLogin = () => {
   router.push({ name: "login", query: { redirect: route.fullPath } })
 }
 
-const changeLocale = (nextLocale: "en" | "zh") => {
+const changeLocale = (nextLocale: "en" | "zh" | "ar") => {
   locale.value = nextLocale
   setClientLocale(nextLocale)
 }
@@ -950,6 +951,7 @@ onMounted(async () => {
 
 .language-options {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 

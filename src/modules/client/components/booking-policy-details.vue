@@ -82,8 +82,16 @@ const emit = defineEmits<{
 
 const { locale } = useI18n({ useScope: 'global' });
 const isZh = computed(() => String(locale.value).startsWith('zh'));
+const isAr = computed(() => String(locale.value).startsWith('ar'));
 
-const copy = computed(() => isZh.value ? {
+const copy = computed(() => isAr.value ? {
+  title: 'قبل التأكيد',
+  subtitle: 'هذا ما يحدث إذا تغيّرت خططك. إذا تداخلت نافذتا الساعتين والثلاث ساعات، تُطبَّق قاعدة الساعتين.',
+  noticeFee: 'عند إلغاء العميل القابل للاسترداد، تُخصم رسوم معالجة 3.9% + 1 د.إ من المبلغ المدفوع. لا توجد رسوم إلغاء إضافية للمنصة. تُعرض الرسوم والاسترداد المتوقع قبل التأكيد، ولا يقل الاسترداد عن 0 د.إ.',
+  noticeReschedule: 'تعتمد إعادة الجدولة المجانية على الأوقات المتاحة وتوفر الفريق. يسري الوقت الجديد فقط بعد تأكيد HourX.',
+  agreementLead: 'لقد قرأت وأوافق على',
+  policyName: 'سياسة الإلغاء وإعادة الجدولة والاسترداد',
+} : isZh.value ? {
   title: '确认前请知悉',
   subtitle: '如果您的计划有变，以下规则将适用。2 小时与 3 小时时段重叠时，以 2 小时规则为准。',
   noticeFee: '符合退款的客户取消，按实付金额扣除 3.9% + AED 1 的支付处理费，不另收平台取消费。确认取消前会展示处理费和预计退款金额，退款不低于 AED 0。',
@@ -101,7 +109,38 @@ const copy = computed(() => isZh.value ? {
 
 type PolicyStatus = { text: string; tone: 'success' | 'danger' };
 
-const rules = computed(() => isZh.value ? [
+const rules = computed(() => isAr.value ? [
+  {
+    key: 'within-three-hours',
+    icon: 'clock',
+    label: 'خلال 3 ساعات قبل بدء الخدمة',
+    statuses: [
+      { text: 'إعادة جدولة مجانية', tone: 'success' },
+      { text: 'استرداد*', tone: 'success' },
+    ] as PolicyStatus[],
+  },
+  {
+    key: 'within-two-hours',
+    icon: 'alarm',
+    label: 'خلال ساعتين قبل بدء الخدمة',
+    statuses: [
+      { text: 'إعادة جدولة مجانية', tone: 'success' },
+      { text: 'بلا استرداد', tone: 'danger' },
+    ] as PolicyStatus[],
+  },
+  {
+    key: 'provider-unable',
+    icon: 'refresh',
+    label: 'تعذر على مقدم الخدمة أو HourX التنفيذ',
+    statuses: [{ text: 'استرداد كامل', tone: 'success' }] as PolicyStatus[],
+  },
+  {
+    key: 'service-started',
+    icon: 'blocked',
+    label: 'بدأت الخدمة',
+    statuses: [{ text: 'بلا استرداد', tone: 'danger' }] as PolicyStatus[],
+  },
+] : isZh.value ? [
   {
     key: 'within-three-hours',
     icon: 'clock',

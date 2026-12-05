@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm"
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
+import { analyticsStub, loadTabbyCheckout, supportedLocaleExports } from "./support/client-checkout.mjs"
 
 // Execute real checkout code with local boundary mocks; never create real orders,
 // mutate a cart, load Stripe.js, or send a payment request.
@@ -84,6 +85,7 @@ async function harness(t, overrides = {}) {
     if (name === "vue") return Vue
     if (name === "@/modules/client/api") return api
     if (name === "@/modules/client/utils/plain-text") return plainTextExports
+    if (name === "@/modules/client/locales/supported") return supportedLocaleExports
     throw new Error(`Unexpected booking dependency: ${name}`)
   } })
   const packageTimesExports = {}
@@ -91,15 +93,16 @@ async function harness(t, overrides = {}) {
     if (name === "@/modules/client/api") return api
     throw new Error(`Unexpected availability dependency: ${name}`)
   } })
-  const browser = {
-    location: { origin: "http://localhost:5173", pathname: "/order-confirm", href: "" },
+  const browser = Object.assign(new EventTarget(), {
+    location: { origin: "http://localhost:5173", pathname: "/order-confirm", href: "", assign: (url) => { browser.location.href = url } },
     history: { length: 1 },
     setTimeout: (callback) => { callback(); return 1 },
     Stripe: () => ({ elements: (params) => {
       calls.elements.push(clone(params))
       return { create: () => ({ mount() {}, destroy() {}, on() {} }) }
     } }),
-  }
+  })
+  const tabbyExports = loadTabbyCheckout(route, browser, overrides.tabby)
   const exports = {}
   runInNewContext(code, {
     exports, window: browser,
@@ -115,6 +118,9 @@ async function harness(t, overrides = {}) {
       if (name === "element-plus") return { ElMessage: Object.fromEntries(["warning", "error", "success"].map((kind) => [kind, (message) => calls.messages.push({ kind, message })])) }
       if (name.startsWith("element-plus/es/locale")) return {}
       if (name === "@/modules/client/api") return api
+      if (name === "@/modules/client/locales/supported") return supportedLocaleExports
+      if (name === "@/modules/client/utils/metaPixel") return analyticsStub
+      if (name === "@/modules/client/composables/useTabbyCheckout") return tabbyExports
       if (name === "@/modules/client/composables/usePackageFirstBooking") return packageBookingExports
       if (name === "@/modules/client/utils/package-booking-times") return packageTimesExports
       if (name === "@/modules/client/composables/useCart") return { useCart: (options) => {
@@ -152,6 +158,34 @@ test("PC package confirmation compiles with a read-only included-service list, a
   assert.match(descriptor.template.content, /v-model="form\.serviceDate"/)
   assert.match(descriptor.template.content, /v-model(?:\.trim)?="form\.remark"/)
   assert.doesNotMatch(descriptor.template.content, /<section v-if="!isPackageMode" class="order-card"/)
+})
+
+test("PC package checkout saves booking details before sending the customer to eligible Tabby checkout", async (t) => {
+  const hosted = "https://checkout.tabby.ai/12345"
+  const sequence = []
+  const { state, calls, browser } = await harness(t, {
+    saveContact: async () => { sequence.push("save-address"); return 1 },
+    tabby: {
+      getTabbyAvailability: async () => ({ available: true }),
+      createTabbySession: async (orderId, surface) => {
+        sequence.push("tabby-session")
+        assert.equal(orderId, 42)
+        assert.equal(surface, "web")
+        return { status: "pending", checkoutUrl: hosted, amount: "93.71", currency: "AED" }
+      },
+    },
+  })
+  await completeBooking(state)
+  state.checkoutPaymentMethod = "tabby"
+  state.handleConfirm()
+  state.agreedPolicy = true
+  await state.confirmPolicyAndContinue()
+  assert.deepEqual(sequence, ["save-address", "tabby-session"])
+  const writes = mutationCalls(calls)
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].args[0].paymentMethod, "tabby")
+  assert.equal(browser.location.href, hosted)
+  assert.equal(state.tabbyBlocked, true)
 })
 
 test("PC first-visit confirmation executes the actual template before and after booking form completion", async (t) => {

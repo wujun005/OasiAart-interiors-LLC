@@ -6,26 +6,26 @@
         <header>
           <div>
             <span class="hourx-wordmark">HOURX HOME</span>
-            <h2>{{ locale === 'zh' ? '安全支付' : 'Secure Payment' }}</h2>
+            <h2>{{ locale.startsWith('ar') ? 'دفع آمن' : locale === 'zh' ? '安全支付' : 'Secure Payment' }}</h2>
           </div>
           <button type="button" :disabled="submitting" @click="close">×</button>
         </header>
-        <p>{{ locale === 'zh' ? '支付信息由 Stripe 安全处理，HourX 不保存银行卡号。' : 'Your payment is securely processed by Stripe. HourX does not store card numbers.' }}</p>
+        <p>{{ locale.startsWith('ar') ? 'تتم معالجة الدفع بأمان عبر Stripe. لا تحتفظ HourX بأرقام البطاقات.' : locale === 'zh' ? '支付信息由 Stripe 安全处理，HourX 不保存银行卡号。' : 'Your payment is securely processed by Stripe. HourX does not store card numbers.' }}</p>
         <dl v-if="showPaymentSummary" class="stripe-modal__summary">
           <div>
-            <dt>{{ locale === 'zh' ? '小计' : 'Subtotal' }}</dt>
+            <dt>{{ locale.startsWith('ar') ? 'المجموع الفرعي' : locale === 'zh' ? '小计' : 'Subtotal' }}</dt>
             <dd>{{ formatAed(subtotal) }}</dd>
           </div>
           <div v-if="Number(voucherDiscount) > 0">
-            <dt>{{ locale === 'zh' ? '优惠券抵扣' : 'Voucher discount' }}</dt>
+            <dt>{{ locale.startsWith('ar') ? 'خصم القسيمة' : locale === 'zh' ? '优惠券抵扣' : 'Voucher discount' }}</dt>
             <dd>-{{ formatAed(voucherDiscount) }}</dd>
           </div>
           <div>
-            <dt>{{ locale === 'zh' ? '增值税（VAT 5%）' : 'VAT (5%)' }}</dt>
+            <dt>{{ locale.startsWith('ar') ? 'ضريبة القيمة المضافة (5%)' : locale === 'zh' ? '增值税（VAT 5%）' : 'VAT (5%)' }}</dt>
             <dd>{{ formatAed(tax) }}</dd>
           </div>
           <div class="is-total">
-            <dt>{{ locale === 'zh' ? '订单总计（含税）' : 'Total' }}</dt>
+            <dt>{{ locale.startsWith('ar') ? 'الإجمالي' : locale === 'zh' ? '订单总计（含税）' : 'Total' }}</dt>
             <dd>{{ formatAed(total) }}</dd>
           </div>
         </dl>
@@ -36,12 +36,12 @@
           <div ref="expressCheckoutRef" />
         </div>
         <div v-if="expressCheckoutVisible" class="stripe-modal__divider">
-          <span>{{ locale === 'zh' ? '或使用银行卡' : 'Or pay by card' }}</span>
+          <span>{{ locale.startsWith('ar') ? 'أو ادفع بالبطاقة' : locale === 'zh' ? '或使用银行卡' : 'Or pay by card' }}</span>
         </div>
         <div ref="paymentElementRef" class="stripe-modal__element" />
         <p v-if="errorText" class="stripe-modal__error">{{ errorText }}</p>
         <button class="stripe-modal__pay" type="button" :disabled="loading || submitting" @click="confirmPayment">
-          {{ loading ? (locale === 'zh' ? '加载中...' : 'Loading...') : submitting ? (locale === 'zh' ? '支付中...' : 'Paying...') : (locale === 'zh' ? '立即支付' : 'Pay Now') }}
+          {{ loading ? (locale.startsWith('ar') ? 'جارٍ التحميل...' : locale === 'zh' ? '加载中...' : 'Loading...') : submitting ? (locale.startsWith('ar') ? 'جارٍ الدفع...' : locale === 'zh' ? '支付中...' : 'Paying...') : (locale.startsWith('ar') ? 'ادفع الآن' : locale === 'zh' ? '立即支付' : 'Pay Now') }}
         </button>
       </section>
     </div>
@@ -121,8 +121,8 @@ const initialize = async () => {
   try {
     await loadStripe();
     const key = String(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '').trim();
-    if (!key) throw new Error(props.locale === 'zh' ? 'Stripe 公钥未配置' : 'Stripe publishable key is not configured');
-    stripe = (window as any).Stripe(key, { locale: props.locale.startsWith('zh') ? 'zh' : 'en' });
+    if (!key) throw new Error(props.locale.startsWith('ar') ? 'مفتاح Stripe العام غير مُعد' : locale === 'zh' ? 'Stripe 公钥未配置' : 'Stripe publishable key is not configured');
+    stripe = (window as any).Stripe(key, { locale: props.locale.startsWith('ar') ? 'ar' : props.locale.startsWith('zh') ? 'zh' : 'en' });
     elements = stripe.elements({
       clientSecret: props.clientSecret,
       ...(props.customerSessionClientSecret

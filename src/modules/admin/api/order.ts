@@ -102,6 +102,10 @@ export function updateOrderStatus(payload: { orderId: number; orderStatus: numbe
   return http.post('/api/orderHeader/updateStatus', payload);
 }
 
+export function updateFulfilmentAvailability(payload: { orderId: number; unavailable: boolean }) {
+  return http.post('/api/orderHeader/updateFulfilmentAvailability', payload);
+}
+
 // /api/orderHeader/stripeRefund 对 Stripe 已支付订单退回剩余可退金额
 export function stripeRefund(payload: OrderStripeRefundPayload) {
   return http.post('/api/orderHeader/stripeRefund', payload);
@@ -178,6 +182,7 @@ export default {
   edit,
   updateAdminRemark,
   updateOrderStatus,
+  updateFulfilmentAvailability,
   stripeRefund,
   getRefundReasons,
   operationLogs,

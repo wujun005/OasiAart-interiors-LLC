@@ -54,7 +54,7 @@ import {
   type SupplierDeletionRequest,
 } from '@/modules/client/api/supplier-account-deletion';
 
-const props = defineProps<{ chinese: boolean }>();
+const props = defineProps<{ chinese?: boolean; locale?: string }>();
 const en = {
   title: 'Delete your HourX Supplier account',
   intro: 'Sign in with the HourX Supplier account you want to delete. You can use this page even after uninstalling the app. Use the separate HourX Home form for a consumer account.',
@@ -93,7 +93,31 @@ const zh: typeof en = {
   expired: '登录已过期，请重新登录后继续。',
   unconfirmed: '未能确认申请是否已保存。请先查询申请进度，再决定是否重试。',
 };
-const copy = computed(() => props.chinese ? zh : en);
+const ar: typeof en = {
+  title: 'حذف حساب HourX Supplier',
+  intro: 'سجّل الدخول بحساب HourX Supplier الذي تريد حذفه. يمكنك استخدام هذه الصفحة حتى بعد إزالة التطبيق. لحساب المستهلك استخدم نموذج HourX Home المنفصل.',
+  scope: 'يمكن لمالك حساب المورّد طلب حذف الحساب التجاري وكل حسابات الموظفين المرتبطة. ويمكن للموظف طلب حذف حسابه فقط.',
+  timeframe: 'تكمل عمليات HourX الطلبات المؤهلة خلال 7 أيام عمل. يجب تسوية الطلبات المفتوحة والمدفوعات غير المسواة أولاً. إذا لزم وقت إضافي سنخبرك بالسبب وتاريخ الإكمال المتوقع، وسنؤكد عند اكتمال الحذف.',
+  retention: 'نزيل الحساب والبيانات المرتبطة باستثناء السجلات اللازمة لالتزامات قانونية أو ضريبية أو لحل النزاعات. يجب عموماً الاحتفاظ بسجلات ضريبة القيمة المضافة في الإمارات 5 سنوات على الأقل وسجلات ضريبة الشركات 7 سنوات على الأقل. تُجهّل أسماء الموظفين وأرقام هواتفهم المرتبطة بالطلبات السابقة، وتُحذف النسخ الأخرى. تُحذف وثائق التحقق بعد فترات ما بعد الخدمة والنزاع، ما لم يوجب القانون احتفاظاً أطول.',
+  account: 'رقم هاتف حساب المورّد', password: 'كلمة المرور الحالية', signIn: 'سجّل الدخول للمتابعة', signingIn: 'جارٍ تسجيل الدخول…',
+  checking: 'جارٍ التحقق من الطلب…', confirmation: 'اكتب DELETE للتأكيد', submit: 'إرسال طلب حذف الحساب',
+  requested: 'تم استلام طلب الحذف', processing: 'طلب الحذف قيد المعالجة',
+  notComplete: 'لم يُحذف حسابك بعد. يمكنك العودة إلى هذه الصفحة وتسجيل الدخول للتحقق من الحالة.',
+  reference: 'رقم الطلب', requestScope: 'الحساب المراد حذفه', business: 'النشاط التجاري للمورّد وحسابات الموظفين المرتبطة', staff: 'حساب الموظف الخاص بك',
+  checkStatus: 'التحقق من حالة الطلب', signOut: 'تسجيل الخروج من هذه الصفحة', support: 'للمساعدة أو لطلب الحذف بالبريد، تواصل مع',
+  keepPrivate: 'لا ترسل كلمة المرور أو رموز التحقق بالبريد.',
+  loginFailed: 'تعذر تسجيل الدخول. تأكد من أنك تستخدم حساب HourX Supplier ثم أعد المحاولة.',
+  unavailable: 'تعذر التحقق من طلبك. يرجى المحاولة مرة أخرى.', reauthFailed: 'تعذر التحقق من كلمة المرور. راجعها ثم أعد المحاولة.',
+  rateLimited: 'محاولات كلمة المرور كثيرة جداً. انتظر 15 دقيقة قبل المحاولة مرة أخرى.',
+  expired: 'انتهت صلاحية الجلسة. سجّل الدخول مرة أخرى للمتابعة.',
+  unconfirmed: 'تعذر التأكد مما إذا كان الطلب قد حُفظ. تحقق من حالة الطلب قبل المحاولة مرة أخرى.',
+};
+const copy = computed(() => {
+  const value = String(props.locale || (props.chinese ? 'zh' : 'en'));
+  if (value.startsWith('ar')) return ar;
+  if (value.startsWith('zh')) return zh;
+  return en;
+});
 const account = ref('');
 const loginPassword = ref('');
 const confirmPassword = ref('');

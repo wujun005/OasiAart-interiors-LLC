@@ -148,9 +148,11 @@ const included = computed(() =>
       const unitPriceRaw = item.unitPriceWithTax ?? item.unitPriceWithoutTax
       const amount = amountRaw == null || amountRaw === "" ? NaN : Number(amountRaw)
       const unitPrice = unitPriceRaw == null || unitPriceRaw === "" ? NaN : Number(unitPriceRaw)
-      const unitPriceLabel = locale.value.startsWith("zh")
-        ? (item.unitPriceWithTax != null ? "含税单价" : "不含税单价")
-        : (item.unitPriceWithTax != null ? "Unit price incl. VAT" : "Unit price excl. VAT")
+      const unitPriceLabel = locale.value.startsWith("ar")
+        ? (item.unitPriceWithTax != null ? "سعر الوحدة شامل الضريبة" : "سعر الوحدة غير شامل الضريبة")
+        : locale.value.startsWith("zh")
+          ? (item.unitPriceWithTax != null ? "含税单价" : "不含税单价")
+          : (item.unitPriceWithTax != null ? "Unit price incl. VAT" : "Unit price excl. VAT")
       return {
         key: `${item.attachValueId || index}-${index}`,
         label,

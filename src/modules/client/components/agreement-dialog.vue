@@ -18,7 +18,7 @@
         >
           <header class="legal-dialog__header">
             <div>
-              <span>{{ locale.startsWith('zh') ? 'HourX 法律文件' : 'HourX legal document' }}</span>
+              <span>{{ locale.startsWith('ar') ? 'مستند HourX القانوني' : locale.startsWith('zh') ? 'HourX 法律文件' : 'HourX legal document' }}</span>
               <h2 :id="titleId">{{ currentDoc.title }}</h2>
             </div>
             <button type="button" :aria-label="closeLabel" @click="close">
@@ -72,7 +72,7 @@ const titleId = `hourx-legal-${Math.random().toString(36).slice(2)}`;
 let previousOverflow = '';
 
 const currentDoc = computed(() => LEGAL_DOCS[resolveLegalLocale(String(locale.value))][props.docType]);
-const closeLabel = computed(() => (locale.value.startsWith('zh') ? '关闭' : 'Close'));
+const closeLabel = computed(() => (locale.value.startsWith('ar') ? 'إغلاق' : locale.value.startsWith('zh') ? '关闭' : 'Close'));
 const close = () => emit('update:modelValue', false);
 
 watch(
@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
 
 .legal-section ul {
   margin: 8px 0 0;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 
 .legal-section li + li {

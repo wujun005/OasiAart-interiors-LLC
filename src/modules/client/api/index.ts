@@ -145,6 +145,9 @@ export interface OrderListRecord {
   campaign?: OrderCampaignInfo | null;
   refundHandlingFee?: number | string | null;
   refundedAmount?: number | string | null;
+  refundInfo?: {
+    status?: "pending" | "issued" | "succeeded" | "failed" | "not_issued";
+  } | null;
   spuName?: string;
   spuNameI18n?: Record<string, string>;
   descI18n?: Record<string, string>;
@@ -204,6 +207,8 @@ export interface OrderListRecord {
   reviewed?: boolean;
   teamAssigned?: boolean;
   supplierAssigned?: boolean;
+  supplierServiceStatus?: number | string | null;
+  bookingFulfilmentStatus?: "arranging" | "awaiting_acceptance" | "confirmed" | "unable_to_fulfil" | null;
   supplierId?: number | string;
   supplierName?: string;
   supplierNameI18n?: Record<string, string>;
@@ -925,6 +930,13 @@ export interface PackageSkuSelection {
   skuId: number;
 }
 
+export interface PackagePriceCampaign {
+  id: number | string;
+  nameI18n?: Record<string, string>;
+  basePackagePrice: number | string;
+  savings: number | string;
+}
+
 export interface PackagePriceQuote {
   originalPrice: number | string;
   salePrice: number | string;
@@ -932,6 +944,7 @@ export interface PackagePriceQuote {
   taxPrice: number | string;
   totalPriceWithTax: number | string;
   discount: number | string;
+  campaign?: PackagePriceCampaign | null;
 }
 
 export interface PackagePricePayload {
@@ -1035,6 +1048,15 @@ export async function getClientOrderDetailById(orderId: string | number) {
   return getEnvelopeData<OrderListRecord>(await http.get('/client/order/detail', {
     params: { orderId },
   }));
+}
+
+export async function refreshOrderReceipt(orderNo?: string, orderId?: string | number) {
+  const payload = await http.post('/client/order/receipt', {
+    ...(orderNo ? { orderNo } : {}),
+    ...(orderId != null && String(orderId).trim() ? { orderId } : {}),
+  });
+  const data = getEnvelopeData<string>(payload);
+  return typeof data === 'string' ? data.trim() : '';
 }
 
 // /client/order/page 按订单号补查订单主键，兼容旧列表接口不返回 orderId

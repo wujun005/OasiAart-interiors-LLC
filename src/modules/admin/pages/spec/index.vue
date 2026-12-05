@@ -207,6 +207,7 @@
               >
                 <el-option :label="t('admin.common.langZhCn')" value="zh-CN" />
                 <el-option :label="t('admin.common.langEnCode')" value="en" />
+                <el-option :label="t('admin.common.langAr')" value="ar" />
               </el-select>
               <el-input
                 v-model="item.value"
@@ -240,6 +241,7 @@
               >
                 <el-option :label="t('admin.common.langZhCn')" value="zh-CN" />
                 <el-option :label="t('admin.common.langEnCode')" value="en" />
+                <el-option :label="t('admin.common.langAr')" value="ar" />
               </el-select>
               <el-input
                 v-model="item.value"
@@ -287,7 +289,7 @@ import {
   addOrUpdateSpecValue,
   deleteSpecValue,
 } from '@/modules/admin/api/spec';
-import { ADMIN_LANG_EN, pickI18nText } from '@/modules/admin/utils/i18n';
+import { ADMIN_LANG_EN, nextAdminContentLang, pickI18nText } from '@/modules/admin/utils/i18n';
 import { searchCategory } from '@/modules/admin/api/category';
 import { getPage as getPackageServiceCategoryPage } from '@/modules/admin/api/packageServiceCategory';
 
@@ -1008,7 +1010,10 @@ const fetchSubCategoryOptions = async () => {
 };
 
 const addI18n = () => {
-  nameI18nList.value.push(createEmptyI18nItem());
+  nameI18nList.value.push({
+    lang: nextAdminContentLang(nameI18nList.value.map((item) => item.lang)),
+    value: '',
+  });
 };
 
 const removeI18n = (idx: number) => {
@@ -1017,7 +1022,10 @@ const removeI18n = (idx: number) => {
 };
 
 const addRemarkI18n = () => {
-  remarkI18nList.value.push(createEmptyI18nItem());
+  remarkI18nList.value.push({
+    lang: nextAdminContentLang(remarkI18nList.value.map((item) => item.lang)),
+    value: '',
+  });
 };
 
 const removeRemarkI18n = (idx: number) => {

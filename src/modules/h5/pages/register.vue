@@ -8,7 +8,7 @@
         </button>
         <button class="auth-tool" type="button" :aria-label="localeButtonText" @click="toggleLocale">
           <img :src="languageIconUrl" alt="" />
-          <span>{{ locale === 'zh' ? '中' : 'EN' }}</span>
+          <span>{{ localeShortLabel(locale) }}</span>
         </button>
       </header>
 
@@ -120,7 +120,7 @@ import { showFailToast, showSuccessToast, showToast } from 'vant';
 import { preferEmailHint, wantsEmailChannel } from '@/modules/client/utils/verificationChannel';
 import { register as sendRegisterCode, registerByEmailPhone } from '@/modules/client/api/login';
 import { trackCompleteRegistration } from '@/modules/client/utils/metaPixel';
-import { setClientLocale } from '@/modules/client/locales';
+import { localeShortLabel, nextClientLocale, setClientLocale } from '@/modules/client/locales';
 import {
   buildFullPhone,
   DEFAULT_H5_COUNTRY_CODE,
@@ -149,9 +149,11 @@ const codeCooldown = ref(0);
 const submitting = ref(false);
 let codeTimer: number | null = null;
 
-const localeButtonText = computed(() =>
-  locale.value === 'zh' ? t('client.header.languageZh') : t('client.header.languageEn'),
-);
+const localeButtonText = computed(() => {
+  if (locale.value === 'zh') return t('client.header.languageZh');
+  if (locale.value === 'ar') return t('client.header.languageAr');
+  return t('client.header.languageEn');
+});
 const countryCodeOptions = computed(() =>
   H5_COUNTRY_CODE_OPTIONS.map((item) => ({
     value: item.value,
@@ -169,7 +171,7 @@ const codeBtnText = computed(() => {
 });
 
 const toggleLocale = () => {
-  const next = locale.value === 'zh' ? 'en' : 'zh';
+  const next = nextClientLocale(locale.value);
   locale.value = setClientLocale(next);
   localStorage.setItem('h5-locale', next);
 };

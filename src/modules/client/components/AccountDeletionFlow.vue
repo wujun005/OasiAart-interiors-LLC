@@ -2,8 +2,8 @@
   <section class="deletion-flow" :aria-label="t('client.accountDeletion.title')">
     <div class="deletion-flow__heading">
       <span class="deletion-flow__eyebrow">{{ t('client.accountDeletion.eyebrow') }}</span>
-      <select :value="locale === 'zh' ? 'zh' : 'en'" :aria-label="t('client.accountDeletion.language')" @change="changeLanguage">
-        <option value="en">English</option><option value="zh">中文</option>
+      <select :value="normalizeClientLocale(locale)" :aria-label="t('client.accountDeletion.language')" @change="changeLanguage">
+        <option value="en">English</option><option value="zh">中文</option><option value="ar">العربية</option>
       </select>
     </div>
     <h1>{{ t('client.accountDeletion.title') }}</h1>
@@ -51,7 +51,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { getAccountDeletionStatus, submitAccountDeletionRequest, type AccountDeletionStatus } from '@/modules/client/api/account-deletion';
 import { getStoredAuthSnapshot, type StoredAuthSnapshot } from '@/utils/auth-state';
-import { setClientLocale } from '@/modules/client/locales';
+import { normalizeClientLocale, setClientLocale } from '@/modules/client/locales';
 
 const { t, locale } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -163,7 +163,7 @@ const submitRequest = async () => {
 };
 
 const signIn = () => router.push({ name: route.name === 'h5-account-deletion' ? 'h5-login' : 'login', query: { redirect: '/data-deletion' } });
-const formatDate = (value: string) => new Intl.DateTimeFormat(locale.value === 'zh' ? 'zh-CN' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dubai' }).format(new Date(value));
+const formatDate = (value: string) => new Intl.DateTimeFormat(locale.value === 'zh' ? 'zh-CN' : locale.value === 'ar' ? 'ar-AE-u-nu-latn' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dubai' }).format(new Date(value));
 const changeLanguage = (event: Event) => {
   const value = (event.target as HTMLSelectElement).value;
   locale.value = setClientLocale(value);

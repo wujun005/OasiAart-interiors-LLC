@@ -42,8 +42,8 @@
             </div>
             <div class="services-grid__content">
               <span v-if="tilePromo(item.categoryId)" class="services-grid__promo">{{ tilePromo(item.categoryId) }}</span>
-              <h3>{{ item.title }}</h3>
-              <span v-if="item.description" class="services-grid__description">
+              <h3 :dir="'auto'">{{ item.title }}</h3>
+              <span v-if="item.description" class="services-grid__description" :dir="'auto'">
                 {{ item.description }}
               </span>
               <span class="services-grid__link">
@@ -157,6 +157,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { useI18n } from "vue-i18n"
+import { pickContentText } from "@/modules/client/locales/supported"
 import { useRouter } from "vue-router"
 import HomeHero from "@/modules/client/components/HomeHero.vue"
 import WebsitePromotions from "@/modules/client/components/WebsitePromotions.vue"
@@ -222,31 +223,10 @@ const router = useRouter()
 
 const serviceMenuRecords = ref<Level1CategoryRecord[]>([])
 
-const getPreferredLangs = () =>
-  locale.value === "zh"
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
-
 const pickI18nValue = (
   i18n?: Record<string, string>,
   fallback = "",
-): string => {
-  const valueMap = i18n || {}
-  const preferredLangs = getPreferredLangs()
-  for (const lang of preferredLangs) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  if (typeof firstValue === "string") {
-    return firstValue.trim()
-  }
-  return fallback
-}
+): string => pickContentText(i18n, locale.value, fallback)
 
 const serviceTiles = computed<ServiceTile[]>(() => {
   const records = serviceMenuRecords.value || []
@@ -437,7 +417,7 @@ onBeforeUnmount(() => {
 
 .contact-card {
   position: fixed;
-  right: 32px;
+  inset-inline-end: 32px;
   bottom: 32px;
   width: auto;
   height: 48px;
@@ -476,7 +456,7 @@ onBeforeUnmount(() => {
   align-items: flex-end;
   justify-content: space-between;
   gap: 24px;
-  text-align: left;
+  text-align: start;
 }
 
 .home-intro__heading {
@@ -574,7 +554,7 @@ onBeforeUnmount(() => {
   gap: 14px;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.025);
   transition:

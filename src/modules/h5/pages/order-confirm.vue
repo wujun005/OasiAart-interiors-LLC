@@ -10,13 +10,13 @@
         <van-icon name="arrow-left" aria-hidden="true" />
       </button>
       <h1>{{ t("client.orderConfirm.pageTitle") }}</h1>
-      <HomeReturn />
+      <RouterLink class="h5-order-topbar__home" :to="{ name: 'h5-home' }">
+        <van-icon name="home-o" aria-hidden="true" />
+        <span>{{ t("client.header.nav.home") }}</span>
+      </RouterLink>
     </header>
 
-    <main
-      class="h5-order-main"
-      :class="{ 'h5-order-main--package': isPackageMode }"
-    >
+    <main class="h5-order-main">
       <section class="h5-order-card h5-order-card--address">
         <div class="h5-order-card__heading">
           <span class="h5-order-card__heading-icon" aria-hidden="true">
@@ -24,7 +24,7 @@
           </span>
           <h2>
             {{
-              locale === "zh"
+              locale.startsWith('ar') ? "الاتصال وعنوان الخدمة" : locale === "zh"
                 ? "联系信息与服务地址"
                 : "Contact & Service Address"
             }}
@@ -33,7 +33,7 @@
         <div class="h5-address-book">
           <div class="h5-address-book__bar">
             <strong>{{
-              locale === "zh" ? "服务地址" : "Service Address"
+              locale.startsWith('ar') ? "عنوان الخدمة" : locale === "zh" ? "服务地址" : "Service Address"
             }}</strong>
           </div>
           <p v-if="addressListLoading" class="h5-address-book__state">
@@ -45,16 +45,16 @@
             role="alert"
           >
             <span>{{
-              locale === "zh"
+              locale.startsWith('ar') ? "تعذر تحميل العناوين. يرجى المحاولة مرة أخرى." : locale === "zh"
                 ? "地址加载失败，请重试。"
                 : "Unable to load addresses. Please try again."
             }}</span>
             <div class="h5-address-book__error-actions">
               <button type="button" @click="loadAddressBook(selectedAddressId)">
-                {{ locale === "zh" ? "重试" : "Retry" }}
+                {{ locale.startsWith('ar') ? "إعادة المحاولة" : locale === "zh" ? "重试" : "Retry" }}
               </button>
               <button type="button" @click="openAddAddressPopup">
-                {{ locale === "zh" ? "添加地址" : "Add address" }}
+                {{ locale.startsWith('ar') ? "إضافة عنوان" : locale === "zh" ? "添加地址" : "Add address" }}
               </button>
             </div>
           </div>
@@ -143,7 +143,7 @@
                 type="button"
                 @click="openEditAddressPopup(selectedAddress)"
               >
-                {{ locale === "zh" ? "编辑当前地址" : "Edit selected address" }}
+                {{ locale.startsWith('ar') ? "تعديل العنوان المحدد" : locale === "zh" ? "编辑当前地址" : "Edit selected address" }}
               </button>
               <button
                 class="h5-address-picker__manage"
@@ -151,7 +151,7 @@
                 @click="openAddAddressPopup"
               >
                 {{
-                  locale === "zh"
+                  locale.startsWith('ar') ? "+ إضافة عنوان آخر" : locale === "zh"
                     ? "+ 添加新地址"
                     : "+ Add another address"
                 }}
@@ -165,16 +165,16 @@
             <van-icon name="location-o" aria-hidden="true" />
             <div>
               <strong>{{
-                locale === "zh" ? "还没有服务地址" : "No service address yet"
+                locale.startsWith('ar') ? "لا يوجد عنوان خدمة بعد" : locale === "zh" ? "还没有服务地址" : "No service address yet"
               }}</strong>
               <span>{{
-                locale === "zh"
+                locale.startsWith('ar') ? "أضف عنواناً لمتابعة الحجز." : locale === "zh"
                   ? "添加地址后即可继续预约。"
                   : "Add an address to continue your booking."
               }}</span>
             </div>
             <button type="button" @click="openAddAddressPopup">
-              {{ locale === "zh" ? "去添加" : "Add" }}
+              {{ locale.startsWith('ar') ? "إضافة" : locale === "zh" ? "去添加" : "Add" }}
             </button>
           </div>
         </div>
@@ -246,24 +246,24 @@
           <van-icon name="passed" />
         </span>
         <div class="h5-package-guide__content">
-          <strong>{{ locale === "zh" ? "套餐首次预约" : "First package visit" }}</strong>
+          <strong>{{ locale.startsWith('ar') ? "الزيارة الأولى للباقة" : locale === "zh" ? "套餐首次预约" : "First package visit" }}</strong>
           <p>
             {{
-              locale === "zh"
+              locale.startsWith('ar') ? "يحجز الدفع زيارة أولى لكل خدمة مشمولة في العنوان والوقت نفسيهما. احجز الزيارات اللاحقة من الطلبات." : locale === "zh"
                 ? "支付成功后，套餐内每项服务将各创建一次首次预约，使用同一地址和时间。后续次数可在订单中继续预约。"
                 : "Payment books one first visit for each included service at the same address and time. Book later visits from Orders."
             }}
           </p>
           <div class="h5-order-field h5-package-service">
             <span class="h5-order-field__label">
-              {{ locale === "zh" ? "首次预约服务" : "First visit services" }}
+              {{ locale.startsWith('ar') ? "خدمات الزيارة الأولى" : locale === "zh" ? "首次预约服务" : "First visit services" }}
             </span>
             <p
               v-if="packageServicesLoading"
               class="h5-package-service__state"
               role="status"
             >
-              {{ locale === "zh" ? "套餐服务加载中..." : "Loading included services..." }}
+              {{ locale.startsWith('ar') ? "جارٍ تحميل الخدمات المشمولة..." : locale === "zh" ? "套餐服务加载中..." : "Loading included services..." }}
             </p>
             <div
               v-else-if="packageServicesError"
@@ -276,7 +276,7 @@
                 :disabled="packageServicesLoading"
                 @click="reloadPackageServices"
               >
-                {{ locale === "zh" ? "重试" : "Retry" }}
+                {{ locale.startsWith('ar') ? "إعادة المحاولة" : locale === "zh" ? "重试" : "Retry" }}
               </button>
             </div>
             <p
@@ -284,7 +284,7 @@
               class="h5-package-service__state"
             >
               {{
-                locale === "zh"
+                locale.startsWith('ar') ? "لا توجد خدمة قابلة للحجز في هذه الباقة." : locale === "zh"
                   ? "当前套餐暂无可预约服务"
                   : "No bookable service is available in this package."
               }}
@@ -296,7 +296,7 @@
                   <small v-if="option.spec">{{ option.spec }}</small>
                 </div>
                 <span class="h5-package-service__visits">
-                  {{ locale === "zh" ? "1 次" : "1 visit" }}
+                  {{ locale.startsWith('ar') ? "زيارة واحدة" : locale === "zh" ? "1 次" : "1 visit" }}
                 </span>
               </li>
             </ul>
@@ -333,7 +333,7 @@
           </label>
           <label class="h5-order-field">
             <span class="h5-order-field__label">
-              {{ locale === "zh" ? "服务时段" : "Time slot" }}
+              {{ locale.startsWith('ar') ? "الفترة الزمنية" : locale === "zh" ? "服务时段" : "Time slot" }}
             </span>
             <div class="h5-order-input">
               <van-icon name="clock-o" />
@@ -386,26 +386,40 @@
         </label>
       </section>
 
+      <section v-if="tabbyAvailable || tabbyActive || tabbyFeedback" class="h5-order-card">
+        <TabbyPaymentOptions
+          v-model="checkoutPaymentMethod"
+          :available="tabbyAvailable"
+          :active="tabbyActive"
+          :checking="tabbyChecking"
+          :can-resume="Boolean(tabbyResumeUrl)"
+          :disabled="isSubmitting || promoLoading"
+          :feedback="tabbyFeedback"
+          :orders-route="tabbyReturned || tabbyFeedback === 'amount_changed' ? tabby.ordersRoute : undefined"
+          @check="tabby.checkStatus"
+          @resume="tabby.resume"
+        />
+      </section>
     </main>
 
     <footer class="h5-order-footer">
       <div class="h5-order-footer__summary">
         <span>{{ t("h5.orderConfirm.totalLabel") }}</span>
-        <strong>{{ formatAed(total) }}</strong>
+        <strong><bdi dir="ltr">{{ formatAed(total) }}</bdi></strong>
       </div>
       <button
         class="h5-order-footer__submit"
         type="button"
-        :disabled="isSubmitting || promoLoading"
+        :disabled="isSubmitting || promoLoading || tabbyBlocked"
         @click="handleConfirm"
       >
         <span>{{
           isCartEditMode
-            ? locale === "zh"
+            ? locale.startsWith('ar') ? "تأكيد الدفع" : locale === "zh"
               ? "确认结算"
               : "Confirm Checkout"
             : isCartMode
-              ? locale === "zh"
+              ? locale.startsWith('ar') ? "أضف إلى السلة" : locale === "zh"
                 ? "加入购物车"
                 : "Add to Cart"
               : t("client.orderConfirm.summary.confirmPay")
@@ -440,7 +454,7 @@
           <button
             type="button"
             :disabled="addressAdding"
-            :aria-label="locale === 'zh' ? '关闭' : 'Close'"
+            :aria-label="locale.startsWith('ar') ? 'إغلاق' : locale === 'zh' ? '关闭' : 'Close'"
             @click="addAddressPopupVisible = false"
           >
             <van-icon name="cross" />
@@ -471,8 +485,8 @@
           >
             <span class="h5-add-address-sheet__handle" aria-hidden="true" />
             <span class="h5-add-address-sheet__intro">
-              <strong>{{ locale === "zh" ? "完善地址详情" : "Complete address details" }}</strong>
-              <small>{{ locale === "zh" ? "地图定位完成后，点击这里补充门牌与联系人信息。" : "Once the pin is set, tap here to add unit and contact details." }}</small>
+              <strong>{{ locale.startsWith('ar') ? "أكمل تفاصيل العنوان" : locale === "zh" ? "完善地址详情" : "Complete address details" }}</strong>
+              <small>{{ locale.startsWith('ar') ? "بعد تثبيت الدبوس، اضغط هنا لإضافة الوحدة وبيانات الاتصال." : locale === "zh" ? "地图定位完成后，点击这里补充门牌与联系人信息。" : "Once the pin is set, tap here to add unit and contact details." }}</small>
             </span>
             <van-icon :name="addressEditorDetailsExpanded ? 'arrow-down' : 'arrow-up'" aria-hidden="true" />
           </button>
@@ -481,7 +495,7 @@
             :inert="!addressEditorDetailsExpanded"
             :aria-hidden="!addressEditorDetailsExpanded"
           >
-          <div class="h5-add-address-sheet__categories" role="radiogroup" :aria-label="locale === 'zh' ? '地址类型' : 'Address type'">
+          <div class="h5-add-address-sheet__categories" role="radiogroup" :aria-label="locale.startsWith('ar') ? 'نوع العنوان' : locale === 'zh' ? '地址类型' : 'Address type'">
             <button
               v-for="item in addressCategoryOptions"
               :key="item.value"
@@ -499,10 +513,10 @@
             <van-icon name="location-o" />
             <div>
               <strong>{{
-                locale === "zh" ? "地址详情" : "Address Details"
+                locale.startsWith('ar') ? "تفاصيل العنوان" : locale === "zh" ? "地址详情" : "Address Details"
               }}</strong>
               <small>{{
-                locale === "zh"
+                locale.startsWith('ar') ? "أدخل عنوانك في دبي." : locale === "zh"
                   ? "请输入您的迪拜地址"
                   : "Enter your Dubai address."
               }}</small>
@@ -559,10 +573,10 @@
             <van-icon name="contact-o" />
             <div>
               <strong>{{
-                locale === "zh" ? "联系人信息" : "Contact Details"
+                locale.startsWith('ar') ? "بيانات الاتصال" : locale === "zh" ? "联系人信息" : "Contact Details"
               }}</strong>
               <small>{{
-                locale === "zh" ? "我们应该联系谁？" : "Who should we deliver to?"
+                locale.startsWith('ar') ? "إلى من نقدم الخدمة؟" : locale === "zh" ? "我们应该联系谁？" : "Who should we deliver to?"
               }}</small>
             </div>
           </div>
@@ -664,7 +678,7 @@
     >
       <div class="h5-stripe-sheet">
         <div class="h5-stripe-sheet__header">
-          <h3>{{ locale === "zh" ? "Stripe 支付" : "Stripe Payment" }}</h3>
+          <h3>{{ locale.startsWith('ar') ? "دفع Stripe" : locale === "zh" ? "Stripe 支付" : "Stripe Payment" }}</h3>
           <button
             type="button"
             :disabled="stripeSubmitting"
@@ -675,7 +689,7 @@
         </div>
         <p class="h5-stripe-sheet__tip">
           {{
-            locale === "zh"
+            locale.startsWith('ar') ? "تظهر خيارات المحفظة حسب جهازك، أو يمكنك الدفع مباشرة بالبطاقة." : locale === "zh"
               ? "钱包方式会按当前设备自动展示，也可以直接填写银行卡完成支付"
               : "Wallet options depend on your device, or you can pay directly by card."
           }}
@@ -704,10 +718,10 @@
         >
           {{
             stripeSubmitting
-              ? locale === "zh"
+              ? locale.startsWith('ar') ? "جارٍ الدفع..." : locale === "zh"
                 ? "支付中..."
                 : "Paying..."
-              : locale === "zh"
+              : locale.startsWith('ar') ? "ادفع الآن" : locale === "zh"
                 ? "立即支付"
                 : "Pay Now"
           }}
@@ -721,7 +735,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
-import { useRoute, useRouter } from "vue-router"
+import { useRoute, useRouter, type LocationQuery } from "vue-router"
 import { showConfirmDialog, showFailToast, showSuccessToast } from "vant"
 import {
   addClientAddress,
@@ -741,9 +755,11 @@ import {
   type OrderCouponCheckoutResult,
 } from "@/modules/client/api"
 import CheckoutPromoRow from "@/modules/client/components/CheckoutPromoRow.vue"
-import HomeReturn from "@/modules/h5/components/HomeReturn.vue"
+import TabbyPaymentOptions from "@/modules/client/components/TabbyPaymentOptions.vue"
 import { useCart } from "@/modules/client/composables/useCart"
-import { setClientLocale } from "@/modules/client/locales"
+import { useTabbyCheckout } from "@/modules/client/composables/useTabbyCheckout"
+import { normalizeClientLocale, setClientLocale } from "@/modules/client/locales"
+import { pickContentText } from "@/modules/client/locales/supported"
 import AgreementDialog from "@/modules/client/components/agreement-dialog.vue"
 import BookingPolicyConfirm from "@/modules/client/components/booking-policy-confirm.vue"
 import AddressCategoryIcon from "@/modules/client/components/address-category-icon.vue"
@@ -810,8 +826,9 @@ type StripeFactory = (
 const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n({ useScope: "global" })
+const tabbyContext = ref<LocationQuery | null>(null)
 const getQueryText = (key: string) => {
-  const raw = route.query[key]
+  const raw = route.query[key] ?? tabbyContext.value?.[key]
   if (Array.isArray(raw)) {
     return typeof raw[0] === "string" ? raw[0].trim() : ""
   }
@@ -841,12 +858,12 @@ const { addItem, refreshCart, removeItems } = useCart({
 
 const DEFAULT_COUNTRY_CODE = "+971"
 const COUNTRY_CODE_ENTRIES = [
-  { value: "+971", labelEn: "UAE +971", labelZh: "阿联酋 +971" },
-  { value: "+966", labelEn: "Saudi Arabia +966", labelZh: "沙特阿拉伯 +966" },
-  { value: "+1", labelEn: "United States +1", labelZh: "美国 +1" },
-  { value: "+44", labelEn: "United Kingdom +44", labelZh: "英国 +44" },
-  { value: "+91", labelEn: "India +91", labelZh: "印度 +91" },
-  { value: "+86", labelEn: "China +86", labelZh: "中国 +86" },
+  { value: "+971", labelEn: "UAE +971", labelZh: "阿联酋 +971", labelAr: "الإمارات +971" },
+  { value: "+966", labelEn: "Saudi Arabia +966", labelZh: "沙特阿拉伯 +966", labelAr: "السعودية +966" },
+  { value: "+1", labelEn: "United States +1", labelZh: "美国 +1", labelAr: "الولايات المتحدة +1" },
+  { value: "+44", labelEn: "United Kingdom +44", labelZh: "英国 +44", labelAr: "المملكة المتحدة +44" },
+  { value: "+91", labelEn: "India +91", labelZh: "印度 +91", labelAr: "الهند +91" },
+  { value: "+86", labelEn: "China +86", labelZh: "中国 +86", labelAr: "الصين +86" },
 ]
 const ORDER_PAYMENT_METHOD = "stripe"
 const CREATE_PAY_METHOD = "stripe"
@@ -946,7 +963,7 @@ const stripeElements = ref<StripeElementsInstance | null>(null)
 const stripeExpressElement = ref<StripeElementInstance | null>(null)
 const stripePaymentElement = ref<StripeElementInstance | null>(null)
 
-const getStripeLocale = () => (locale.value.startsWith("zh") ? "zh" : "en")
+const getStripeLocale = () => normalizeClientLocale(locale.value)
 
 const openLegal = (docType: LegalDocType) => {
   legalDocType.value = docType
@@ -1147,7 +1164,7 @@ const applyGoogleAddressToEditor = (selection: GoogleAddressSelection) => {
   addAddressForm.latitude = selection.latitude
   addAddressForm.longitude = selection.longitude
   addressEditorStatusType.value = "success"
-  addressEditorStatus.value = locale.value === "zh"
+  addressEditorStatus.value = locale.value.startsWith('ar') ? "تم تأكيد الموقع. راجعه وأضف المبنى أو الوحدة أو الطابق." : locale.value === "zh"
     ? "位置已确认，请核对并补充楼栋、房间或楼层信息。"
     : "Location confirmed. Check it and add the building, unit, or floor."
 }
@@ -1156,7 +1173,7 @@ const fillAddressEditorWithCurrentLocation = async () => {
   if (addressEditorLocating.value) return
   addressEditorLocating.value = true
   addressEditorStatusType.value = "info"
-  addressEditorStatus.value = locale.value === "zh"
+  addressEditorStatus.value = locale.value.startsWith('ar') ? "جارٍ تحديد موقعك الحالي والعنوان…" : locale.value === "zh"
     ? "正在获取当前位置并识别地址…"
     : "Finding your current location and address…"
   try {
@@ -1169,7 +1186,7 @@ const fillAddressEditorWithCurrentLocation = async () => {
     addAddressForm.latitude = result.latitude
     addAddressForm.longitude = result.longitude
     addressEditorStatusType.value = "success"
-    addressEditorStatus.value = locale.value === "zh"
+    addressEditorStatus.value = locale.value.startsWith('ar') ? "تم العثور على الموقع الحالي. أضف المبنى أو الوحدة أو الطابق." : locale.value === "zh"
       ? "已定位当前位置，请补充楼栋、房间或楼层信息。"
       : "Current location found. Add the building, unit, or floor."
   } catch (error) {
@@ -1376,7 +1393,7 @@ const handleUseCurrentLocation = async () => {
 const countryCodeOptions = computed(() =>
   COUNTRY_CODE_ENTRIES.map((item) => ({
     value: item.value,
-    label: locale.value === "zh" ? item.labelZh : item.labelEn,
+    label: locale.value.startsWith("ar") ? item.labelAr : locale.value === "zh" ? item.labelZh : item.labelEn,
   })),
 )
 
@@ -1469,6 +1486,14 @@ const localizedServiceDate = computed(() => {
   const [, year, month, day] = matched
   if (locale.value.startsWith("zh")) {
     return `${year}年${Number(month)}月${Number(day)}日`
+  }
+  if (locale.value.startsWith("ar")) {
+    return new Intl.DateTimeFormat("ar-AE-u-nu-latn", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))))
   }
 
   return new Intl.DateTimeFormat("en-AE", {
@@ -1606,20 +1631,20 @@ const serviceTimePlaceholder = computed(() => {
   if (isPackageMode.value && (
     packageServicesLoading.value || packageServicesError.value || !packageServiceOptions.value.length
   )) {
-    return packageServiceValidationMessage.value || (locale.value === "zh"
+    return packageServiceValidationMessage.value || (locale.value.startsWith('ar') ? "الخدمات المشمولة غير متاحة" : locale.value === "zh"
       ? "套餐服务暂不可预约"
       : "Included services are unavailable")
   }
   if (!normalizeText(form.serviceDate)) {
-    return locale.value === "zh" ? "请先选择日期" : "Set date first"
+    return locale.value.startsWith('ar') ? "حدد التاريخ أولاً" : locale.value === "zh" ? "请先选择日期" : "Set date first"
   }
   if (isTimeOptionsLoading.value) {
-    return locale.value === "zh" ? "时间加载中..." : "Loading times…"
+    return locale.value.startsWith('ar') ? "جارٍ تحميل الأوقات…" : locale.value === "zh" ? "时间加载中..." : "Loading times…"
   }
   if (!selectableTimeOptions.value.length) {
-    return locale.value === "zh" ? "暂无可选时间" : "No times available"
+    return locale.value.startsWith('ar') ? "لا توجد أوقات" : locale.value === "zh" ? "暂无可选时间" : "No times available"
   }
-  return locale.value === "zh" ? "请选择时间" : "Select time"
+  return locale.value.startsWith('ar') ? "اختر الوقت" : locale.value === "zh" ? "请选择时间" : "Select time"
 })
 
 const clearAvailableTimes = (clearPendingRange = true) => {
@@ -1691,7 +1716,7 @@ const handleServiceTimeOpen = async () => {
   )) {
     showFailToast(
       packageServiceValidationMessage.value ||
-        (locale.value === "zh"
+        (locale.value.startsWith('ar') ? "الخدمات المشمولة غير متاحة" : locale.value === "zh"
           ? "套餐服务暂不可预约"
           : "Included services are unavailable"),
     )
@@ -1799,7 +1824,7 @@ watch(
 watch(
   () => locale.value,
   async () => {
-    setClientLocale(locale.value === "zh" ? "zh" : "en")
+    setClientLocale(locale.value)
     if (!stripePopupVisible.value || !stripeClientSecret.value) {
       return
     }
@@ -1808,24 +1833,8 @@ watch(
   { immediate: true },
 )
 
-const getPreferredLangs = () =>
-  locale.value === "zh"
-    ? ["zh-CN", "zh", "en", "en-US"]
-    : ["en", "en-US", "zh-CN", "zh"]
-
-const pickI18nValue = (i18n?: I18nText, fallback = ""): string => {
-  const valueMap = i18n || {}
-  for (const lang of getPreferredLangs()) {
-    const value = valueMap[lang]
-    if (typeof value === "string" && value.trim()) {
-      return value.trim()
-    }
-  }
-  const firstValue = Object.values(valueMap).find(
-    (value) => typeof value === "string" && value.trim(),
-  )
-  return typeof firstValue === "string" ? firstValue.trim() : fallback
-}
+const pickI18nValue = (i18n?: I18nText, fallback = ""): string =>
+  pickContentText(i18n, locale.value, fallback)
 
 const getQueryNumber = (key: string, fallback = 0) => {
   const numeric = Number(getQueryText(key))
@@ -1851,7 +1860,13 @@ const editingCartItemId = computed(() => getQueryText("cartItemId"))
 const isCartMode = computed(() =>
   ["cart", "cart-edit"].includes(getQueryText("mode")),
 )
-const canEditPromo = computed(() => !isCartMode.value && orderId.value !== null)
+const tabby = useTabbyCheckout(computed(() => isCartMode.value ? null : orderId.value), "h5", tabbyContext, computed(() => total.value))
+const {
+  selected: checkoutPaymentMethod, available: tabbyAvailable, active: tabbyActive,
+  checking: tabbyChecking, feedback: tabbyFeedback, resumeUrl: tabbyResumeUrl,
+  returned: tabbyReturned, blocked: tabbyBlocked,
+} = tabby
+const canEditPromo = computed(() => !isCartMode.value && orderId.value !== null && !tabbyBlocked.value)
 const cartSkuDetail = computed(() =>
   parseQueryJson<CartSkuDetail | null>("cartSkuDetail", null),
 )
@@ -1869,7 +1884,7 @@ const summaryTitle = computed(() => {
 
 const summaryMeta = computed(() => {
   if (isPackageMode.value) {
-    return getQueryText("specSummary") || (locale.value === "zh" ? "每个服务各预约 1 次" : "One visit for every included service")
+    return getQueryText("specSummary") || (locale.value.startsWith('ar') ? "زيارة واحدة لكل خدمة مشمولة" : locale.value === "zh" ? "每个服务各预约 1 次" : "One visit for every included service")
   }
   const selectedSpecValueIds = parseQueryJson<string[]>(
     "selectedSpecValueIds",
@@ -2009,8 +2024,8 @@ const buildValidationUrl = (): string => {
 }
 
 const navigateToClient = (path: string, query?: Record<string, string>) => {
-  setClientLocale(locale.value === "zh" ? "zh" : "en")
-  localStorage.setItem("h5-locale", locale.value === "zh" ? "zh" : "en")
+  setClientLocale(locale.value)
+  localStorage.setItem("h5-locale", normalizeClientLocale(locale.value))
   const url = new URL(path, window.location.origin)
   if (query) {
     Object.entries(query).forEach(([key, value]) => {
@@ -2080,7 +2095,7 @@ const initStripeElements = async () => {
   }
   if (!stripePublishableKey) {
     throw new Error(
-      locale.value === "zh"
+      locale.value.startsWith('ar') ? "مفتاح Stripe العام مفقود، يرجى ضبط VITE_STRIPE_PUBLISHABLE_KEY." : locale.value === "zh"
         ? "缺少 Stripe 公钥，请配置 VITE_STRIPE_PUBLISHABLE_KEY"
         : "Missing Stripe publishable key, please set VITE_STRIPE_PUBLISHABLE_KEY.",
     )
@@ -2207,7 +2222,7 @@ const handleStripeConfirmResult = async (
   }
 
   throw new Error(
-    locale.value === "zh"
+    locale.value.startsWith('ar') ? `حالة دفع غير متوقعة: ${status}` : locale.value === "zh"
       ? `支付状态异常: ${status}`
       : `Unexpected payment status: ${status}`,
   )
@@ -2219,7 +2234,7 @@ const handleStripeExpressConfirm = async () => {
   }
   if (!stripeInstance.value || !stripeElements.value) {
     showFailToast(
-      locale.value === "zh"
+      locale.value.startsWith('ar') ? "دفع محفظة Stripe غير جاهز." : locale.value === "zh"
         ? "Stripe 钱包支付组件尚未初始化"
         : "Stripe wallet checkout is not ready.",
     )
@@ -2248,7 +2263,7 @@ const handleStripeConfirm = async () => {
   }
   if (!stripeInstance.value || !stripeElements.value) {
     showFailToast(
-      locale.value === "zh"
+      locale.value.startsWith('ar') ? "مكوّن دفع Stripe غير جاهز." : locale.value === "zh"
         ? "Stripe 支付组件尚未初始化"
         : "Stripe payment component is not ready.",
     )
@@ -2418,7 +2433,7 @@ const startStripePayment = async (targetOrderId: number) => {
   }
 
   throw new Error(
-    locale.value === "zh"
+    locale.value.startsWith('ar') ? "معلمات دفع Stripe غير مكتملة (clientSecret أو رابط التحويل). يرجى المحاولة مرة أخرى." : locale.value === "zh"
       ? "未获取到支付参数（clientSecret/跳转链接），请稍后重试"
       : "Missing Stripe payment params (clientSecret/redirect URL), please try again.",
   )
@@ -2432,12 +2447,12 @@ const getValidationMessage = (): string => {
       !Number.isSafeInteger(orderId.value) ||
       orderId.value <= 0
     ) {
-      return locale.value === "zh"
+      return locale.value.startsWith('ar') ? "طلب الباقة غير صالح. ارجع إلى تفاصيل الباقة ثم أعد المحاولة." : locale.value === "zh"
         ? "套餐订单信息无效，请返回套餐详情后重试"
         : "The package order is invalid. Please return to the package details and try again."
     }
     if (packageServicesLoading.value) {
-      return locale.value === "zh"
+      return locale.value.startsWith('ar') ? "خدمات الباقة قيد التحميل. يرجى الانتظار." : locale.value === "zh"
         ? "套餐服务正在加载，请稍候"
         : "Package services are loading. Please wait."
     }
@@ -2448,7 +2463,7 @@ const getValidationMessage = (): string => {
       return packageServiceValidationMessage.value
     }
     if (!packageServiceOptions.value.length) {
-      return locale.value === "zh"
+      return locale.value.startsWith('ar') ? "لا توجد خدمة قابلة للحجز في هذه الباقة." : locale.value === "zh"
         ? "当前套餐暂无可预约服务"
         : "No bookable service is available in this package."
     }
@@ -2457,7 +2472,7 @@ const getValidationMessage = (): string => {
     return t("client.orderConfirm.validation.orderIdMissing")
   }
   if (selectedAddressId.value === null) {
-    return locale.value === "zh"
+    return locale.value.startsWith('ar') ? "يرجى اختيار جهة اتصال محفوظة وعنوان الخدمة" : locale.value === "zh"
       ? "请先选择个人中心中保存的联系信息与服务地址"
       : "Please select a saved contact and service address"
   }
@@ -2495,7 +2510,7 @@ const getValidationMessage = (): string => {
     isTimeOptionsLoading.value || !selectedTimeOption.value?.available ||
     lastLoadedServiceDate.value !== `${getQueryText("orderId")}:${packageServiceSpuIds.value.join(",")}:${normalizeText(form.serviceDate)}`
   )) {
-    return locale.value === "zh"
+    return locale.value.startsWith('ar') ? "اختر وقتاً متاحاً لكل خدمة مشمولة." : locale.value === "zh"
       ? "请选择所有套餐服务均可预约的时段"
       : "Select a time available for every included service."
   }
@@ -2525,7 +2540,7 @@ const goBack = () => {
 }
 
 const submitBooking = async () => {
-  if (isSubmitting.value) {
+  if (isSubmitting.value || tabbyBlocked.value) {
     return
   }
 
@@ -2551,6 +2566,7 @@ const submitBooking = async () => {
     return
   }
 
+  const useTabby = !isCartMode.value && tabbyAvailable.value && checkoutPaymentMethod.value === "tabby"
   const addressPayload = {
     addressId: selectedAddressId.value as number,
     phoneCountryCode: normalizeText(form.countryCode) || DEFAULT_COUNTRY_CODE,
@@ -2566,7 +2582,7 @@ const submitBooking = async () => {
     category: normalizeAddressCategory(form.category),
     serviceTime: normalizeText(form.serviceDate),
     timeRange: Number(form.timeRange),
-    paymentMethod: ORDER_PAYMENT_METHOD,
+    paymentMethod: useTabby ? "tabby" : ORDER_PAYMENT_METHOD,
   }
 
   const checkoutOrderId = orderId.value
@@ -2575,7 +2591,7 @@ const submitBooking = async () => {
     if (isCartMode.value) {
       if (!cartSkuDetail.value) {
         throw new Error(
-          locale.value === "zh"
+          locale.value.startsWith('ar') ? "إعداد خدمة السلة غير صالح" : locale.value === "zh"
             ? "购物车商品规格无效"
             : "Invalid cart service configuration",
         )
@@ -2599,10 +2615,10 @@ const submitBooking = async () => {
       policyPopupVisible.value = false
       showSuccessToast(
         isCartEditMode.value
-          ? locale.value === "zh"
+          ? locale.value.startsWith('ar') ? "تم تحديث حجز السلة" : locale.value === "zh"
             ? "购物车预约已更新"
             : "Cart booking updated"
-          : locale.value === "zh"
+          : locale.value.startsWith('ar') ? "تمت الإضافة إلى سلة الحجز" : locale.value === "zh"
             ? "已加入预订购物车"
             : "Added to booking cart",
       )
@@ -2620,7 +2636,8 @@ const submitBooking = async () => {
       })
       if (orderId.value !== checkoutOrderId) return
       policyPopupVisible.value = false
-      await startStripePayment(checkoutOrderId as number)
+      if (useTabby) await tabby.start(checkoutOrderId as number)
+      else if (!tabbyBlocked.value) await startStripePayment(checkoutOrderId as number)
     }
   } catch (error: any) {
     console.error("save contact address failed:", error)
@@ -2640,7 +2657,7 @@ const syncPromoTotals = async (result: OrderCouponCheckoutResult | null) => {
     throw new Error(t("client.productDetail.booking.createOrderFailed"))
   }
   const nextQuery: Record<string, string> = {}
-  Object.entries(route.query).forEach(([key, value]) => {
+  Object.entries({ ...tabbyContext.value, ...route.query }).forEach(([key, value]) => {
     if (key === "couponCode" || key === "couponDiscount") return
     const text = Array.isArray(value) ? value[0] : value
     if (typeof text === "string") nextQuery[key] = text
@@ -2655,11 +2672,12 @@ const syncPromoTotals = async (result: OrderCouponCheckoutResult | null) => {
     nextQuery.couponDiscount = moneyText(discount)
   }
   promoCode.value = ""
-  await router.replace({ query: nextQuery })
+  if (tabbyReturned.value) tabbyContext.value = nextQuery
+  else await router.replace({ query: nextQuery })
 }
 
 const applyCheckoutPromo = async () => {
-  if (promoLoading.value || orderId.value === null) return
+  if (promoLoading.value || isSubmitting.value || tabbyBlocked.value || orderId.value === null) return
   const code = promoCode.value.trim()
   if (!code) {
     promoError.value = t("client.orderConfirm.summary.promoPlaceholder")
@@ -2669,6 +2687,7 @@ const applyCheckoutPromo = async () => {
   promoError.value = ""
   try {
     await syncPromoTotals(await applyOrderCoupon(orderId.value, code))
+    void tabby.refreshAvailability()
   } catch (error: unknown) {
     promoError.value = promoFailure(error)
   } finally {
@@ -2677,11 +2696,12 @@ const applyCheckoutPromo = async () => {
 }
 
 const removeCheckoutPromo = async () => {
-  if (promoLoading.value || orderId.value === null) return
+  if (promoLoading.value || isSubmitting.value || tabbyBlocked.value || orderId.value === null) return
   promoLoading.value = true
   promoError.value = ""
   try {
     await syncPromoTotals(await applyOrderCoupon(orderId.value, ""))
+    void tabby.refreshAvailability()
   } catch (error: unknown) {
     promoError.value = promoFailure(error)
   } finally {
@@ -2698,7 +2718,7 @@ const promoFailure = (error: unknown) => {
 }
 
 const handleConfirm = () => {
-  if (promoLoading.value) return
+  if (promoLoading.value || tabbyBlocked.value) return
   const validationMessage = getValidationMessage()
   if (validationMessage) {
     showFailToast(validationMessage)
@@ -2721,7 +2741,8 @@ const confirmPolicyAndContinue = async () => {
 }
 
 onMounted(async () => {
-  if (!isCartMode.value) {
+  void tabby.initialize()
+  if (!isCartMode.value && !tabbyReturned.value) {
     trackInitiateCheckout({
       contentId: packageId.value || getQueryText("spuId") || orderId.value,
       contentName: summaryTitle.value,
@@ -2741,7 +2762,7 @@ onMounted(async () => {
     } catch (error: any) {
       showFailToast(
         error?.message ||
-          (locale.value === "zh"
+          (locale.value.startsWith('ar') ? "تعذر تحميل حجز السلة" : locale.value === "zh"
             ? "购物车预约信息加载失败"
             : "Unable to load the cart booking"),
       )
@@ -2770,8 +2791,8 @@ onMounted(async () => {
   min-height: 3.25rem;
   padding: 0.25rem 0.75rem;
   display: grid;
-  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
-  column-gap: 0.375rem;
+  grid-template-columns: minmax(0, 4.5rem) minmax(0, 1fr) minmax(0, 4.5rem);
+  column-gap: 0.25rem;
   align-items: center;
   background: rgba(243, 245, 247, 0.92);
   backdrop-filter: blur(16px);
@@ -2789,9 +2810,39 @@ onMounted(async () => {
   font-size: 22px;
 }
 
-.h5-order-topbar__back:focus-visible {
+.h5-order-topbar__back:focus-visible,
+.h5-order-topbar__home:focus-visible {
   outline: 2px solid #2e6195;
   outline-offset: 2px;
+}
+
+.h5-order-topbar__home {
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.375rem;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  border: 1px solid #dbe3ec;
+  border-radius: 12px;
+  background: #fff;
+  color: #20334b;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.h5-order-topbar__home :deep(.van-icon) {
+  flex: none;
+  font-size: 1rem;
+}
+
+:dir(rtl) .h5-order-topbar__back :deep(.van-icon) {
+  transform: scaleX(-1);
 }
 
 .h5-order-topbar h1 {
@@ -2809,43 +2860,19 @@ onMounted(async () => {
   width: 100%;
   max-width: 35rem;
   margin: 0 auto;
-  padding: 4px 12px 18px;
+  padding: 4px 16px 16px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.h5-order-main--package .h5-order-card--summary {
-  order: 1;
-}
-
-.h5-order-main--package .h5-order-card--package-guide {
-  order: 2;
-}
-
-.h5-order-main--package .h5-order-card--address {
-  order: 3;
-}
-
-.h5-order-main--package .h5-order-card--time {
-  order: 4;
-}
-
-.h5-order-main--package .h5-order-card--note {
-  order: 5;
-}
-
 .h5-order-card {
   background: #fff;
-  padding: 16px;
+  padding: 14px;
   border: 1px solid rgba(224, 229, 236, 0.72);
   border-radius: 16px;
   box-shadow: 0 3px 14px rgba(20, 30, 48, 0.045);
-}
-
-.h5-order-card--summary {
-  padding-top: 16px;
 }
 
 .h5-order-card--package-guide {
@@ -2997,7 +3024,7 @@ onMounted(async () => {
 }
 
 .h5-location-status {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--hourx-brand);
   font-size: 10px;
   font-weight: 700;
@@ -3149,7 +3176,7 @@ onMounted(async () => {
 }
 
 .h5-order-grid--two {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
 }
 
 .h5-order-stack {
@@ -3354,7 +3381,7 @@ onMounted(async () => {
   align-items: center;
   gap: 12px;
   padding: 13px;
-  text-align: left;
+  text-align: start;
   font: inherit;
 }
 
@@ -3518,7 +3545,7 @@ onMounted(async () => {
   align-items: flex-start;
   gap: 5px;
   padding: 11px 48px 41px 12px;
-  text-align: left;
+  text-align: start;
   font: inherit;
 }
 
@@ -3822,28 +3849,27 @@ onMounted(async () => {
   border-radius: 18px 18px 0 0;
   box-shadow: 0 -8px 30px rgba(20, 30, 48, 0.1);
   backdrop-filter: blur(18px);
-  padding: 10px 12px calc(9px + env(safe-area-inset-bottom));
+  padding: 10px 16px max(12px, env(safe-area-inset-bottom));
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
-  gap: 4px 12px;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: 4px 10px;
   align-items: center;
 }
 
 .h5-order-footer__summary span {
   display: block;
   color: #62748e;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 0.6875rem;
 }
 
 .h5-order-footer__summary strong {
   display: block;
   margin-top: 2px;
   color: var(--hourx-brand);
-  font-size: 20px;
-  line-height: 1;
+  font-size: clamp(0.8125rem, 4.2vw, 1.25rem);
+  line-height: 1.2;
   font-weight: 900;
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
 .h5-order-footer__summary small {
@@ -3858,17 +3884,16 @@ onMounted(async () => {
   min-height: 48px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(135deg, #0b2343 0%, var(--hourx-brand) 100%);
+  background: #05152b;
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 5px 14px;
+  gap: 6px;
+  padding: 8px 12px;
   font-size: 13px;
   font-weight: 800;
   line-height: 1.2;
-  box-shadow: 0 7px 16px rgba(5, 21, 43, 0.18);
 }
 
 .h5-order-footer__submit :deep(.van-icon) {
@@ -3887,8 +3912,9 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  color: #90a1b9;
-  font-size: 8px;
+  color: #62748e;
+  font-size: 9px;
+  text-align: center;
 }
 
 .h5-add-address-popup {
@@ -4003,7 +4029,7 @@ onMounted(async () => {
   padding: 0 52px 14px 18px;
   border: 0;
   background: transparent;
-  text-align: left;
+  text-align: start;
 }
 
 .h5-add-address-sheet__details-toggle > :deep(.van-icon) {
@@ -4239,16 +4265,13 @@ onMounted(async () => {
 }
 
 @media (max-width: 360px) {
+  .h5-order-grid--two,
   .h5-add-address-field__phone {
     grid-template-columns: 1fr;
   }
 
   .h5-order-footer {
     gap: 4px 8px;
-  }
-
-  .h5-order-footer__summary strong {
-    font-size: 18px;
   }
 
   .h5-order-footer__submit {

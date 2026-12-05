@@ -27,6 +27,7 @@
             <input
               v-model.trim="form.account"
               type="text"
+              dir="ltr"
               autocomplete="username"
               :placeholder="copy.accountPlaceholder"
             />
@@ -38,6 +39,7 @@
               <input
                 v-model.trim="form.verifyCode"
                 type="text"
+                dir="ltr"
                 inputmode="numeric"
                 autocomplete="one-time-code"
                 maxlength="6"
@@ -58,6 +60,7 @@
             <input
               v-model="form.newPassword"
               type="password"
+              dir="ltr"
               autocomplete="new-password"
               :placeholder="copy.newPasswordPlaceholder"
             />
@@ -68,6 +71,7 @@
             <input
               v-model="form.confirmPassword"
               type="password"
+              dir="ltr"
               autocomplete="new-password"
               :placeholder="copy.confirmPasswordPlaceholder"
             />
@@ -135,7 +139,34 @@ const errorMessage = ref("")
 let countdownTimer: number | null = null
 
 const copy = computed(() =>
-  locale.value === "zh"
+  locale.value.startsWith("ar")
+    ? {
+        title: "نسيت كلمة المرور",
+        intro: "استلم رمز التحقق عبر البريد الإلكتروني أو الهاتف المرتبط بحسابك، ثم عيّن كلمة مرور جديدة.",
+        account: "البريد الإلكتروني أو رقم الهاتف",
+        accountPlaceholder: "name@example.com أو ‎+971…",
+        code: "رمز التحقق",
+        codePlaceholder: "أدخل الرمز المكوّن من 6 أرقام",
+        newPassword: "كلمة المرور الجديدة",
+        newPasswordPlaceholder: "6 أحرف على الأقل",
+        confirmPassword: "تأكيد كلمة المرور الجديدة",
+        confirmPasswordPlaceholder: "أدخل كلمة المرور الجديدة مرة أخرى",
+        getCode: "إرسال الرمز",
+        sendingCode: "جارٍ الإرسال…",
+        resendIn: (seconds: number) => `إعادة الإرسال خلال ${seconds} ث`,
+        codeSent: "تم إرسال رمز التحقق. يرجى مراجعة رسائلك.",
+        preferEmail: "هذا الرقم غير مسجّل على WhatsApp. يمكنك استخدام البريد الإلكتروني لاستلام رمز التحقق وتسجيل الدخول.",
+        invalidAccount: "أدخل بريداً إلكترونياً صالحاً أو رقماً دولياً مثل ‎+971501234567.",
+        invalidCode: "أدخل رمز التحقق المكوّن من 6 أرقام.",
+        passwordRequired: "يجب أن تتكون كلمة المرور الجديدة من 6 أحرف على الأقل.",
+        passwordMismatch: "كلمتا المرور الجديدتان غير متطابقتين.",
+        failed: "تعذر إعادة تعيين كلمة المرور. يرجى المحاولة مرة أخرى.",
+        cancel: "إلغاء",
+        submit: "إعادة تعيين كلمة المرور",
+        submitting: "جارٍ إعادة التعيين…",
+        close: "إغلاق",
+      }
+    : locale.value === "zh"
     ? {
         title: "忘记密码",
         intro: "使用账户绑定的邮箱或手机接收验证码，然后设置新密码。",

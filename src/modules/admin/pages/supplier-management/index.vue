@@ -24,7 +24,7 @@
       </div>
       <div class="page-actions">
         <el-button
-          v-if="section === 'settlement'"
+          v-if="section === 'settlement' && !mobile"
           :icon="Download"
           @click="showToast('结算明细已生成 Demo 导出任务')"
           >导出结算</el-button
@@ -1885,6 +1885,7 @@
                   <small
                     v-else-if="visitNoticeText(row)"
                     class="order-reschedule"
+                    :class="{ 'order-reschedule--badge': supplierVisitNotice(row).kind === 'reschedule' }"
                     >{{ visitNoticeText(row) }}</small
                   >
                 </div>
@@ -2069,7 +2070,11 @@
                   : t("admin.supplierOrders.orderCancelled")
               }}
             </p>
-            <p v-else-if="visitNoticeText(row)" class="order-reschedule">
+            <p
+              v-else-if="visitNoticeText(row)"
+              class="order-reschedule"
+              :class="{ 'order-reschedule--badge': supplierVisitNotice(row).kind === 'reschedule' }"
+            >
               {{ visitNoticeText(row) }}
             </p>
             <p v-if="row.serviceAddress" class="order-place">{{ row.serviceAddress }}</p>
@@ -2230,6 +2235,7 @@
           </div>
           <div class="portal-pricing-actions">
             <el-button
+              v-if="!mobile"
               :icon="Download"
               :loading="quoteExporting"
               :disabled="!supplierRecordId"
@@ -2237,7 +2243,7 @@
               >{{ quoteExportLabel }}</el-button
             >
             <el-button
-              v-if="!packageMode"
+              v-if="!packageMode && !mobile"
               :icon="Upload"
               :loading="quoteImporting"
               :disabled="!supplierRecordId"
@@ -2252,7 +2258,7 @@
               >{{ t(packageMode ? "admin.supplierPortal.selectPackages" : "admin.supplierPricing.addService") }}</el-button
             >
             <input
-              v-if="!packageMode"
+              v-if="!packageMode && !mobile"
               ref="quoteFileInput"
               class="quote-file-input"
               type="file"
@@ -2339,6 +2345,7 @@
                 <h2>{{ selectedPricingCategory }}</h2>
                 <p class="portal-quote-select">
                   <el-checkbox
+                    v-if="!mobile"
                     :model-value="allVisibleQuotesSelected"
                     :indeterminate="someVisibleQuotesSelected"
                     :disabled="!filteredServiceRows.length"
@@ -2357,7 +2364,7 @@
                     })
                   }}</span>
                 </p>
-                <p class="portal-quote-select-hint">
+                <p v-if="!mobile" class="portal-quote-select-hint">
                   {{
                     t(
                       packageMode
@@ -2409,6 +2416,7 @@
                 <article v-if="packageMode" class="portal-package-card">
                   <div class="portal-package-card__main">
                     <el-checkbox
+                      v-if="!mobile"
                       class="portal-quote-check"
                       :model-value="quotePackageSelected(group.rows[0]?.packageId)"
                       :aria-label="
@@ -2454,7 +2462,7 @@
                   >
                     <div class="portal-service-name">
                       <el-checkbox
-                        v-if="!packageMode"
+                        v-if="!packageMode && !mobile"
                         class="portal-quote-check"
                         :model-value="quoteSpuSelected(row.spuId)"
                         :aria-label="
@@ -4287,17 +4295,21 @@
                   : t("admin.supplierOrders.orderCancelled")
               }}
             </p>
+            <SupplierRescheduleNotice
+              v-else-if="selectedVisitRescheduled"
+              :visit="selectedOrder"
+            />
             <p v-else-if="visitNoticeText(selectedOrder, true)" class="order-reschedule">
               {{ visitNoticeText(selectedOrder, true) }}
             </p>
             <div class="order-lead__summary">
               <div>
                 <Calendar /><span
-                  ><small>{{ t("admin.supplierOrders.serviceTime") }}</small
-                  ><strong class="portal-numeric">{{
+                  ><small>{{ t(selectedVisitRescheduled ? "admin.supplierOrders.updatedAppointment" : "admin.supplierOrders.serviceTime") }}</small
+                  ><strong class="order-lead__schedule portal-numeric">{{
                     orderScheduleLead(selectedOrder)
-                      ? `${orderScheduleLead(selectedOrder)} · ${orderWhen(selectedOrder)}`
-                      : orderWhen(selectedOrder)
+                      ? `${orderScheduleLead(selectedOrder)} · ${selectedAppointmentTime}`
+                      : selectedAppointmentTime
                   }}</strong></span
                 >
               </div>
@@ -4389,8 +4401,8 @@
                   <strong>{{ orderAddonText(selectedOrder) }}</strong>
                 </div>
                 <div class="is-wide">
-                  <span>{{ t("admin.supplierOrders.serviceTime") }}</span
-                  ><strong class="portal-numeric">{{ orderWhen(selectedOrder) }}</strong>
+                  <span>{{ t(selectedVisitRescheduled ? "admin.supplierOrders.updatedAppointment" : "admin.supplierOrders.serviceTime") }}</span
+                  ><strong class="portal-numeric">{{ selectedAppointmentTime }}</strong>
                 </div>
                 <div v-if="!individualSupplier" class="is-wide">
                   <span>{{ t("admin.supplierOrders.assignedStaff") }}</span
@@ -4524,28 +4536,11 @@
                 />
               </button>
             </section>
-            <section
-              v-if="orderPhotos(selectedOrder.completePhotos).length"
-              class="order-panel order-panel--wide order-photos"
-            >
-              <h3>
-                {{ t("admin.supplierOrders.completePhotos") }}
-              </h3>
-              <button
-                v-for="(url, index) in orderPhotos(
-                  selectedOrder.completePhotos,
-                )"
-                :key="url"
-                type="button"
-                :aria-label="`${t('admin.supplierOrders.completePhotos')} ${index + 1}`"
-                @click="openFilePreview(url)"
-              >
-                <img
-                  :src="url"
-                  :alt="`${t('admin.supplierOrders.completePhotos')} ${index + 1}`"
-                />
-              </button>
-            </section>
+            <CompletionEvidenceGallery
+              class="order-panel order-panel--wide"
+              :groups="selectedOrder.completionEvidenceGroups"
+              :legacy-photos="selectedOrder.completePhotos"
+            />
           </div>
         </template>
       </div>
@@ -4672,12 +4667,14 @@
       "
       width="min(600px, calc(100vw - 32px))"
       :close-on-click-modal="false"
+      :close-on-press-escape="!serviceAction.uploading && !serviceAction.saving"
+      :show-close="!serviceAction.uploading && !serviceAction.saving"
       append-to-body
     >
       <div class="service-action__intro">
         <span>{{ t("admin.supplierOrders.assignedOrder") }}</span>
         <strong>{{ serviceAction.orderNo }}</strong>
-        <p>{{ t("admin.supplierOrders.evidenceHint") }}</p>
+        <p v-if="serviceAction.mode === 'arrive'">{{ t("admin.supplierOrders.evidenceHint") }}</p>
       </div>
       <label class="service-action__note">
         <span>{{ t("admin.supplierOrders.remark") }}</span>
@@ -4687,10 +4684,11 @@
           maxlength="512"
           show-word-limit
           :rows="3"
+          :disabled="serviceAction.saving"
           :placeholder="t('admin.supplierOrders.remarkPlaceholder')"
         />
       </label>
-      <div class="service-action__photos">
+      <div v-if="serviceAction.mode === 'arrive'" class="service-action__photos">
         <div>
           <strong>{{ t("admin.supplierOrders.photos") }}</strong>
           <small>{{ t("admin.supplierOrders.photosHint") }}</small>
@@ -4700,7 +4698,7 @@
             type="file"
             accept="image/*"
             multiple
-            :disabled="serviceAction.uploading"
+            :disabled="serviceAction.uploading || serviceAction.saving"
             @change="addServicePhotos"
           />
           {{ t("admin.supplierOrders.addPhoto") }}
@@ -4718,20 +4716,30 @@
             <el-button
               link
               type="danger"
+              :disabled="serviceAction.uploading || serviceAction.saving"
               @click="serviceAction.photos.splice(index, 1)"
               >{{ t("admin.supplierPricing.delete") }}</el-button
             >
           </li>
         </ul>
       </div>
+      <CompletionEvidenceEditor
+        v-else-if="serviceAction.open"
+        v-model="serviceAction.groups"
+        v-model:uploading="serviceAction.uploading"
+        :order-id="serviceAction.orderId"
+        :fulfillment-id="serviceAction.fulfillmentId"
+        :requires-video="serviceAction.requiresVideo"
+        :disabled="serviceAction.saving"
+      />
       <template #footer>
-        <el-button @click="serviceAction.open = false">{{
+        <el-button :disabled="serviceAction.uploading || serviceAction.saving" @click="serviceAction.open = false">{{
           t("admin.supplierPricing.cancel")
         }}</el-button>
         <el-button
           type="primary"
           :loading="serviceAction.saving"
-          :disabled="serviceAction.uploading"
+          :disabled="serviceAction.uploading || (serviceAction.mode === 'complete' && !serviceCompletionGroups)"
           @click="submitServiceAction"
           >{{ t("admin.supplierOrders.confirm") }}</el-button
         >
@@ -4765,6 +4773,10 @@ import { useI18n } from "vue-i18n"
 import { useRouter } from "vue-router"
 import AdminBreadcrumb from "@/modules/admin/components/AdminBreadcrumb.vue"
 import SupplierDocumentPreview from "@/modules/admin/components/SupplierDocumentPreview.vue"
+import SupplierRescheduleNotice from "@/modules/admin/components/SupplierRescheduleNotice.vue"
+import CompletionEvidenceGallery from "@/modules/admin/components/CompletionEvidenceGallery.vue"
+import CompletionEvidenceEditor from "@/modules/admin/components/CompletionEvidenceEditor.vue"
+import { completionEvidencePayload, emptyCompletionEvidenceGroup, type CompletionEvidenceGroup } from "@/modules/admin/utils/completion-evidence"
 import { openPdfInNewPage } from "@/modules/admin/utils/documentPreview"
 import {
   onboardingMine,
@@ -4810,6 +4822,7 @@ import {
   packageVisitProgress,
   schedulePinKind,
   supplierVisitNotice,
+  supplierAppointmentTimes,
   supplierMineCounts,
   supplierScheduleNotices,
   supplierAttachEarning,
@@ -5828,6 +5841,12 @@ const orderDateRange = ref<string[]>([])
 const orderDrawerVisible = ref(false)
 const orderDetailLoading = ref(false)
 const selectedOrder = ref<any>(null)
+const selectedVisitRescheduled = computed(
+  () => supplierVisitNotice(selectedOrder.value, true).kind === "reschedule",
+)
+const selectedAppointmentTime = computed(
+  () => supplierAppointmentTimes(selectedOrder.value).current || "—",
+)
 let orderDetailRequest = 0
 const orderMoney = (value: unknown) => {
   if (value === null || value === undefined || value === "") return "—"
@@ -6000,8 +6019,6 @@ const serviceStep = (row: any) => {
 const orderCancelled = (row: any) =>
   Number(row?.orderStatus) === 3 ||
   String(row?.supplierStage || "").toUpperCase() === "CANCELLED"
-const orderRescheduleUnread = (row: any) =>
-  row?.rescheduled === true && row?.rescheduleRead !== true
 const visitNoticeText = (row: any, includeRead = false) => {
   const notice = supplierVisitNotice(row, includeRead)
   if (notice.kind === "cancel") {
@@ -6009,7 +6026,7 @@ const visitNoticeText = (row: any, includeRead = false) => {
       ? t("admin.orders.table.attentionCancel", { seq: notice.seq })
       : t("admin.supplierOrders.schedulePinCancelled")
   }
-  if (notice.kind === "reschedule") return t("admin.supplierOrders.rescheduleNotice")
+  if (notice.kind === "reschedule") return t("admin.supplierOrders.rescheduled")
   return ""
 }
 const serviceStatusText = (row: any) => {
@@ -6072,17 +6089,45 @@ const serviceAction = reactive({
   orderNo: "",
   remark: "",
   photos: [] as Array<{ name: string; url: string }>,
+  groups: [] as CompletionEvidenceGroup[],
+  requiresVideo: false,
+  preparing: false,
   uploading: false,
   saving: false,
 })
-const openServiceAction = (row: any, mode: "arrive" | "complete") => {
-  const ids = visitIds(row)
+const serviceCompletionGroups = computed(() =>
+  completionEvidencePayload(serviceAction.groups, serviceAction.requiresVideo),
+)
+const openServiceAction = async (row: any, mode: "arrive" | "complete") => {
+  let ids = visitIds(row)
+  if (!ids.orderId || serviceAction.open || serviceAction.preparing) return
+  if (mode === "complete") {
+    serviceAction.preparing = true
+    try {
+      const detail = unwrap(await supplierAssignedOrderDetail(ids.orderId, ids.fulfillmentId))
+      const actual = visitIds(detail)
+      if (actual.orderId !== ids.orderId ||
+          (ids.fulfillmentId != null && ids.fulfillmentId !== actual.fulfillmentId) ||
+          orderCancelled(detail) || serviceStep(detail) !== 1 ||
+          typeof detail.requiresCompletionVideo !== "boolean") {
+        throw new Error(t("admin.supplierOrders.detailFailed"))
+      }
+      ids = actual
+      serviceAction.requiresVideo = detail.requiresCompletionVideo
+    } catch (error) {
+      ElMessage.error(error instanceof Error ? error.message : t("admin.supplierOrders.detailFailed"))
+      return
+    } finally {
+      serviceAction.preparing = false
+    }
+  }
   serviceAction.mode = mode
   serviceAction.orderId = ids.orderId
   serviceAction.fulfillmentId = ids.fulfillmentId
   serviceAction.orderNo = row.orderNo || ""
   serviceAction.remark = ""
   serviceAction.photos = []
+  serviceAction.groups = mode === "complete" ? [emptyCompletionEvidenceGroup(), emptyCompletionEvidenceGroup()] : []
   serviceAction.open = true
 }
 const addServicePhotos = async (event: Event) => {
@@ -6208,19 +6253,23 @@ const departForService = async (row: any) => {
   }
 }
 const submitServiceAction = async () => {
-  if (!serviceAction.orderId) return
+  if (!serviceAction.orderId || serviceAction.uploading || serviceAction.saving) return
+  const groups = serviceCompletionGroups.value
+  if (serviceAction.mode === "complete" && !groups) return
   serviceAction.saving = true
   const payload = {
     orderId: serviceAction.orderId,
     ...(serviceAction.fulfillmentId
       ? { fulfillmentId: serviceAction.fulfillmentId }
       : {}),
-    photos: serviceAction.photos.map((photo) => photo.url),
     remark: serviceAction.remark.trim() || null,
   }
   try {
-    if (serviceAction.mode === "arrive") await supplierArrive(payload)
-    else await supplierComplete(payload)
+    if (serviceAction.mode === "arrive") {
+      await supplierArrive({ ...payload, photos: serviceAction.photos.map((photo) => photo.url) })
+    } else if (groups) {
+      await supplierComplete({ ...payload, completionEvidenceGroups: groups })
+    }
     ElMessage.success(
       t(
         serviceAction.mode === "arrive"
@@ -12286,7 +12335,21 @@ const loadOrderDetail = async (orderId: number, fulfillmentId?: number) => {
       Number(selectedOrder.value?.orderId) !== orderId
     )
       return
-    selectedOrder.value = detail || selectedOrder.value
+    if (!detail || typeof detail !== "object" || Array.isArray(detail)
+      || (detail.orderId != null && Number(detail.orderId) !== orderId)
+      || (fulfillmentId && detail.fulfillmentId != null && Number(detail.fulfillmentId) !== fulfillmentId)) {
+      throw new Error(t("admin.supplierOrders.detailFailed"))
+    }
+    const alreadyRead = selectedOrder.value?.rescheduleRead === true
+    selectedOrder.value = {
+      ...detail,
+      orderId,
+      ...(fulfillmentId ? { fulfillmentId } : {}),
+    }
+    if (detail.rescheduled === true && detail.rescheduleRead === true && !alreadyRead) {
+      void loadOrders()
+      return
+    }
     const index = supplierOrders.value.findIndex((item) => {
       if (Number(item?.orderId) !== orderId) return false
       if (!fulfillmentId) return true
@@ -16352,6 +16415,15 @@ watch(areaKeyword, (keyword) => {
 .order-reschedule {
   color: #9a6700;
 }
+.order-reschedule--badge {
+  display: inline-flex;
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #fff0d5;
+  color: #805006;
+  font-weight: 750;
+}
 .order-pin,
 .order-map {
   color: #05152b;
@@ -16496,6 +16568,10 @@ watch(areaKeyword, (keyword) => {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.order-lead__summary .order-lead__schedule {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .order-lead__summary small {
   color: rgba(247, 241, 230, 0.58);
