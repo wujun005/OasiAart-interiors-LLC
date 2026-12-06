@@ -8,14 +8,19 @@ import * as Vue from 'vue';
 
 const filename = 'src/modules/client/components/PackageShowcase.vue';
 const source = readFileSync(new URL(`../${filename}`, import.meta.url), 'utf8');
-const packageVisitExports = {};
-runInNewContext(ts.transpileModule(readFileSync(new URL('../src/modules/client/utils/package-visits.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, { exports: packageVisitExports });
+const compilerOptions = { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 };
+function loadBindings(file) {
+  const exports = {};
+  const content = readFileSync(new URL(file, import.meta.url), 'utf8');
+  runInNewContext(ts.transpileModule(content, { compilerOptions }).outputText, { exports });
+  return exports;
+}
+const packageVisitExports = loadBindings('../src/modules/client/utils/package-visits.ts');
+const localeExports = loadBindings('../src/modules/client/locales/supported.ts');
 const { descriptor, errors } = parse(source, { filename });
 assert.deepEqual(errors, []);
 const code = ts.transpileModule(compileScript(descriptor, { id: 'bound-services' }).content, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  compilerOptions,
 }).outputText;
 const renderer = Vue.createRenderer({
   createElement: () => ({}), createText: () => ({}), createComment: () => ({}),
@@ -34,7 +39,7 @@ async function harness(t, { cardCount = 1 } = {}) {
   ];
   runInNewContext(code, {
     exports, console,
-    getComputedStyle: (grid) => ({ columnGap: grid.columnGap || '0px' }),
+    getComputedStyle: (grid) => ({ columnGap: grid.columnGap || '0px', direction: grid.direction || 'ltr' }),
     require(name) {
       if (name === 'vue') return Vue;
       if (name === 'vue-i18n') return { useI18n: () => ({ locale, t: (key, params) => {
@@ -46,6 +51,7 @@ async function harness(t, { cardCount = 1 } = {}) {
       } }) };
       if (name === '@/modules/client/utils/biz-tag') return { bizTagLabels: () => [] };
       if (name === '@/modules/client/utils/package-visits') return packageVisitExports;
+      if (name === '@/modules/client/locales/supported') return localeExports;
       if (name === '@/modules/client/api') return {
         packageCatalog: async () => {
           catalogCalls += 1;
@@ -97,17 +103,21 @@ test('missing service names use a readable fallback and malformed collections do
   assert.deepEqual(plain(state.boundServices({ spus: [{ spuId: 4 }] })), [{ key: 'spu:4', name: 'Service 1' }]);
 });
 
-const fakeGrid = ({ clientWidth, scrollWidth, scrollLeft = 0, cardWidth = 280, columnGap = '20px' }) => {
+const fakeGrid = ({ clientWidth, scrollWidth, scrollLeft = 0, cardWidth = 280, columnGap = '20px', direction = 'ltr' }) => {
   const calls = [];
   const grid = {
     clientWidth,
     scrollWidth,
     scrollLeft,
     columnGap,
+    direction,
     querySelector: () => ({ getBoundingClientRect: () => ({ width: cardWidth }) }),
     scrollBy(options) {
       calls.push(plain(options));
-      grid.scrollLeft = Math.max(0, Math.min(grid.scrollWidth - grid.clientWidth, grid.scrollLeft + options.left));
+      const maxOffset = grid.scrollWidth - grid.clientWidth;
+      const offset = grid.scrollLeft + options.left;
+      grid.scrollLeft = direction === 'rtl' ? Math.max(-maxOffset, Math.min(0, offset))
+        : Math.max(0, Math.min(maxOffset, offset));
     },
     scrollTo(options) { grid.scrollLeft = options.left; },
   };
@@ -138,6 +148,24 @@ test('package navigation tracks start, middle, end and absent overflow with a on
   expectNavigation(false, false, false);
   state.gridRef = null;
   expectNavigation(false, false, false);
+});
+
+test('RTL home carousel starts at the right edge and can return after moving left', async (t) => {
+  const { state } = await harness(t, { cardCount: 2 });
+  const { grid, calls } = fakeGrid({ clientWidth: 340, scrollWidth: 560, direction: 'rtl' });
+  state.gridRef = grid;
+  state.updateScrollState();
+  assert.deepEqual([state.canScrollPrevious, state.canScrollNext], [false, true]);
+
+  state.scrollPackages(1);
+  state.updateScrollState();
+  assert.equal(calls[0].left, -300);
+  assert.deepEqual([state.canScrollPrevious, state.canScrollNext], [true, false]);
+
+  state.scrollPackages(-1);
+  state.updateScrollState();
+  assert.equal(calls[1].left, 300);
+  assert.deepEqual([state.canScrollPrevious, state.canScrollNext], [false, true]);
 });
 
 test('package navigation moves one card plus the measured gap in either direction, including two cards in a narrow viewport', async (t) => {

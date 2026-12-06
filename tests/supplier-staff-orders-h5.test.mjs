@@ -433,6 +433,19 @@ test("initial and paid add-on group headings resolve at runtime with localized f
   assert.equal(state.groupTitle(localized), "加购服务")
 })
 
+test("H5 order list and detail show the supplier settlement instead of the quote", async (t) => {
+  const row = orderRow({ orderType: 1, supplierSettlementAmount: 70, settlementAmount: 70, quoteAmount: 120 })
+  const { state } = await harness(t, {
+    list: async () => ({ data: { list: [row], total: 1 } }),
+    detail: async () => ({ data: row }),
+  })
+  await state.loadOrders()
+  assert.equal(state.money(state.orderEarning(state.orders[0])), "70.00")
+  await state.openDetail(state.orders[0])
+  assert.equal(state.detailReady, true)
+  assert.equal(state.money(state.orderEarning(state.order)), "70.00")
+})
+
 test("only positive safe integer order and fulfilment ids reach APIs", async (t) => {
   const { state, calls, controls } = await harness(t)
   assert.deepEqual(

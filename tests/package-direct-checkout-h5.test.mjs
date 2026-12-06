@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
-import { analyticsStub, loadTabbyCheckout, supportedLocaleExports } from "./support/client-checkout.mjs"
+import { analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports } from "./support/client-checkout.mjs"
 
 // Exercise the actual H5 confirmation SFC with local API/router mocks. These
 // tests never send cart, order, address, availability, or payment requests.
@@ -144,10 +144,12 @@ async function harness(t, overrides = {}) {
     calls.availableTimeParams.push(clone(params))
     return overrides.availableTimes ? overrides.availableTimes(params) : timeOptions
   }
+  const packageCartExports = loadPackageCartAppointment({ getAvailableSelectTime: loadAvailableTimes, ...overrides.packageCartApi })
   const packageBookingExports = {}
   runInNewContext(packageBookingCode, { exports: packageBookingExports, require: (name) => {
     if (name === "vue") return Vue
     if (name === "@/modules/client/utils/plain-text") return plainTextExports
+    if (name === "@/modules/client/utils/package-cart-appointment") return packageCartExports
     if (name === "@/modules/client/locales/supported") return supportedLocaleExports
     if (name === "@/modules/client/api") return { getClientOrderDetailById: async (id) => {
       calls.orderDetails.push(id)
@@ -175,6 +177,7 @@ async function harness(t, overrides = {}) {
       if (name === "@/modules/client/composables/useTabbyCheckout") return tabbyExports
       if (name === "@/modules/client/composables/usePackageFirstBooking") return packageBookingExports
       if (name === "@/modules/client/utils/package-booking-times") return packageTimesExports
+      if (name === "@/modules/client/utils/package-cart-appointment") return packageCartExports
       if (name === "vue-i18n") {
         return {
           useI18n: () => ({
@@ -189,6 +192,7 @@ async function harness(t, overrides = {}) {
           useRoute: () => route,
           useRouter: () => ({
             push: async (target) => calls.push.push(clone(target)),
+            replace: async (target) => calls.replacement = clone(target),
           }),
         }
       }
@@ -238,6 +242,7 @@ async function harness(t, overrides = {}) {
                 calls.cartRefresh += 1
               },
               removeItems: async (ids) => calls.cartRemove.push(clone(ids)),
+              replacePackageVisit: packageCartExports.replaceCartPackageAppointment,
             }
           },
         }
@@ -287,6 +292,34 @@ test("H5 package confirmation compiles with a read-only included-service list, a
   assert.match(descriptor.template.content, /v-model(?:\.trim)?="form\.remark"/)
   assert.doesNotMatch(descriptor.template.content, /v-if="!isPackageMode" class="h5-order-card h5-order-card--(?:time|note)"/)
 })
+
+test('H5 cart scheduling rechecks all services before saving any change', async (t) => {
+  let slotFilled = false;
+  const cartWrites = [];
+  const { state, calls } = await harness(t, {
+    query: { mode: 'cart-package-visit', orderId: '', cartItemId: 'package-cart', resumeCart: '1' },
+    availableTimes: async ({ spuId }) => slotFilled && spuId === 8 ? [] : timeOptions,
+    packageCartApi: {
+      getCartDetail: async () => packageCartFixture,
+      packageDetail: async () => packageCatalogFixture,
+      addCartPackageAppointment: async (appointment) => {
+        cartWrites.push(appointment);
+        return { ...appointment, cartItemId: 'package-scheduled' };
+      },
+      deleteCartItem: async (id) => cartWrites.push(id),
+    },
+  });
+  await completeBooking(state);
+  assert.equal(state.getValidationMessage(), '');
+  slotFilled = true;
+  state.handleConfirm();
+  await flush();
+  assert.deepEqual(cartWrites, []);
+  assert.deepEqual(calls.saveContact, []);
+  assert.deepEqual(calls.createPay, []);
+  assert.equal(calls.replacement, undefined);
+  assert.deepEqual([...new Set(calls.availableTimeParams.map(({ spuId }) => spuId))], [7, 8]);
+});
 
 test("H5 ordinary checkout opens eligible Tabby instead of creating a Stripe intent", async (t) => {
   const hosted = "https://checkout.tabby.ai/23456"

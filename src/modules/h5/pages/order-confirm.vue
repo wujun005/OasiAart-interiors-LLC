@@ -414,7 +414,9 @@
         @click="handleConfirm"
       >
         <span>{{
-          isCartEditMode
+          isPackageCartMode
+            ? t("client.cart.packageSaveVisit")
+            : isCartEditMode
             ? locale.startsWith('ar') ? "تأكيد الدفع" : locale === "zh"
               ? "确认结算"
               : "Confirm Checkout"
@@ -834,7 +836,9 @@ const getQueryText = (key: string) => {
   }
   return typeof raw === "string" ? raw.trim() : ""
 }
-const isPackageMode = computed(() => getQueryText("mode") === "package")
+const isPackageCartMode = computed(() => getQueryText("mode") === "cart-package-visit")
+const isPackageMode = computed(() => isPackageCartMode.value || getQueryText("mode") === "package")
+const packageBookingIdentity = () => isPackageCartMode.value ? getQueryText("cartItemId") : getQueryText("orderId")
 const {
   options: packageServiceOptions,
   loading: packageServicesLoading,
@@ -846,13 +850,14 @@ const {
   () => getQueryText("orderId"),
   locale,
   () => getQueryText("packageId"),
+  () => isPackageCartMode.value ? getQueryText("cartItemId") : null,
 )
 const packageServiceSpuIds = computed(() =>
   Array.from(new Set(packageServiceOptions.value
     .map((option) => String(option.spuId || "").trim())
     .filter(Boolean))).sort(),
 )
-const { addItem, refreshCart, removeItems } = useCart({
+const { addItem, refreshCart, removeItems, replacePackageVisit } = useCart({
   initialize: !isPackageMode.value,
 })
 
@@ -1668,7 +1673,7 @@ const fetchAvailableTimes = async (force = false) => {
     : !spuIdText)) {
     return
   }
-  const requestKey = `${isPackageMode.value ? getQueryText("orderId") : "service"}:${isPackageMode.value ? packageSpuIds.join(",") : spuIdText}:${serviceDate}`
+  const requestKey = `${isPackageMode.value ? packageBookingIdentity() : "service"}:${isPackageMode.value ? packageSpuIds.join(",") : spuIdText}:${serviceDate}`
   if (
     !force &&
     lastLoadedServiceDate.value === requestKey &&
@@ -1748,7 +1753,7 @@ watch(
 watch(
   () => [
     isPackageMode.value,
-    getQueryText("orderId"),
+    packageBookingIdentity(),
     packageServiceSpuIds.value.join(","),
     packageServicesLoading.value,
     packageServicesError.value,
@@ -1757,7 +1762,7 @@ watch(
     if (!packageMode && !previousPackageMode) {
       return
     }
-    clearAvailableTimes()
+    clearAvailableTimes(!isPackageCartMode.value)
     if (normalizeText(form.serviceDate)) {
       void fetchAvailableTimes(true)
     }
@@ -1855,10 +1860,10 @@ const packageId = computed(() => {
   const numeric = Number(getQueryText("packageId"))
   return Number.isSafeInteger(numeric) && numeric > 0 ? numeric : null
 })
-const isCartEditMode = computed(() => getQueryText("mode") === "cart-edit")
+const isCartEditMode = computed(() => isPackageCartMode.value || getQueryText("mode") === "cart-edit")
 const editingCartItemId = computed(() => getQueryText("cartItemId"))
 const isCartMode = computed(() =>
-  ["cart", "cart-edit"].includes(getQueryText("mode")),
+  isPackageCartMode.value || ["cart", "cart-edit"].includes(getQueryText("mode")),
 )
 const tabby = useTabbyCheckout(computed(() => isCartMode.value ? null : orderId.value), "h5", tabbyContext, computed(() => total.value))
 const {
@@ -2443,9 +2448,7 @@ const getValidationMessage = (): string => {
   if (isPackageMode.value) {
     if (
       packageId.value === null ||
-      orderId.value === null ||
-      !Number.isSafeInteger(orderId.value) ||
-      orderId.value <= 0
+      (!isPackageCartMode.value && orderId.value === null)
     ) {
       return locale.value.startsWith('ar') ? "طلب الباقة غير صالح. ارجع إلى تفاصيل الباقة ثم أعد المحاولة." : locale.value === "zh"
         ? "套餐订单信息无效，请返回套餐详情后重试"
@@ -2508,7 +2511,7 @@ const getValidationMessage = (): string => {
   }
   if (isPackageMode.value && (
     isTimeOptionsLoading.value || !selectedTimeOption.value?.available ||
-    lastLoadedServiceDate.value !== `${getQueryText("orderId")}:${packageServiceSpuIds.value.join(",")}:${normalizeText(form.serviceDate)}`
+    lastLoadedServiceDate.value !== `${packageBookingIdentity()}:${packageServiceSpuIds.value.join(",")}:${normalizeText(form.serviceDate)}`
   )) {
     return locale.value.startsWith('ar') ? "اختر وقتاً متاحاً لكل خدمة مشمولة." : locale.value === "zh"
       ? "请选择所有套餐服务均可预约的时段"
@@ -2550,7 +2553,7 @@ const submitBooking = async () => {
       showFailToast(validationMessage)
       return
     }
-    if (!agreedPolicy.value) {
+    if (!isPackageCartMode.value && !agreedPolicy.value) {
       showFailToast(t("client.orderConfirm.validation.policy"))
       return
     }
@@ -2588,6 +2591,27 @@ const submitBooking = async () => {
   const checkoutOrderId = orderId.value
   isSubmitting.value = true
   try {
+    if (isPackageCartMode.value) {
+      const originalRoute = route.fullPath
+      const cartItemId = editingCartItemId.value
+      const current = () => route.fullPath === originalRoute
+      const replacement = await replacePackageVisit(cartItemId, getQueryText("packageId"), {
+        ...addressPayload,
+        firstName: normalizeText(form.firstName),
+        lastName: normalizeText(form.lastName),
+      }, current)
+      if (!current()) return
+      if (!replacement) {
+        await fetchAvailableTimes(true)
+        throw new Error(t("client.cart.packageScheduleInvalid"))
+      }
+      showSuccessToast(t("client.cart.packageVisitSaved"))
+      await router.replace({
+        name: "h5-cart",
+        query: getQueryText("resumeCart") === "1" ? { checkout: "1" } : undefined,
+      })
+      return
+    }
     if (isCartMode.value) {
       if (!cartSkuDetail.value) {
         throw new Error(

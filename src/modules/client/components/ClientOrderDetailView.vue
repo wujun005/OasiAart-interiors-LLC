@@ -66,17 +66,20 @@
         <div class="client-order-detail__progress-panel">
           <section
             class="client-order-detail__progress"
+            :class="{ 'has-service-stages': serviceProgressSteps.length }"
             :aria-label="locale.startsWith('ar') ? 'تقدم الحجز' : locale.startsWith('zh') ? '订单进度' : 'Booking progress'"
           >
             <div
-              v-for="(step, index) in progressSteps"
-              :key="step"
-              :class="{ 'is-active': index <= progressIndex }"
+              v-for="(step, index) in displayedProgressSteps"
+              :key="index"
+              :class="{ 'is-active': index <= displayedProgressIndex }"
+              :aria-current="index === displayedProgressIndex ? 'step' : undefined"
             >
               <span class="client-order-detail__progress-icon">
-                <i>{{ index < progressIndex ? "✓" : index + 1 }}</i>
+                <i>{{ index < displayedProgressIndex ? "✓" : index + 1 }}</i>
               </span>
-              <span class="client-order-detail__progress-label">{{ step }}</span>
+              <span class="client-order-detail__progress-label">{{ step.label }}</span>
+              <span v-if="step.time" class="client-order-detail__progress-time">{{ step.time }}</span>
             </div>
           </section>
 
@@ -227,7 +230,7 @@
                 </div>
                 <div class="client-order-detail__visit-actions">
                   <button
-                    v-if="canBookPackageVisit"
+                    v-if="canBookPackageVisit && !showNextVisitInActions"
                     type="button"
                     class="client-order-detail__book-visit"
                     :disabled="bookVisitSubmitting"
@@ -316,7 +319,7 @@
                         <strong>{{ visit.contactText }}</strong>
                       </p>
                     </div>
-                    <div v-if="visit.supplierName">
+                    <div v-if="visit.supplierName && !visit.suppliers.length">
                       <span aria-hidden="true">◇</span>
                       <p>
                         <small>{{
@@ -326,6 +329,28 @@
                       </p>
                     </div>
                   </div>
+
+                  <div v-if="visit.suppliers.length" class="client-order-detail__visit-providers">
+                    <h4>{{ orderCopy("Service providers", "服务商", "مقدمو الخدمة") }}</h4>
+                    <ul>
+                      <li v-for="supplier in visit.suppliers" :key="supplier.id">
+                        <div>
+                          <strong>{{ supplier.name }}</strong>
+                          <span v-if="supplier.status">{{ supplier.status }}</span>
+                        </div>
+                        <dl v-if="supplier.milestones.length" class="client-order-detail__visit-times">
+                          <div v-for="step in supplier.milestones" :key="step.stage">
+                            <dt>{{ step.label }}</dt><dd>{{ step.time }}</dd>
+                          </div>
+                        </dl>
+                      </li>
+                    </ul>
+                  </div>
+                  <dl v-else-if="visit.milestones.length" class="client-order-detail__visit-times">
+                    <div v-for="step in visit.milestones" :key="step.stage">
+                      <dt>{{ step.label }}</dt><dd>{{ step.time }}</dd>
+                    </div>
+                  </dl>
 
                   <p v-if="visit.remark" class="client-order-detail__fulfillment-note">
                     <b>{{ locale.startsWith('ar') ? "ملاحظات الحجز" : locale.startsWith("zh") ? "预约备注" : "Booking notes" }}</b>
@@ -338,11 +363,12 @@
                     <b>{{ locale.startsWith('ar') ? "الإلغاء" : locale.startsWith("zh") ? "取消信息" : "Cancellation" }}</b>
                     {{ visit.cancelDetail }}
                   </p>
-                  <div v-if="visit.canChange" class="client-order-detail__visit-actions">
-                    <button type="button" @click="openVisitReschedule(visit)">
+                  <div v-if="visit.canReschedule || visit.canCancel" class="client-order-detail__visit-actions">
+                    <button v-if="visit.canReschedule" type="button" @click="openVisitReschedule(visit)">
                       {{ locale.startsWith('ar') ? "إعادة الجدولة" : locale.startsWith("zh") ? "改期" : "Reschedule" }}
                     </button>
                     <button
+                      v-if="visit.canCancel"
                       type="button"
                       class="is-danger"
                       :disabled="visitCancelling === visit.fulfillmentNo"
@@ -515,7 +541,16 @@
               </button>
             </section>
 
-            <div v-if="mobile && visibleActions.length" class="client-order-detail__actions client-order-detail__receipt-actions">
+            <div v-if="showNextVisitInActions || (mobile && visibleActions.length)" class="client-order-detail__actions client-order-detail__receipt-actions">
+              <button
+                v-if="showNextVisitInActions"
+                type="button"
+                class="primary"
+                :disabled="bookVisitSubmitting"
+                @click="openBookVisit"
+              >
+                {{ scheduleVisitLabel }}
+              </button>
               <button
                 v-for="action in visibleActions"
                 :key="action.key"
@@ -691,6 +726,7 @@
       :loading="isRescheduleTimeLoading"
       :failed="rescheduleTimeFailed"
       :submitting="isRescheduleSubmitting"
+      :allow-reschedule="canRescheduleRegularOrder"
       @close="closeReschedule"
       @open-reschedule="openReschedule"
       @open-refund="openMobileRefund"
@@ -829,14 +865,6 @@
       </section>
     </div>
 
-    <CancellationPolicyGate
-      v-model="cancelPolicyVisible"
-      :show-refund-summary="cancelForm.mode === 'refund'"
-      :handling-fee-text="cancelForm.handlingFeeText"
-      :refund-amount-text="cancelForm.amountText"
-      @continue="continueCancellation"
-    />
-
     <div
       v-if="cancelDialogVisible"
       class="client-order-detail__review-backdrop"
@@ -851,6 +879,7 @@
         :service-name="serviceTitle"
         :schedule="formattedServiceSchedule"
         :amount-text="cancelForm.amountText"
+        :handling-fee-text="cancelForm.handlingFeeText"
         :mode="cancelForm.mode"
         :submitting="isCancelSubmitting"
         :confirmed="cancelConfirmed"
@@ -1080,7 +1109,6 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter } from "vue-router"
 import fallbackImage from "@/assets/images/client/kv.png"
-import CancellationPolicyGate from "@/modules/client/components/CancellationPolicyGate.vue"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
 import {
@@ -1105,12 +1133,14 @@ import {
   type OrderListRecord,
   type OrderRefundCheckResult,
   type RefundReasonRecord,
+  type SupplierFulfillmentProgress,
 } from "@/modules/client/api"
 import { useCart } from "@/modules/client/composables/useCart"
 import H5BookingRescheduleSheet from "@/modules/h5/components/H5BookingRescheduleSheet.vue"
 import { normalizeRichTextHtml } from "@/modules/client/utils/richText"
 import { loadPackageBookingTimes } from "@/modules/client/utils/package-booking-times"
 import { buildPackageVisitProgress } from "@/modules/client/utils/package-visit-progress"
+import { customerPackageVisits, packageVisitHasStarted, serviceHasStarted, serviceStage, serviceStages, type ServiceStage } from "@/modules/client/utils/customer-fulfillment"
 import { canAddPaidOrderAddons } from "@/modules/client/utils/order-addons"
 import {
   formatCreatedAt,
@@ -1143,10 +1173,10 @@ const reviewRating = ref(0)
 const reviewContent = ref("")
 const reviewTags = ref<string[]>([])
 const reviewError = ref("")
-const cancelPolicyVisible = ref(false)
 const cancelDialogVisible = ref(false)
 const isCancelSubmitting = ref(false)
 const cancelConfirmed = ref(false)
+let cancellationPreview = 0
 const refundReasonRecords = ref<RefundReasonRecord[]>([])
 const cancelForm = reactive({
   reason: "",
@@ -1252,6 +1282,9 @@ const isPackageOrder = computed(() => {
   return (
     current.packageOrder === true ||
     Number(current.orderType) === 2 ||
+    current.packageView?.packageOrder === true ||
+    Number(current.packageView?.orderType) === 2 ||
+    current.packageView?.packageId != null ||
     current.packageId != null
   )
 })
@@ -1297,18 +1330,36 @@ const singlePackageService = computed(() => {
   const items = packageItemViews.value
   return items.length === 1 && items[0].name === serviceTitle.value ? items[0] : null
 })
+const packageVisits = computed(() => customerPackageVisits(order.value))
+const serviceStageLabel = (stage: ServiceStage) => {
+  switch (stage) {
+    case 0: return orderCopy("Not started", "未开始", "لم تبدأ")
+    case 4: return orderCopy("Accepted", "已接单", "تم القبول")
+    case 3: return orderCopy("On the way", "已出发", "في الطريق")
+    case 1: return orderCopy("Arrived", "已到达", "وصل")
+    case 2: return orderCopy("Completed", "已完成", "مكتمل")
+  }
+}
+const serviceMilestones = (progress: SupplierFulfillmentProgress) => {
+  const milestones = [
+    { stage: 3 as const, raw: progress.departTime },
+    { stage: 1 as const, raw: progress.arriveTime },
+    { stage: 2 as const, raw: progress.completeTime },
+  ]
+  return milestones.flatMap(({ stage, raw }) => {
+    const time = typeof raw === "string" ? raw.trim() : ""
+    return time ? [{ stage, label: serviceStageLabel(stage), time: formatCreatedAt(time, locale.value, "") }] : []
+  })
+}
 const packageFulfillmentViews = computed(() =>
-  (Array.isArray(order.value?.fulfillmentList)
-    ? order.value.fulfillmentList
-    : []
-  ).map((item, index) => {
+  packageVisits.value.map((item, index) => {
     const sequence = Math.max(1, Number(item.seqNo) || index + 1)
     const scheduleSource = `${item.serviceDateTime || ""} ${item.serviceTimeDisplay || ""}`
     const serviceDate = String(item.serviceDate || "").trim().slice(0, 10)
       || (/\d{4}-\d{2}-\d{2}/.exec(scheduleSource)?.[0] || "")
     const timeMatch = /(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/.exec(scheduleSource)
     const scheduleStatus = Number(item.scheduleStatus)
-    const serviceStatus = Number(item.serviceStatus)
+    const serviceStatus = serviceStage(item.serviceStatus)
     const scheduleStatusText = i18nText(item.scheduleStatusI18n)
     const serviceStatusText = i18nText(item.serviceStatusI18n)
     const rawSchedule =
@@ -1336,22 +1387,21 @@ const packageFulfillmentViews = computed(() =>
       .map((value) => String(value || "").trim())
       .filter(Boolean)
       .join(" · ")
-    const serviceStatusFallback =
-      serviceStatus === 2
-        ? locale.value.startsWith('ar') ? "مكتمل" : locale.value.startsWith("zh")
-          ? "已完成"
-          : "Completed"
-        : serviceStatus === 1
-          ? locale.value.startsWith('ar') ? "وصل" : locale.value.startsWith("zh")
-            ? "已到达"
-            : "Arrived"
-          : serviceStatus === 3
-            ? locale.value.startsWith('ar') ? "في الطريق" : locale.value.startsWith("zh")
-              ? "已出发"
-              : "On the way"
-            : locale.value.startsWith('ar') ? "تم القبول" : locale.value.startsWith("zh")
-              ? "已接单"
-              : "Accepted"
+    const serviceStatusFallback = serviceStatus === undefined ? "" : serviceStageLabel(serviceStatus)
+    const suppliers = (Array.isArray(item.suppliers) ? item.suppliers : []).flatMap((supplier, index) => {
+      if (!supplier || typeof supplier !== "object" || Array.isArray(supplier)) return []
+      const stage = serviceStage(supplier.serviceStatus)
+      const name = String(supplier.supplierName || "").trim()
+      const status = i18nText(supplier.serviceStatusI18n) || (stage === undefined ? "" : serviceStageLabel(stage))
+      const milestones = serviceMilestones(supplier)
+      if (!name && !status && !milestones.length) return []
+      return [{
+        id: `${supplier.supplierId ?? "supplier"}-${index}`,
+        name: name || orderCopy("Service provider", "服务商", "مقدم الخدمة"),
+        status,
+        milestones,
+      }]
+    })
     const cancelDetail = cancelled
       ? [
           item.cancelTime
@@ -1369,6 +1419,7 @@ const packageFulfillmentViews = computed(() =>
 
     const fulfillmentNo = String(item.fulfillmentNo || "").trim()
     const visitNumber = packageVisitPlan.value.numberByFulfillment.get(index)
+    const canChange = Boolean(fulfillmentNo) && scheduled && !completed && rawStatus.value === 1
     return {
       id: String(item.fulfillmentNo || `${item.skuId || "visit"}-${sequence}-${index}`),
       fulfillmentNo,
@@ -1376,7 +1427,8 @@ const packageFulfillmentViews = computed(() =>
       spuId: String(item.spuId || "").trim(),
       serviceDate,
       currentTimeText: timeMatch ? `${timeMatch[1]}-${timeMatch[2]}` : "",
-      canChange: Boolean(fulfillmentNo) && scheduled && !completed && rawStatus.value === 1,
+      canCancel: canChange,
+      canReschedule: canChange && !packageVisitHasStarted(item),
       visitLabel: visitNumber != null
         ? packageVisitLabel(visitNumber)
         : locale.value.startsWith('ar') ? "زيارة باقة" : locale.value.startsWith("zh") ? "套餐上门" : "Package visit",
@@ -1386,7 +1438,7 @@ const packageFulfillmentViews = computed(() =>
       ),
       statusText: cancelled
         ? scheduleStatusText || (locale.value.startsWith('ar') ? "ملغى" : locale.value.startsWith("zh") ? "已取消" : "Cancelled")
-        : completed || inProgress
+        : completed || inProgress || (scheduled && serviceStatus === 0)
           ? serviceStatusText || serviceStatusFallback
           : scheduled
             ? scheduleStatusText || (locale.value.startsWith('ar') ? "مجدول" : locale.value.startsWith("zh") ? "已预约" : "Scheduled")
@@ -1415,6 +1467,8 @@ const packageFulfillmentViews = computed(() =>
         (locale.value.startsWith('ar') ? "لم يُدخل عنوان الخدمة" : locale.value.startsWith("zh") ? "暂未填写服务地址" : "Service address not provided"),
       contactText,
       supplierName: String(item.supplierName || "").trim(),
+      suppliers,
+      milestones: serviceMilestones(item),
       remark: String(item.remark || "").trim(),
       cancelDetail,
     }
@@ -1462,7 +1516,7 @@ const packageBookableServices = computed(() =>
         item.spuNameI18n,
         locale.value.startsWith('ar') ? "خدمة الباقة" : locale.value.startsWith("zh") ? "套餐服务" : "Package service",
       )
-      const previousVisit = (order.value?.fulfillmentList || []).find((row) =>
+      const previousVisit = packageVisits.value.find((row) =>
         Number(row.scheduleStatus) !== 2 && String(row.serviceAddress || "").trim()
         && (skuId ? String(row.skuId ?? "") === skuId : String(row.spuId ?? "") === spuId),
       )
@@ -1489,11 +1543,14 @@ const packageCanSchedule = computed(
 )
 const packageVisitPlan = computed(() => buildPackageVisitProgress(
   order.value?.packageItems ?? [],
-  order.value?.fulfillmentList ?? [],
+  packageVisits.value,
   packageCanSchedule.value,
 ))
 const canBookPackageVisit = computed(
   () => packageCanSchedule.value && !packageVisitRefreshNeeded.value,
+)
+const showNextVisitInActions = computed(
+  () => props.mobile && canBookPackageVisit.value && packageVisitPlan.value.completed > 0,
 )
 const packageVisitLabel = (number: number) =>
   locale.value.startsWith('ar') ? `الزيارة ${number}` : locale.value.startsWith("zh") ? `第 ${number} 次` : `Visit ${number}`
@@ -1770,12 +1827,32 @@ const canonicalOrderStatus = computed(() => {
 })
 const rawStatus = computed(() => canonicalOrderStatus.value ?? 1)
 const progressStatus = computed(() => order.value
-  ? customerOrderStatus(order.value, canonicalOrderStatus.value, locale.value)
+  ? customerOrderStatus(
+      isPackageOrder.value ? { ...order.value, packageOrder: true } : order.value,
+      canonicalOrderStatus.value,
+      locale.value,
+    )
   : null,
 )
-const statusText = computed(() =>
-  progressStatus.value?.label ?? orderCopy("Unknown", "未知状态", "حالة غير معروفة"),
-)
+const regularService = computed<SupplierFulfillmentProgress>(() => ({
+  serviceStatus: order.value?.supplierServiceStatus,
+  serviceStatusI18n: order.value?.supplierServiceStatusI18n,
+  departTime: order.value?.supplierDepartTime,
+  arriveTime: order.value?.supplierArriveTime,
+  completeTime: order.value?.supplierCompleteTime,
+}))
+const serviceProgressStage = computed(() => {
+  const state = progressStatus.value?.state
+  if (isPackageOrder.value || !state || !["arranging", "awaiting_acceptance", "confirmed", "completed"].includes(state)) return undefined
+  return serviceStage(regularService.value.serviceStatus)
+})
+const statusText = computed(() => {
+  const stage = serviceProgressStage.value
+  if (stage !== undefined && stage !== 0) {
+    return i18nText(regularService.value.serviceStatusI18n) || serviceStageLabel(stage)
+  }
+  return progressStatus.value?.label ?? orderCopy("Unknown", "未知状态", "حالة غير معروفة")
+})
 const statusTone = computed(() => {
   switch (progressStatus.value?.state) {
     case "completed":
@@ -1831,10 +1908,33 @@ const progressSteps = computed(() => {
     orderCopy("Service completed", "服务已完成", "اكتملت الخدمة"),
   ]
 })
+const serviceProgressSteps = computed(() => {
+  if (serviceProgressStage.value === undefined) return []
+  const times = serviceMilestones(regularService.value)
+  return serviceStages.map((stage) => ({
+    label: serviceStageLabel(stage),
+    time: times.find((event) => event.stage === stage)?.time || "",
+  }))
+})
+const displayedProgressSteps = computed(() => serviceProgressSteps.value.length
+  ? serviceProgressSteps.value
+  : progressSteps.value.map((label) => ({ label, time: "" })),
+)
+const displayedProgressIndex = computed(() => serviceProgressStage.value === undefined
+  ? progressIndex.value
+  : serviceStages.indexOf(serviceProgressStage.value),
+)
 const statusBoxTitle = computed(
   () => `${orderCopy("Status", "状态", "الحالة")}: ${statusText.value}`,
 )
-const statusBoxMessage = computed(() => progressStatus.value?.message)
+const statusBoxMessage = computed(() => progressStatus.value?.state !== "completed"
+  && [1, 2, 3].includes(serviceProgressStage.value ?? 0)
+    ? ""
+    : progressStatus.value?.message,
+)
+const canRescheduleRegularOrder = computed(() => Boolean(order.value) && !isPackageOrder.value
+  && rawStatus.value === 1 && !serviceHasStarted(regularService.value),
+)
 const addonAction = () =>
   canAddPaidOrderAddons(order.value, rawStatus.value, order.value?.serviceDateTime)
     ? [
@@ -1911,6 +2011,7 @@ const actions = computed(() => {
 const visibleActions = computed(() =>
   actions.value.filter((action) => {
     if (action.key === "add-addons") return false
+    if (action.key === "manage-booking" && !props.mobile && !canRescheduleRegularOrder.value) return false
     if (!isPackageOrder.value) return true
     if (action.key === "rebook" && props.mobile) return false
     return true
@@ -2196,6 +2297,7 @@ const handleRescheduleTimeOpen = () => {
   void fetchRescheduleAvailableTimes()
 }
 const openReschedule = () => {
+  if (!canRescheduleRegularOrder.value) return
   manageBookingVisible.value = false
   const rawSchedule = String(order.value?.serviceDateTime || "").trim()
   const dateMatch = /\d{4}-\d{2}-\d{2}/.exec(rawSchedule)
@@ -2217,14 +2319,9 @@ const openReschedule = () => {
   rescheduleDialogVisible.value = true
   void fetchRescheduleAvailableTimes()
 }
-const openVisitReschedule = (visit: {
-  fulfillmentNo: string
-  spuId: string
-  visitLabel: string
-  scheduleText: string
-  serviceDate: string
-  currentTimeText: string
-}) => {
+const openVisitReschedule = ({ fulfillmentNo }: { fulfillmentNo: string }) => {
+  const visit = packageFulfillmentViews.value.find((row) => row.fulfillmentNo === fulfillmentNo)
+  if (!visit?.canReschedule) return
   rescheduleForm.fulfillmentNo = visit.fulfillmentNo
   rescheduleForm.spuId = visit.spuId
   rescheduleForm.visitLabel = visit.visitLabel
@@ -2307,6 +2404,21 @@ const loadOrderRecord = async (orderNo: string): Promise<OrderListRecord | null>
 }
 const submitReschedule = async () => {
   if (isRescheduleSubmitting.value) return
+  const orderNo = String(route.params.orderNo || "").trim()
+  if (!orderNo || String(order.value?.orderNo || "").trim() !== orderNo) return
+  const fulfillmentNo = rescheduleForm.fulfillmentNo
+  const canReschedule = fulfillmentNo
+    ? packageFulfillmentViews.value.some((visit) => visit.fulfillmentNo === fulfillmentNo && visit.canReschedule)
+    : canRescheduleRegularOrder.value
+  if (!canReschedule) {
+    closeReschedule()
+    ElMessage.warning(orderCopy(
+      "This booking can no longer be rescheduled.",
+      "这次预约当前已无法改期。",
+      "لم يعد من الممكن إعادة جدولة هذا الحجز.",
+    ))
+    return
+  }
   if (!rescheduleForm.serviceTime) {
     ElMessage.warning(
       locale.value.startsWith('ar') ? "اختر تاريخ خدمة جديد" : locale.value.startsWith("zh")
@@ -2336,19 +2448,21 @@ const submitReschedule = async () => {
   }
   isRescheduleSubmitting.value = true
   try {
-    if (rescheduleForm.fulfillmentNo) {
-      await reschedulePackageFulfillment({
-        fulfillmentNo: rescheduleForm.fulfillmentNo,
+    if (fulfillmentNo) {
+      const updated = await reschedulePackageFulfillment({
+        fulfillmentNo,
         serviceDate: rescheduleForm.serviceTime,
         timeRange: rescheduleForm.timeRange,
       })
+      if (updated === false) throw new Error()
     } else {
       await rescheduleOrder({
-        orderNo: order.value?.orderNo || "",
+        orderNo,
         serviceTime: rescheduleForm.serviceTime,
         timeRange: rescheduleForm.timeRange,
       })
     }
+    if (String(route.params.orderNo || "").trim() !== orderNo) return
     rescheduleDialogVisible.value = false
     ElMessage.success(
       locale.value.startsWith('ar') ? "تمت إعادة جدولة خدمتك" : locale.value.startsWith("zh")
@@ -2356,8 +2470,9 @@ const submitReschedule = async () => {
         : "Your service has been rescheduled",
     )
     // Reload order data
-    const orderNo = String(route.params.orderNo || "").trim()
-    order.value = await loadOrderRecord(orderNo)
+    const refreshed = await loadOrderRecord(orderNo)
+    if (String(route.params.orderNo || "").trim() !== orderNo) return
+    if (String(refreshed?.orderNo || "").trim() === orderNo) order.value = refreshed
     if (order.value && !orderEmail.value) {
       try {
         profileEmail.value = String((await getClientProfile())?.email || "").trim()
@@ -2399,12 +2514,15 @@ const reloadCurrentOrder = async () => {
 }
 const cancelFromManage = async () => {
   const orderNo = String(order.value?.orderNo || "").trim()
-  if (!orderNo) return
+  if (!orderNo || isCancelSubmitting.value) return
+  const preview = ++cancellationPreview
+  const current = () => preview === cancellationPreview && order.value?.orderNo === orderNo
   try {
     await ensureRefundReasons()
     const check = (await checkOrderRefund(
       orderNo,
     )) as OrderRefundCheckResult | null
+    if (!current()) return
     if (!check?.canRefund && !check?.canCancelWithoutRefund) {
       ElMessage.warning(
         i18nText(check?.cannotRefundReason) ||
@@ -2414,11 +2532,9 @@ const cancelFromManage = async () => {
       )
       return
     }
-    cancelForm.reason = cancelReasonOptions.value[0]?.value || "PLANS_CHANGED"
-    cancelForm.otherReason = ""
-    cancelForm.mode = check.canRefund ? "refund" : "cancel"
+    const refundAmount = check.canRefund ? await getOrderRefundAmount(orderNo) : null
+    if (!current()) return
     if (check.canRefund) {
-      const refundAmount = await getOrderRefundAmount(orderNo)
       if (!refundAmount) throw new Error(
         locale.value.startsWith('ar') ? "تعذر تحميل مبلغ الاسترداد" : locale.value.startsWith("zh") ? "无法获取退款金额" : "Unable to load refund amount",
       )
@@ -2428,11 +2544,14 @@ const cancelFromManage = async () => {
       cancelForm.amountText = ""
       cancelForm.handlingFeeText = ""
     }
+    cancelForm.reason = cancelReasonOptions.value[0]?.value || "PLANS_CHANGED"
+    cancelForm.otherReason = ""
+    cancelForm.mode = check.canRefund ? "refund" : "cancel"
     cancelConfirmed.value = false
     rescheduleDialogVisible.value = false
-    cancelDialogVisible.value = false
-    cancelPolicyVisible.value = true
+    cancelDialogVisible.value = true
   } catch (error: any) {
+    if (!current()) return
     ElMessage.error(
       error?.message ||
         (locale.value.startsWith('ar') ? "تعذر التحقق من إمكانية الإلغاء" : locale.value.startsWith("zh")
@@ -2440,11 +2559,6 @@ const cancelFromManage = async () => {
           : "Unable to check cancellation eligibility"),
     )
   }
-}
-
-const continueCancellation = () => {
-  cancelPolicyVisible.value = false
-  cancelDialogVisible.value = true
 }
 
 const submitCancellation = async () => {
@@ -2603,6 +2717,8 @@ watch(bookTimeContextKey, (key) => {
   if (key) void fetchBookAvailableTimes()
 }, { flush: "sync" })
 watch(() => route.params.orderNo, () => {
+  cancellationPreview += 1
+  cancelDialogVisible.value = false
   bookVisitVisible.value = false
   packageVisitRefreshNeeded.value = false
   clearBookAvailableTimes()
@@ -2659,7 +2775,8 @@ const refreshPackageVisits = async (orderNo: string) => {
   try {
     const detail = await getClientOrderDetail(orderNo)
     if (String(route.params.orderNo || "").trim() !== orderNo) return
-    if (detail && String(detail.orderNo || "").trim() === orderNo && Array.isArray(detail.fulfillmentList)) {
+    if (detail && String(detail.orderNo || "").trim() === orderNo &&
+        (Array.isArray(detail.packageView?.fulfillmentList) || Array.isArray(detail.fulfillmentList))) {
       order.value = detail
       packageVisitRefreshNeeded.value = false
     }
@@ -2980,6 +3097,9 @@ onMounted(async () => {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
+.client-order-detail__progress.has-service-stages {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 .client-order-detail__progress div {
   position: relative;
   display: flex;
@@ -2991,8 +3111,8 @@ onMounted(async () => {
 .client-order-detail__progress div:not(:last-child)::after {
   position: absolute;
   top: 16px;
-  left: calc(50% + 22px);
-  right: calc(-50% + 22px);
+  inset-inline-start: calc(50% + 22px);
+  inset-inline-end: calc(-50% + 22px);
   height: 2px;
   background: #e2e8f0;
   content: "";
@@ -3023,6 +3143,12 @@ onMounted(async () => {
   font-size: var(--hourx-client-size-action);
   font-weight: 600;
 }
+.client-order-detail__progress-time {
+  color: var(--hourx-client-muted);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
 .client-order-detail__progress .is-active {
   color: #1769c2;
 }
@@ -3033,7 +3159,7 @@ onMounted(async () => {
 .client-order-detail__progress .is-active .client-order-detail__progress-label {
   color: var(--hourx-client-text);
 }
-.client-order-detail__progress .is-active:not(:last-child)::after {
+.client-order-detail__progress .is-active:not([aria-current="step"]):not(:last-child)::after {
   background: var(--hourx-client-accent);
 }
 .client-order-detail__status-box {
@@ -3462,6 +3588,47 @@ onMounted(async () => {
 .client-order-detail__fulfillment-card > header {
   display: grid;
   gap: 9px;
+}
+.client-order-detail__visit-providers {
+  margin-block-start: 14px;
+  color: var(--hourx-client-text);
+}
+.client-order-detail__visit-providers h4 {
+  margin: 0 0 6px;
+  font-size: 0.825rem;
+}
+.client-order-detail__visit-providers ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.client-order-detail__visit-providers li {
+  padding: 9px 11px;
+  border: 1px solid var(--hourx-client-border);
+  border-radius: 10px;
+}
+.client-order-detail__visit-providers li > div,
+.client-order-detail__visit-times > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.client-order-detail__visit-providers li > div > span,
+.client-order-detail__visit-times {
+  color: var(--hourx-client-muted);
+  font-size: 0.75rem;
+}
+.client-order-detail__visit-times {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+.client-order-detail__visit-times dd {
+  margin: 0;
 }
 .client-order-detail__fulfillment-badges {
   min-width: 0;
@@ -4331,8 +4498,8 @@ onMounted(async () => {
   }
   .client-order-detail__progress div:not(:last-child)::after {
     top: 16px;
-    left: 58%;
-    right: -42%;
+    inset-inline-start: 58%;
+    inset-inline-end: -42%;
   }
   .client-order-detail__grid,
   .client-order-detail__column {

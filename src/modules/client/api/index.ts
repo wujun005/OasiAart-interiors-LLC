@@ -54,7 +54,20 @@ export interface PackageOrderSnapshotItem extends PackageOrderItemRecord {
   specs?: PackageOrderItemRecord['specI18n'];
 }
 
-export interface PackageFulfillmentRecord {
+export interface SupplierFulfillmentProgress {
+  serviceStatus?: number | string | null;
+  serviceStatusI18n?: Record<string, string>;
+  departTime?: string | null;
+  arriveTime?: string | null;
+  completeTime?: string | null;
+}
+
+export interface PackageFulfillmentSupplier extends SupplierFulfillmentProgress {
+  supplierId?: number | string;
+  supplierName?: string;
+}
+
+export interface PackageFulfillmentRecord extends SupplierFulfillmentProgress {
   fulfillmentNo?: string;
   seqNo?: number | string;
   skuId?: number | string;
@@ -75,16 +88,20 @@ export interface PackageFulfillmentRecord {
   email?: string;
   remark?: string;
   supplierName?: string;
+  suppliers?: PackageFulfillmentSupplier[];
   scheduleStatus?: number | string;
   scheduleStatusI18n?: Record<string, string>;
-  serviceStatus?: number | string;
-  serviceStatusI18n?: Record<string, string>;
-  departTime?: string;
-  arriveTime?: string;
-  completeTime?: string;
   cancelTime?: string;
   cancelReason?: string;
 }
+
+const packageOrderDetailFields = [
+  'orderType', 'packageOrder', 'packageId', 'packageNameI18n', 'packageDescI18n',
+  'originalPrice', 'salePrice', 'savedAmount', 'imageUrls', 'redeemTimes', 'occupiedTimes',
+  'remainingTimes', 'validUntil', 'canFulfill', 'packageItems', 'packageSnapshot', 'fulfillmentList',
+] as const;
+
+type CustomerPackageView = Pick<OrderListRecord, typeof packageOrderDetailFields[number]>;
 
 export interface OrderCampaignInfo {
   name?: string;
@@ -172,6 +189,7 @@ export interface OrderListRecord {
     items?: PackageOrderSnapshotItem[];
   };
   fulfillmentList?: PackageFulfillmentRecord[];
+  packageView?: CustomerPackageView;
   status?: number | string;
   orderStatus?: number | string;
   paymentStatus?: number | string;
@@ -208,6 +226,10 @@ export interface OrderListRecord {
   teamAssigned?: boolean;
   supplierAssigned?: boolean;
   supplierServiceStatus?: number | string | null;
+  supplierServiceStatusI18n?: Record<string, string>;
+  supplierDepartTime?: string | null;
+  supplierArriveTime?: string | null;
+  supplierCompleteTime?: string | null;
   bookingFulfilmentStatus?: "arranging" | "awaiting_acceptance" | "confirmed" | "unable_to_fulfil" | null;
   supplierId?: number | string;
   supplierName?: string;
@@ -795,6 +817,18 @@ export async function addPackageToCart(packageId: string | number, selections: P
   );
 }
 
+export async function addCartPackageAppointment(
+  params: Omit<AddCartItemPayload, 'skuDetail'> & {
+    packageId: string;
+    packageSelections: PackageSkuSelection[];
+  },
+) {
+  const names = ensureLegacyRequiredNameFields(params.firstName, params.lastName);
+  return getEnvelopeData<ClientCartItemRecord>(
+    await http.post('/client/cart/add', { ...params, ...names }),
+  );
+}
+
 export async function getCartList() {
   return getDataList<ClientCartItemRecord>(await http.get('/client/cart/list'));
 }
@@ -823,6 +857,7 @@ export async function checkoutCart(
   return getEnvelopeData<CartCheckoutResult>(await http.post('/client/cart/checkout', {
     cartItemIds,
     paymentMethod,
+    orderSource: 'WEB',
     ...(validationUrl ? { validationUrl } : {}),
     ...(code ? { couponCode: code } : {}),
   }));
@@ -1036,18 +1071,28 @@ export async function getOrderList(params?: ClientOrderListParams) {
   return (await getOrderListPage(params)).list
 }
 
+async function loadClientOrderDetail(params: { orderNo: string } | { orderId: string | number }) {
+  const order = getEnvelopeData<OrderListRecord>(await http.get('/client/order/detail', { params }));
+  const view = order?.packageView;
+  if (!order || !view) return order;
+  if (!(view.packageOrder === true || Number(view.orderType) === 2 || view.packageId != null
+    || order.packageOrder === true || Number(order.orderType) === 2 || order.packageId != null)) return order;
+
+  const packageFields = Object.fromEntries(packageOrderDetailFields
+    .filter((field) => view[field] != null
+      && (!['imageUrls', 'packageItems', 'fulfillmentList'].includes(field) || Array.isArray(view[field])))
+    .map((field) => [field, view[field]]));
+  return { ...order, ...packageFields };
+}
+
 // /client/order/detail 返回完整订单详情；套餐订单包含逐次履约列表。
 export async function getClientOrderDetail(orderNo: string) {
-  return getEnvelopeData<OrderListRecord>(await http.get('/client/order/detail', {
-    params: { orderNo },
-  }));
+  return loadClientOrderDetail({ orderNo });
 }
 
 // 结算使用已创建订单的套餐快照，保留下单时选定的规格。
 export async function getClientOrderDetailById(orderId: string | number) {
-  return getEnvelopeData<OrderListRecord>(await http.get('/client/order/detail', {
-    params: { orderId },
-  }));
+  return loadClientOrderDetail({ orderId });
 }
 
 export async function refreshOrderReceipt(orderNo?: string, orderId?: string | number) {
@@ -1156,7 +1201,10 @@ export function cancelOrder(params: { orderNo: string; cancelReason?: string }) 
 
 // /client/order/place 创建订单
 export async function createOrder(params: any) {
-  const payload = await http.post('/client/order/place', params);
+  const payload = await http.post('/client/order/place', {
+    ...(params || {}),
+    orderSource: 'WEB',
+  });
   return payload && typeof payload === 'object' && 'data' in payload ? payload.data : null;
 }
 
@@ -1185,6 +1233,7 @@ export async function createPackageOrder(
   return getEnvelopeData<number | string>(await http.post('/client/order/placePackage', {
     packageId,
     bookFirstVisit: true,
+    orderSource: 'WEB',
     ...(selections.length ? { selections } : {}),
     ...(code ? { couponCode: code } : {}),
   }));

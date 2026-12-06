@@ -76,15 +76,17 @@
           <div class="h5-detail-card__heading">
             <h3>{{ t('client.productDetail.includesTitle') }}</h3>
           </div>
-          <div v-if="view.items.length" class="h5-attach-list h5-package-service-list">
-            <div v-for="item in view.items" :key="item.id" class="h5-attach-item">
-              <div class="h5-attach-item__meta">
-                <strong>{{ item.name }}</strong>
-                <span v-if="item.selectionSummary">{{ item.selectionSummary }}</span>
+          <PackageContentPreview v-if="view.items.length">
+            <div class="h5-attach-list h5-package-service-list">
+              <div v-for="item in view.items" :key="item.id" class="h5-attach-item">
+                <div class="h5-attach-item__meta">
+                  <strong>{{ item.name }}</strong>
+                  <span v-if="item.selectionSummary">{{ item.selectionSummary }}</span>
+                </div>
+                <strong class="h5-package-service-times">{{ item.times }}</strong>
               </div>
-              <strong class="h5-package-service-times">{{ item.times }}</strong>
             </div>
-          </div>
+          </PackageContentPreview>
           <p v-else class="h5-detail-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
           <div class="h5-detail-card__heading">
             <h3>{{ t('h5.productDetail.packageOrderSummary') }}</h3>
@@ -122,11 +124,15 @@
             <p v-else class="h5-detail-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
           </template>
           <template #includes>
-            <div v-if="view.aboutHtml" class="h5-detail-html" v-html="view.aboutHtml" />
+            <PackageContentPreview v-if="view.aboutHtml" key="includes">
+              <div class="h5-detail-html" v-html="view.aboutHtml" />
+            </PackageContentPreview>
             <p v-else class="h5-detail-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
           </template>
           <template #notice>
-            <div v-if="view.noticeHtml" class="h5-detail-html" v-html="view.noticeHtml" />
+            <PackageContentPreview v-if="view.noticeHtml" key="notice">
+              <div class="h5-detail-html" v-html="view.noticeHtml" />
+            </PackageContentPreview>
             <p v-else class="h5-detail-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
           </template>
           <template #reviews>
@@ -296,6 +302,7 @@ export interface PackageDetailView {
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon as VanIcon } from 'vant'
+import PackageContentPreview from '@/modules/client/components/PackageContentPreview.vue'
 import PackageSharedSpecs from '@/modules/client/components/PackageSharedSpecs.vue'
 import BookingOptionsSheet from './BookingOptionsSheet.vue'
 import DetailContentTabs from './DetailContentTabs.vue'

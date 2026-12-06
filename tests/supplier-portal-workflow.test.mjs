@@ -81,6 +81,7 @@ async function harness(t, section = 'pricing', mobile = false) {
   calls.completedVisits = []
   calls.staffPages = []
   calls.categoryContacts = []
+  calls.serviceAdds = []
   calls.serviceRemovals = []
   calls.packageSaves = []
   calls.confirm = async () => { throw new Error('Unexpected confirmation dialog') }
@@ -134,6 +135,7 @@ async function harness(t, section = 'pricing', mobile = false) {
       ], total: 2 } }
     },
     saveCategoryContacts: async (payload) => { calls.categoryContacts.push(clone(payload)); return {} },
+    addSupplierServices: async (payload) => { calls.serviceAdds.push(clone(payload)); return {} },
     removeSupplierService: async (payload) => { calls.serviceRemovals.push(clone(payload)); return { data: { removedSkuCount: 1 } } },
     saveSupplierPackages: async (payload) => { calls.packageSaves.push(clone(payload)); return {} },
     saveQuoteDraft: async (payload) => {
@@ -224,7 +226,7 @@ async function harness(t, section = 'pricing', mobile = false) {
       }
       if (name === '@/modules/admin/api/supplierWorkbench') return api
       if (name === '@/modules/admin/api/spu') return {
-        listBySpu: async () => ({ skus: [] }), listSpuAttachCatalog: async () => [],
+        listBySpu: async () => calls.catalogDetail || { skus: [] },
       }
       if (name === '@/modules/admin/stores/session') return { useAdminSessionStore: () => session }
       if (name === '@/modules/admin/utils/features') return { supplierOperationsApiEnabled: true }
@@ -333,6 +335,54 @@ test('add-ons start selected until the supplier has saved a price for some of th
     { attachValueId: 2, attachValueName: 'Oven', canServe: false },
   ])
   assert.deepEqual(saved.map((item) => item.offered), [true, false])
+})
+
+test('supplier quote editor keeps only supplier prices from a legacy catalog response', async (t) => {
+  for (const mobile of [false, true]) {
+    await t.test(mobile ? 'H5' : 'PC', async (t) => {
+      const { state, calls } = await harness(t, 'pricing', mobile)
+      const service = { spuId: 501, categoryId: 11, name: 'Cleaning', category: 'Cleaning' }
+      calls.catalogDetail = {
+        skus: [
+          { skuId: 601, platformPrice: 220, price: 200 },
+          { skuId: 602, price: 350 },
+        ],
+        attaches: [
+          { attachValueId: 801, attachValueName: 'Ironing', platformPrice: 75 },
+          { attachValueId: 802, attachValueName: 'Oven', platformPrice: 90 },
+        ],
+      }
+      state.liveQuotes = [{
+        spuId: 501,
+        status: 0,
+        quoteMode: 1,
+        skus: [{ skuId: 601, quotePrice: 100, approvedPrice: 95, platformPrice: 220 }],
+        attaches: [{ attachValueId: 801, canServe: true, quotePrice: 25, approvedPrice: 20, platformPrice: 75 }],
+      }]
+
+      await state.openServiceQuote(service)
+      assert.deepEqual(calls.messages, [])
+      const [quoted, unquoted] = state.quoteDialog.rows
+      const [quotedAddOn, unquotedAddOn] = state.quoteDialog.attaches
+      assert.equal(quoted.quotePrice, 100)
+      assert.equal(quoted.approvedPrice, 95)
+      assert.equal(unquoted.quotePrice, null)
+      assert.equal(quotedAddOn.quotePrice, '25')
+      assert.equal(quotedAddOn.approvedPrice, 20)
+      assert.equal(unquotedAddOn.quotePrice, '')
+      for (const item of [quoted, unquoted, quotedAddOn, unquotedAddOn]) {
+        assert.equal(Object.hasOwn(item, 'platformPrice'), false)
+        assert.equal(Object.hasOwn(item, 'price'), false)
+      }
+
+      calls.catalogDetail.attaches = []
+      await state.openServiceQuote(service)
+      assert.equal(state.quoteDialog.attaches.length, 1)
+      assert.equal(state.quoteDialog.attaches[0].quotePrice, '25')
+    })
+  }
+  assert.equal(messages.en.admin.supplierPortal.reviewColPrice, 'Your quote (incl. VAT)')
+  assert.equal(messages.zh.admin.supplierPortal.reviewColPrice, '你的报价（含增值税）')
 })
 
 test('fixed-price missing fields block Review, and completing the price enables Review', async (t) => {
@@ -1622,6 +1672,31 @@ test('owner mobile order cards retain package title, visit progress, and employe
   assert.equal(evaluate(directive(assign, 'if'), state, { row: { ...row, orderStatus: 3 } }), false)
 })
 
+test('supplier desktop and mobile workbench show the authoritative settlement', async (t) => {
+  const row = {
+    orderId: 71, fulfillmentId: 702, orderType: 1,
+    supplierSettlementAmount: 70, settlementAmount: 70, quoteAmount: 120,
+    lines: [{ skuId: 1, quoteAmount: 120 }],
+  }
+  const listPrice = descendants(template, node => node.type === 5 && node.content.content === 'orderMoney(supplierOrderEarning(row))')
+  const detailPrice = descendants(template, node => node.type === 5 && node.content.content === 'orderMoney(supplierOrderEarning(selectedOrder))')
+  assert.ok(listPrice.length >= 2, 'Desktop and mobile order cards render a settlement amount')
+  assert.ok(detailPrice.length > 0, 'The order drawer renders a settlement amount')
+
+  for (const mobile of [false, true]) {
+    const { state, calls } = await harness(t, 'orders', mobile)
+    for (const node of listPrice) {
+      assert.equal(evaluate(node.content.content, state, { row }), '70.00')
+    }
+    calls.orderDetail = async () => ({ data: row })
+    state.openAssignedOrder(row)
+    await flush()
+    for (const node of detailPrice) {
+      assert.equal(evaluate(node.content.content, state), '70.00')
+    }
+  }
+})
+
 test('desktop completion checks the exact visit and submits required evidence', async (t) => {
   const { state, calls } = await harness(t, 'orders')
   const row = { orderId: 71, fulfillmentId: 702, orderNo: 'PACKAGE-71', serviceStatus: 1 }
@@ -1676,6 +1751,25 @@ test('an individual supplier runs the visit without staff management or assignme
   assert.equal(staffPage.calls.routes.at(-1)?.path, '/admin/supplier-management/overview')
   assert.match(descriptor.template.content, /section === 'staff' && !individualSupplier/)
 })
+
+for (const mobile of [false, true]) {
+  test(`${mobile ? 'H5' : 'desktop'} addition sends only the newly selected service`, async (t) => {
+    const { state, calls } = await harness(t, 'pricing', mobile)
+    state.savedServices = [{
+      spuId: 193, categoryId: 25471, name: 'Existing service', acceptOrder: 0,
+    }]
+    state.servicePicker.drafts = [{
+      key: '25471:194', spuId: 194, categoryId: 25471, name: 'New service',
+      workerCount: null, phones: [],
+    }]
+    await state.confirmAddServices()
+    assert.deepEqual(calls.serviceAdds, [{
+      supplierId: 10,
+      services: [{ categoryId: 25471, items: [{ spuId: 194 }] }],
+    }])
+    assert.deepEqual(calls.serviceRemovals, [])
+  })
+}
 
 test('removing a service confirms first and deletes that service with its quotes', async (t) => {
   const { state, calls } = await harness(t, 'pricing')

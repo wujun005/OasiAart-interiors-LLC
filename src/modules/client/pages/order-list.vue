@@ -323,14 +323,6 @@
       </template>
     </el-dialog>
 
-    <CancellationPolicyGate
-      v-model="cancelPolicyVisible"
-      :show-refund-summary="refundForm.mode === 'refund'"
-      :handling-fee-text="refundForm.handlingFeeText"
-      :refund-amount-text="refundForm.amountText"
-      @continue="continueCancellation"
-    />
-
     <el-dialog
       v-model="refundDialogVisible"
       class="order-cancellation-dialog"
@@ -346,6 +338,7 @@
         :service-name="refundForm.item?.title"
         :schedule="refundForm.item?.serviceTimeText"
         :amount-text="refundForm.amountText"
+        :handling-fee-text="refundForm.handlingFeeText"
         :mode="refundForm.mode"
         :submitting="isRefundSubmitting"
         :confirmed="cancelConfirmed"
@@ -479,7 +472,6 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import { pickContentText } from "@/modules/client/locales/supported"
 import { useRoute, useRouter } from "vue-router"
-import CancellationPolicyGate from "@/modules/client/components/CancellationPolicyGate.vue"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
 import AccountBanner from "@/modules/client/components/AccountBanner.vue"
@@ -660,9 +652,9 @@ const isLoading = ref(false)
 const loadError = ref(false)
 const reviewDialogVisible = ref(false)
 const isReviewSubmitting = ref(false)
-const cancelPolicyVisible = ref(false)
 const refundDialogVisible = ref(false)
 const isRefundSubmitting = ref(false)
+let refundPreview = 0
 const rescheduleDialogVisible = ref(false)
 const isRescheduleSubmitting = ref(false)
 const isManageResolving = ref(false)
@@ -1135,6 +1127,7 @@ const orderCards = computed<OrderCardView[]>(() =>
               (selection) => selection.attachValueId && selection.quantity > 0,
             )
         : []
+      const canAddAddons = canAddPaidOrderAddons(item, orderStatus, item.serviceDateTime, "list")
       return {
         orderId: String(item.orderId ?? ""),
         orderNo: String(item.orderNo || `order-${index + 1}`),
@@ -1195,10 +1188,8 @@ const orderCards = computed<OrderCardView[]>(() =>
           fallbackImages[0] ||
           "",
         reviewed: item.reviewed === true,
-        canAddAddons: canAddPaidOrderAddons(item, orderStatus, item.serviceDateTime),
-        showActions:
-          [0, 1, 2, 3, 4, 5].includes(orderStatus ?? -1) ||
-          canAddPaidOrderAddons(item, orderStatus, item.serviceDateTime),
+        canAddAddons,
+        showActions: [0, 1, 2, 3, 4, 5].includes(orderStatus ?? -1) || canAddAddons,
         canContinue: orderStatus === 0,
         canBookVisit:
           isPackage &&
@@ -1595,11 +1586,14 @@ const localizedReason = (value?: Record<string, string>) =>
   value ? pickContentText(value, locale.value) : ""
 
 const openRefund = async (item: OrderCardView) => {
+  if (isRefundSubmitting.value) return
+  const preview = ++refundPreview
   try {
     await ensureRefundReasons()
     const check = (await checkOrderRefund(
       item.orderNo,
     )) as OrderRefundCheckResult | null
+    if (preview !== refundPreview) return
     if (!check?.canRefund && !check?.canCancelWithoutRefund) {
       ElMessage.warning(
         localizedReason(check?.cannotRefundReason) ||
@@ -1609,26 +1603,24 @@ const openRefund = async (item: OrderCardView) => {
       )
       return
     }
-    refundForm.orderNo = item.orderNo
-    refundForm.reason = cancelReasonOptions.value[0]?.value || "PLANS_CHANGED"
-    refundForm.otherReason = ""
-    refundForm.item = item
-    refundForm.mode = check.canRefund ? "refund" : "cancel"
-    if (check.canRefund) {
-      const refundAmount = await getOrderRefundAmount(item.orderNo)
-      if (!refundAmount) throw new Error(
-        locale.value.startsWith('ar') ? "تعذر تحميل مبلغ الاسترداد" : locale.value === "zh" ? "无法获取退款金额" : "Unable to load refund amount",
-      )
-      refundForm.amountText = formatAmount(refundAmount.refundAmount)
-      refundForm.handlingFeeText = formatAmount(refundAmount.handlingFee)
-    } else {
-      refundForm.amountText = ""
-      refundForm.handlingFeeText = ""
+    const refundAmount = check.canRefund ? await getOrderRefundAmount(item.orderNo) : null
+    if (preview !== refundPreview) return
+    if (check.canRefund && !refundAmount) {
+      throw new Error(locale.value.startsWith('ar') ? "تعذر تحميل مبلغ الاسترداد" : locale.value === "zh" ? "无法获取退款金额" : "Unable to load refund amount")
     }
+    Object.assign(refundForm, {
+      orderNo: item.orderNo,
+      reason: cancelReasonOptions.value[0]?.value || "PLANS_CHANGED",
+      otherReason: "",
+      amountText: refundAmount ? formatAmount(refundAmount.refundAmount) : "",
+      handlingFeeText: refundAmount ? formatAmount(refundAmount.handlingFee) : "",
+      mode: check.canRefund ? "refund" : "cancel",
+      item,
+    })
     cancelConfirmed.value = false
-    refundDialogVisible.value = false
-    cancelPolicyVisible.value = true
+    refundDialogVisible.value = true
   } catch (error: any) {
+    if (preview !== refundPreview) return
     ElMessage.error(
       error?.message ||
         (locale.value.startsWith('ar') ? "تعذر التحقق من إمكانية الإلغاء" : locale.value === "zh"
@@ -1636,11 +1628,6 @@ const openRefund = async (item: OrderCardView) => {
           : "Unable to check cancellation eligibility"),
     )
   }
-}
-
-const continueCancellation = () => {
-  cancelPolicyVisible.value = false
-  refundDialogVisible.value = true
 }
 
 const submitRefund = async () => {

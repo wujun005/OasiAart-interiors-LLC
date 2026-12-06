@@ -212,14 +212,14 @@
                   <p v-if="sku.supplierFulfillRemark" class="staff-sku-note">{{ t('admin.supplierOrders.fulfillRemarkLine', { remark: sku.supplierFulfillRemark }) }}</p>
                   <dl>
                     <div v-if="sku.quantity != null"><dt>{{ t('admin.supplierOrders.quantity') }}</dt><dd>{{ sku.quantity }}</dd></div>
-                    <div v-if="lineEarning(sku) != null"><dt>{{ t('admin.supplierOrders.price') }}</dt><dd>AED {{ money(lineEarning(sku)) }}</dd></div>
+                    <div v-if="lineEarning(sku) != null"><dt>{{ t('admin.supplierOrders.quotedAmount') }}</dt><dd>AED {{ money(lineEarning(sku)) }}</dd></div>
                   </dl>
                 </article>
                 <ul v-if="group.attaches.length" class="staff-attaches">
                   <li v-for="item in group.attaches" :key="item.id">
                     <p><strong>{{ attachLabel(item) }}</strong></p>
                     <span>{{ attachQuantity(item) }}</span>
-                    <em v-if="attachEarning(item) != null">{{ t('admin.supplierOrders.price') }} AED {{ money(attachEarning(item)) }}</em>
+                    <em v-if="attachEarning(item) != null">{{ t('admin.supplierOrders.quotedAmount') }} AED {{ money(attachEarning(item)) }}</em>
                   </li>
                 </ul>
               </section>
@@ -264,6 +264,7 @@
           <CompletionEvidenceGallery
             class="staff-section"
             :groups="order?.completionEvidenceGroups"
+            :media="order?.completionEvidenceMedia"
             :legacy-photos="order?.completePhotos"
           />
         </div>

@@ -6,6 +6,7 @@ import { compileScript, parse } from '@vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 import ts from 'typescript'
 import * as Vue from 'vue'
+import * as completionEvidence from '../src/modules/admin/utils/completion-evidence.ts'
 
 const file = new URL('../src/modules/admin/components/CompletionEvidenceGallery.vue', import.meta.url)
 const { descriptor } = parse(readFileSync(file, 'utf8'))
@@ -19,6 +20,7 @@ runInNewContext(compiled, {
   require(name) {
     if (name === 'vue') return Vue
     if (name === 'vue-i18n') return { useI18n: () => ({ t: (key) => key.split('.').at(-1) }) }
+    if (name === '@/modules/admin/utils/completion-evidence') return completionEvidence
     throw new Error(`Unexpected dependency: ${name}`)
   },
 })
@@ -55,4 +57,17 @@ test('historical photo-only evidence is preserved when named groups are absent',
   assert.match(html, /legacy\.jpg/)
   assert.doesNotMatch(html, /<video/)
   assert.doesNotMatch(await render({}), /completion-evidence/)
+})
+
+test('flat proof displays playable videos and images without area labels or duplicates', async () => {
+  const photo = 'https://files.test/flat.jpg'
+  const clip = 'https://files.test/flat.mp4'
+  const html = await render({
+    media: { area: 'Kitchen', photoUrls: [photo], videoUrls: [clip, clip, 'javascript:0'] },
+    legacyPhotos: [photo],
+  })
+  assert.match(html, /<img[^>]*flat\.jpg/)
+  assert.match(html, /<video[^>]*flat\.mp4[^>]*controls/)
+  assert.equal((html.match(/<video/g) || []).length, 1)
+  assert.doesNotMatch(html, /Kitchen|<strong|javascript:/)
 })

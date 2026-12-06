@@ -10,6 +10,8 @@ export type OrderAddonCandidate = {
   paymentStatus?: unknown
   spuId?: unknown
   canAddAttach?: unknown
+  serviceDateTime?: unknown
+  supplierServiceStatus?: unknown
 }
 
 export type AddonGate = "allowed" | "syncing" | "package" | "blocked" | "missing"
@@ -65,34 +67,35 @@ export function addonGate(
   order: OrderAddonCandidate | null | undefined,
   status?: number | null,
   serviceTime?: unknown,
+  source: "detail" | "list" = "detail",
 ): AddonGate {
   if (!order) return "missing"
   if (isPackageOrder(order)) return "package"
   const orderStatus = resolvedStatus(order, status)
-  if (orderStatus === 2 || orderStatus === 3 || orderStatus === 4 || orderStatus === 5) return "blocked"
-  if (serviceHasPassed(serviceTime)) return "blocked"
   if (order.canAddAttach === false) return "blocked"
-  if (order.canAddAttach === true && (orderStatus === 1 || orderStatus === 6 || !Number.isFinite(orderStatus))) {
-    return "allowed"
-  }
   if (orderStatus === 0) return "syncing"
-  if (!ADDON_ORDER_STATUSES.has(orderStatus)) return "blocked"
+  if (!ADDON_ORDER_STATUSES.has(orderStatus) && !(order.canAddAttach === true && !Number.isFinite(orderStatus))) {
+    return "blocked"
+  }
   const payment = order.paymentStatus
   if (payment != null && String(payment).trim() !== "" && Number(payment) !== 1) {
     return Number(payment) === 0 ? "syncing" : "blocked"
   }
-  const orderId = String(order.orderId ?? "").trim()
-  const orderNo = String(order.orderNo ?? "").trim()
-  if (!orderId && !orderNo) return "missing"
-  return "allowed"
+  if (!singleOrderReference(order.orderId, order.orderNo)) return "missing"
+  if (order.canAddAttach === true) return "allowed"
+  // List rows may omit eligibility. The add-on page rechecks the full order before payment.
+  const arrived = order.supplierServiceStatus === 1 || order.supplierServiceStatus === "1"
+  if (source === "list" && arrived) return "allowed"
+  return serviceHasPassed(serviceTime ?? order.serviceDateTime) ? "blocked" : "allowed"
 }
 
 export function canAddPaidOrderAddons(
   order: OrderAddonCandidate | null | undefined,
   status?: number | null,
   serviceTime?: unknown,
+  source?: "detail" | "list",
 ) {
-  return addonGate(order, status, serviceTime) === "allowed"
+  return addonGate(order, status, serviceTime, source) === "allowed"
 }
 
 export function singleOrderKey(value: unknown) {

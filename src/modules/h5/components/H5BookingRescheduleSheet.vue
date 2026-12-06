@@ -17,7 +17,7 @@
       </header>
 
       <div v-if="view === 'manage'" class="h5-booking-sheet__menu">
-        <button type="button" @click="emit('open-reschedule')">
+        <button v-if="allowReschedule" type="button" @click="emit('open-reschedule')">
           {{ copy.reschedule }}
           <van-icon name="arrow" aria-hidden="true" />
         </button>
@@ -89,7 +89,8 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   failed?: boolean
   submitting?: boolean
-}>(), { visitLabel: "", date: "", timeRange: null, slots: () => [] })
+  allowReschedule?: boolean
+}>(), { visitLabel: "", date: "", timeRange: null, slots: () => [], allowReschedule: true })
 
 const emit = defineEmits<{
   close: []

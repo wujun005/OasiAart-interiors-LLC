@@ -235,6 +235,15 @@
         </span>
         <span>{{ t("client.header.nav.cart") }}</span>
       </button>
+      <button
+        class="h5-orders-tabbar__item"
+        :class="{ 'h5-orders-tabbar__item--active': listKind === 'booking' }"
+        type="button"
+        @click="goOrders"
+      >
+        <van-icon name="orders-o" />
+        <span>{{ t("client.orderList.navOrders") }}</span>
+      </button>
       <button class="h5-orders-tabbar__item" type="button" @click="goProfile">
         <van-icon name="contact-o" />
         <span>{{ t("client.header.profile") }}</span>
@@ -314,14 +323,6 @@
       </div>
     </van-popup>
 
-    <CancellationPolicyGate
-      v-model="cancelPolicyVisible"
-      :show-refund-summary="refundForm.mode === 'refund'"
-      :handling-fee-text="refundForm.handlingFeeText"
-      :refund-amount-text="refundForm.amountText"
-      @continue="continueCancellation"
-    />
-
     <van-popup
       v-model:show="refundPopupVisible"
       class="h5-refund-popup"
@@ -337,6 +338,7 @@
         :service-name="refundForm.item?.title"
         :schedule="refundForm.item?.serviceTimeText"
         :amount-text="refundForm.amountText"
+        :handling-fee-text="refundForm.handlingFeeText"
         :mode="refundForm.mode"
         :submitting="isRefundSubmitting"
         :confirmed="cancelConfirmed"
@@ -394,7 +396,6 @@ import {
 import { useCart } from "@/modules/client/composables/useCart"
 import { buildPackageVisitProgress } from "@/modules/client/utils/package-visit-progress"
 import H5BookingRescheduleSheet from "../components/H5BookingRescheduleSheet.vue"
-import CancellationPolicyGate from "@/modules/client/components/CancellationPolicyGate.vue"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
 import AccountBanner from "@/modules/client/components/AccountBanner.vue"
@@ -525,9 +526,9 @@ const isLoading = ref(false)
 const loadError = ref(false)
 const reviewPopupVisible = ref(false)
 const isReviewSubmitting = ref(false)
-const cancelPolicyVisible = ref(false)
 const refundPopupVisible = ref(false)
 const isRefundSubmitting = ref(false)
+let refundPreview = 0
 const reschedulePopupVisible = ref(false)
 const isRescheduleSubmitting = ref(false)
 const manageBookingItem = ref<OrderCardView | null>(null)
@@ -1031,7 +1032,7 @@ const orderCards = computed<OrderCardView[]>(() =>
           fallbackImages[0] ||
           "",
         reviewed: item.reviewed === true,
-        canAddAddons: canAddPaidOrderAddons(item, orderStatus, item.serviceDateTime),
+        canAddAddons: canAddPaidOrderAddons(item, orderStatus, item.serviceDateTime, "list"),
         canContinue: orderStatus === 0,
         canBookVisit,
         scheduleVisitLabel,
@@ -1437,11 +1438,14 @@ const localizedReason = (value?: Record<string, string>) =>
   value ? pickContentText(value, locale.value) : ""
 
 const openRefund = async (item: OrderCardView) => {
+  if (isRefundSubmitting.value) return
+  const preview = ++refundPreview
   try {
     await ensureRefundReasons()
     const check = (await checkOrderRefund(
       item.orderNo,
     )) as OrderRefundCheckResult | null
+    if (preview !== refundPreview) return
     if (!check?.canRefund && !check?.canCancelWithoutRefund) {
       showFailToast(
         localizedReason(check?.cannotRefundReason) ||
@@ -1454,6 +1458,7 @@ const openRefund = async (item: OrderCardView) => {
     const refundAmount = check.canRefund
       ? await getOrderRefundAmount(item.orderNo)
       : null
+    if (preview !== refundPreview) return
     if (check.canRefund && !refundAmount) {
       throw new Error(locale.value.startsWith('ar') ? "تعذر تحميل مبلغ الاسترداد" : locale.value === "zh" ? "无法获取退款金额" : "Unable to load refund amount")
     }
@@ -1467,9 +1472,9 @@ const openRefund = async (item: OrderCardView) => {
       item,
     }
     cancelConfirmed.value = false
-    refundPopupVisible.value = false
-    cancelPolicyVisible.value = true
+    refundPopupVisible.value = true
   } catch (error: any) {
+    if (preview !== refundPreview) return
     showFailToast(
       error?.message ||
         (locale.value.startsWith('ar') ? "تعذر التحقق من إمكانية الإلغاء" : locale.value === "zh"
@@ -1477,11 +1482,6 @@ const openRefund = async (item: OrderCardView) => {
           : "Unable to check cancellation eligibility"),
     )
   }
-}
-
-const continueCancellation = () => {
-  cancelPolicyVisible.value = false
-  refundPopupVisible.value = true
 }
 
 const submitRefund = async () => {
@@ -1531,6 +1531,11 @@ const rescheduleFromCancel = () => {
   const item = refundForm.value.item
   refundPopupVisible.value = false
   if (item) void requestReschedule(item)
+}
+
+const goOrders = () => {
+  if (listKind.value === "booking") return
+  router.push({ name: "h5-orders", query: { kind: "booking" } })
 }
 
 const goHome = () => {

@@ -34,3 +34,32 @@ export function completionEvidencePayload(
   if (files.length > maxFiles || new Set(files).size !== files.length) return null
   return groups.map((group, index) => ({ ...group, area: areas[index] }))
 }
+
+const evidenceUrls = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return []
+  const urls = value
+    .filter((item): item is string => typeof item === 'string')
+    .map((url) => url.trim())
+    .filter((url) => /^(?:https?:\/\/|\/(?!\/))/i.test(url))
+  return [...new Set(urls)]
+}
+
+export function visibleCompletionEvidence(
+  groups: unknown,
+  media: unknown,
+  legacyPhotos: unknown,
+): CompletionEvidenceGroup[] {
+  const makeSection = (value: unknown, label: boolean): CompletionEvidenceGroup[] => {
+    if (value == null || typeof value !== 'object') return []
+    const { area, photoUrls, videoUrls } = value as Record<string, unknown>
+    const photos = evidenceUrls(photoUrls)
+    const videos = evidenceUrls(videoUrls)
+    if (!photos.length && !videos.length) return []
+    return [{ area: label && typeof area === 'string' ? area.trim() : '', photoUrls: photos, videoUrls: videos }]
+  }
+  const flat = makeSection(media, false)
+  if (flat.length) return flat
+  const named = (Array.isArray(groups) ? groups : []).flatMap((group) => makeSection(group, true))
+  if (named.length) return named
+  return makeSection({ photoUrls: legacyPhotos }, false)
+}

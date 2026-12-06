@@ -146,17 +146,19 @@
                 </span>
                 <h2>{{ t('client.productDetail.includesTitle') }}</h2>
               </div>
-              <div v-if="view.aboutHtml" class="product-rich-text" v-html="view.aboutHtml" />
-              <ul v-if="view.items.length" class="package-includes">
-                <li v-for="item in view.items" :key="item.id">
-                  <div>
-                    <strong>{{ item.name }}</strong>
-                    <small v-if="item.selectionSummary">{{ item.selectionSummary }}</small>
-                  </div>
-                  <em>{{ item.times }}</em>
-                </li>
-              </ul>
-              <p v-if="!view.aboutHtml && !view.items.length" class="product-card__empty">
+              <PackageContentPreview v-if="view.aboutHtml || view.items.length" key="includes">
+                <div v-if="view.aboutHtml" class="product-rich-text" v-html="view.aboutHtml" />
+                <ul v-if="view.items.length" class="package-includes">
+                  <li v-for="item in view.items" :key="item.id">
+                    <div>
+                      <strong>{{ item.name }}</strong>
+                      <small v-if="item.selectionSummary">{{ item.selectionSummary }}</small>
+                    </div>
+                    <em>{{ item.times }}</em>
+                  </li>
+                </ul>
+              </PackageContentPreview>
+              <p v-else class="product-card__empty">
                 {{ t('client.productDetail.emptyDesc') }}
               </p>
               </section>
@@ -170,7 +172,9 @@
                 </span>
                 <h2>{{ t('client.home.packages.terms') }}</h2>
               </div>
-              <div v-if="view.noticeHtml" class="product-rich-text" v-html="view.noticeHtml" />
+              <PackageContentPreview v-if="view.noticeHtml" key="notice">
+                <div class="product-rich-text" v-html="view.noticeHtml" />
+              </PackageContentPreview>
               <p v-else class="product-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
               </section>
               <section v-else class="product-detail-tabs__section">
@@ -363,6 +367,7 @@ import 'element-plus/es/components/message/style/css'
 import { createPackageOrder, getProductDetail, packageDetail, packagePrice, type PackageCatalogCard, type PackagePricePayload, type PackageSkuSelection, type PackageSpecLine } from '@/modules/client/api'
 import { useCart } from '@/modules/client/composables/useCart'
 import PackageDetailMobile, { type PackageBookingMode } from '@/modules/h5/components/PackageDetailMobile.vue'
+import PackageContentPreview from '@/modules/client/components/PackageContentPreview.vue'
 import PackageSharedSpecs from '@/modules/client/components/PackageSharedSpecs.vue'
 import { getStoredAuthSnapshot, clearStoredAuthState } from '@/utils/auth-state'
 import { trackAddToCart, trackViewContent } from '@/modules/client/utils/metaPixel'

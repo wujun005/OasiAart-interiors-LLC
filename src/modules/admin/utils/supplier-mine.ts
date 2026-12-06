@@ -532,16 +532,37 @@ export function supplierAttachEarning(row: { quotePrice?: unknown; quantity?: un
   return roundMoney(unit * count)
 }
 
-/** What the supplier receives for the whole assigned order, including later add-ons. */
-export function supplierOrderEarning(row: Parameters<typeof supplierOrderGroups>[0] & {
-  packageQuotePrice?: unknown
-}) {
+type SupplierSettlementOrder = NonNullable<Parameters<typeof supplierOrderGroups>[0]> & {
+  fulfillmentId?: unknown
+  supplierSettlementAmount?: unknown
+  settlementAmount?: unknown
+  settlementVisits?: Array<{ fulfillmentId?: unknown; amountWithTax?: unknown } | null>
+  packageDetail?: {
+    fulfillmentList?: Array<{ id?: unknown; settlementAmountWithTax?: unknown } | null>
+  } | null
+}
+
+/** Show the assigned visit's stored settlement for packages and the full supplier settlement otherwise. */
+export function supplierOrderEarning(row: SupplierSettlementOrder | null | undefined) {
+  if (!row) return null
   if (isSupplierPackageOrder(row)) {
-    const visitTotal = moneyAmount(row?.quoteAmount)
-    if (visitTotal != null) return visitTotal
-    const visitPrice = moneyAmount(row?.packageQuotePrice) ?? moneyAmount(row?.quotePrice)
-    if (visitPrice != null) return visitPrice
+    // The top-level amount may cover the whole package or reflect today's quote.
+    const fulfillmentId = positive(row.fulfillmentId)
+    if (fulfillmentId == null) return null
+    const share = Array.isArray(row.settlementVisits)
+      ? row.settlementVisits.find((visit) => positive(visit?.fulfillmentId) === fulfillmentId)
+      : undefined
+    if (share && Object.prototype.hasOwnProperty.call(share, "amountWithTax")) return moneyAmount(share.amountWithTax)
+    const visits = row.packageDetail?.fulfillmentList
+    const visit = Array.isArray(visits) ? visits.find((entry) => positive(entry?.id) === fulfillmentId) : undefined
+    return moneyAmount(visit?.settlementAmountWithTax)
   }
+
+  // The current API sends explicit null when the full amount is unavailable.
+  if (Object.prototype.hasOwnProperty.call(row, "supplierSettlementAmount")) return moneyAmount(row.supplierSettlementAmount)
+  if (Object.prototype.hasOwnProperty.call(row, "settlementAmount")) return moneyAmount(row.settlementAmount)
+
+  // Older order responses only carried the original and add-on quotes.
   const groups = supplierOrderGroups(row)
   let cents = 0
   let found = false

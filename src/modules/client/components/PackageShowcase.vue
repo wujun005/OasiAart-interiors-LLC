@@ -124,8 +124,8 @@
               <div class="package-card__body">
                 <div class="package-card__copy">
                   <span class="package-card__eyebrow">{{ card.badge }}</span>
-                  <h3 :dir="'auto'">{{ card.title }}</h3>
-                  <p v-if="card.visitCount || card.validDays">
+                  <h3 dir="auto">{{ card.title }}</h3>
+                  <p class="package-card__meta">
                     <template v-if="card.visitCount">{{ t('client.home.packages.cardVisits', card.visitCount) }}</template><template v-if="card.visitCount && card.validDays">, </template><template v-if="card.validDays">{{ t('client.home.packages.validDays', { days: card.validDays }) }}</template>
                   </p>
                 </div>
@@ -133,13 +133,17 @@
                   <div class="package-card__price">
                     <span class="package-card__price-label">{{ t('client.home.packages.dealPrice') }}</span>
                     <div class="package-card__amount">
-                      <span>AED</span>
-                      <strong>{{ card.sale }}</strong>
+                      <span class="package-card__formatted-price" dir="ltr">
+                        <span>AED</span>
+                        <strong>{{ card.sale }}</strong>
+                      </span>
                       <small>{{ t('client.home.packages.exclVat') }}</small>
                     </div>
-                    <div v-if="card.perVisit" class="package-card__per">{{ t('client.home.packages.perVisit', { price: card.perVisit }) }}</div>
-                    <div v-if="card.original || card.savePercent" class="package-card__savings">
-                      <s v-if="card.original" :aria-label="`${t('client.home.packages.originalPrice')} AED ${card.original}`">AED {{ card.original }}</s>
+                    <div v-if="activeGroup.hasPerVisit" class="package-card__per">
+                      <template v-if="card.perVisit">{{ t('client.home.packages.perVisit', { price: card.perVisit }) }}</template>
+                    </div>
+                    <div v-if="activeGroup.hasSavings" class="package-card__savings">
+                      <s v-if="card.original" dir="ltr" :aria-label="`${t('client.home.packages.originalPrice')} AED ${card.original}`">AED {{ card.original }}</s>
                       <span v-if="card.savePercent">{{ t('client.home.packages.savePercent', { percent: card.savePercent }) }}</span>
                     </div>
                   </div>
@@ -196,7 +200,7 @@ import {
 } from '@/modules/client/api'
 import { bizTagLabels } from '@/modules/client/utils/biz-tag'
 import { packageVisitCount } from '@/modules/client/utils/package-visits'
-const props = withDefaults(defineProps<{ mode?: 'home' | 'page'; platform?: 'client' | 'h5' }>(), {
+withDefaults(defineProps<{ mode?: 'home' | 'page'; platform?: 'client' | 'h5' }>(), {
   mode: 'home',
   platform: 'client',
 })
@@ -220,8 +224,8 @@ const updateScrollState = () => {
   canScrollNext.value = hasOverflow.value && left < overflow - 1
 }
 
-const railDirection = (grid: HTMLElement | null) => (
-  props.mode === 'page' && props.platform === 'h5' && grid && getComputedStyle(grid).direction === 'rtl' ? -1 : 1
+const railDirection = (element: HTMLElement | null) => (
+  element && getComputedStyle(element).direction === 'rtl' ? -1 : 1
 )
 
 const pickText = (i18n?: Record<string, string>, fallback = '') =>
@@ -333,7 +337,13 @@ const groups = computed(() =>
       const cards = packages
         .map((item) => toCard(item, name, bestSaving))
         .filter((item): item is CardView => Boolean(item))
-      return { id, name, cards }
+      return {
+        id,
+        name,
+        cards,
+        hasPerVisit: cards.some((card) => card.perVisit),
+        hasSavings: cards.some((card) => card.original || card.savePercent),
+      }
     })
     .filter((group) => group.id && group.name && group.cards.length),
 )
@@ -386,12 +396,12 @@ const toCard = (item: PackageCatalogCard, categoryName: string, bestSaving: numb
 const activeGroup = computed(() => groups.value.find((group) => group.id === activeId.value) || groups.value[0])
 
 const activateSibling = (index: number, direction: number, event: KeyboardEvent) => {
-  const nextIndex = (index + direction + groups.value.length) % groups.value.length
+  const currentTab = event.currentTarget as HTMLElement | null
+  const nextIndex = (index + direction * railDirection(currentTab) + groups.value.length) % groups.value.length
   const next = groups.value[nextIndex]
   if (!next) return
   activeId.value = next.id
-  const tabs = (event.currentTarget as HTMLElement | null)?.parentElement
-    ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+  const tabs = currentTab?.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
   tabs?.[nextIndex]?.focus()
 }
 
@@ -739,7 +749,8 @@ onMounted(async () => {
 .packages__carousel.can-scroll-next::after {
   position: absolute;
   z-index: 1;
-  inset: 0 0 4px auto;
+  inset-block: 0 4px;
+  inset-inline-end: 0;
   width: 52px;
   background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff);
   pointer-events: none;
@@ -773,8 +784,18 @@ onMounted(async () => {
   height: 22px;
 }
 
-.packages__edge--previous { left: -14px; }
-.packages__edge--next { right: -14px; }
+.packages__edge--previous { inset-inline-start: -14px; }
+.packages__edge--next { inset-inline-end: -14px; }
+
+.packages__carousel:dir(rtl).can-scroll-next::after {
+  background: linear-gradient(270deg, rgba(255, 255, 255, 0), #fff);
+}
+
+.packages__nav:dir(rtl) svg,
+.packages__edge:dir(rtl) svg,
+.packages__all:dir(rtl) svg {
+  transform: scaleX(-1);
+}
 
 .packages__grid {
   display: grid;
@@ -910,9 +931,13 @@ onMounted(async () => {
 }
 
 .package-card__badge {
+  min-width: 0;
+  overflow: hidden;
   background: rgba(6, 24, 47, 0.85);
   color: #fff;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .package-card__visits {
@@ -935,18 +960,20 @@ onMounted(async () => {
 }
 
 .package-card__eyebrow {
+  overflow: hidden;
   color: var(--card-gold-text);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
   line-height: 1.2;
+  text-overflow: ellipsis;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .package-card h3,
-.package-card__copy > p {
+.package-card__meta {
   display: -webkit-box;
-  min-height: 2lh;
   margin: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -956,6 +983,7 @@ onMounted(async () => {
 }
 
 .package-card h3 {
+  block-size: 2.5em;
   color: var(--package-navy);
   font-family: var(--card-heading-font);
   font-size: 20px;
@@ -963,7 +991,8 @@ onMounted(async () => {
   line-height: 1.25;
 }
 
-.package-card__copy > p {
+.package-card__meta {
+  block-size: 3em;
   color: var(--card-muted);
   font-size: 13px;
   line-height: 1.5;
@@ -1015,12 +1044,14 @@ onMounted(async () => {
 
 .package-card__foot {
   display: grid;
+  flex: 1;
+  grid-template-rows: 1fr auto;
   gap: 12px;
-  margin-top: auto;
 }
 
 .package-card__price {
   display: grid;
+  align-content: start;
   gap: 4px;
 }
 
@@ -1033,17 +1064,20 @@ onMounted(async () => {
   text-transform: uppercase;
 }
 
-.package-card__amount,
-.package-card__savings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
+.package-card__amount {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
 }
 
-.package-card__amount > span {
+.package-card__formatted-price {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
   font-size: 14px;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .package-card__amount strong {
@@ -1055,18 +1089,33 @@ onMounted(async () => {
 }
 
 .package-card__amount small {
-  margin-inline-start: 4px;
   color: #6b7a90;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.25;
+}
+
+.package-card__per {
+  min-block-size: 1.4em;
+  color: var(--card-muted);
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .package-card__savings {
+  display: flex;
+  flex-wrap: wrap;
+  min-block-size: calc(1.2em + 8px);
+  align-content: start;
   align-items: center;
   gap: 4px 10px;
   color: #6b7a90;
   font-size: 13px;
   line-height: 1.2;
+}
+
+.package-card__savings s {
+  white-space: nowrap;
 }
 
 .package-card__savings span {
@@ -1209,10 +1258,13 @@ onMounted(async () => {
 
   .packages__grid,
   .packages__grid.is-scrollable,
-  .packages__grid.is-single,
   .packages__grid.is-double {
-    grid-auto-columns: min(100%, 340px);
+    grid-auto-columns: min(calc(100% - 34px), 340px);
     gap: 10px;
+  }
+
+  .packages__grid.is-single {
+    grid-auto-columns: min(100%, 340px);
   }
 
   .packages__carousel { margin-top: 10px; }
@@ -1288,17 +1340,23 @@ onMounted(async () => {
 }
 
 .packages--h5-catalog {
-  .packages__grid {
+  .packages__grid,
+  .packages__grid.is-double,
+  .packages__grid.is-scrollable {
     grid-template-columns: none;
     grid-auto-flow: column;
-    grid-auto-columns: min(100%, 340px);
+    grid-auto-columns: min(calc(100% - 34px), 340px);
     justify-content: start;
-    align-items: start;
     gap: 10px;
     overflow-x: auto;
     overscroll-behavior-inline: contain;
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
+  }
+
+  .packages__grid.is-single {
+    grid-template-columns: none;
+    grid-auto-columns: min(100%, 340px);
   }
 
   .packages__carousel.can-scroll-next::after,

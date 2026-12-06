@@ -12,6 +12,7 @@ import ts from "typescript"
 import * as Vue from "vue"
 import { baseParse } from "@vue/compiler-dom"
 import * as supplierMine from "../src/modules/admin/utils/supplier-mine.ts"
+import * as completionEvidence from "../src/modules/admin/utils/completion-evidence.ts"
 
 // 编译实际订单组件与翻译，只模拟接口边界，不访问真实订单或供应商。
 const root = new URL("../", import.meta.url)
@@ -177,6 +178,7 @@ async function harness(t, options = {}) {
         }
       if (name === "@/modules/admin/utils/i18n") return adminI18n
       if (name === "@/modules/admin/utils/supplier-mine") return supplierMine
+      if (name === "@/modules/admin/utils/completion-evidence") return completionEvidence
       if (name === "@/modules/admin/components/CompletionEvidenceGallery.vue") return { default: {} }
       throw new Error(`未允许的依赖：${name}`)
     },
@@ -968,6 +970,27 @@ test("平台订单详情保留每次上门、每家供应商的完工凭证", as
   assert.deepEqual(clone(packageOrder.fulfillments[1].completePhotos), ["https://files.test/legacy.jpg"])
   assert.equal(state.visitHasCompletionEvidence(packageOrder.fulfillments[0]), true)
   assert.equal(state.visitHasCompletionEvidence(packageOrder.fulfillments[1]), true)
+})
+
+test('平台普通订单和套餐履约识别仅含视频的平铺完工凭证', async (t) => {
+  const { state, row } = await harness(t)
+  const media = { photoUrls: [], videoUrls: ['https://files.test/flat.mp4'] }
+  const assigned = { supplierId: 8, supplierName: 'Cleaning', completionEvidenceMedia: media }
+  const ordinary = row(1, { assignedSuppliers: [assigned] })
+  assert.deepEqual(clone(ordinary.suppliers[0].completionEvidenceMedia), media)
+  assert.equal(state.showVisitCompletionEvidence(ordinary), false)
+
+  const pkg = state.normalizeOrderDetail({
+    packageOrder: true,
+    fulfillmentList: [
+      { id: 41, suppliers: [assigned] },
+      { id: 42, completionEvidenceMedia: media },
+    ],
+  }, ordinary)
+  assert.deepEqual(clone(pkg.fulfillments[0].suppliers[0].completionEvidenceMedia), media)
+  assert.deepEqual(clone(pkg.fulfillments[1].completionEvidenceMedia), media)
+  assert.equal(state.visitHasCompletionEvidence(pkg.fulfillments[0]), true)
+  assert.equal(state.visitHasCompletionEvidence(pkg.fulfillments[1]), true)
 })
 
 test("平台订单详情保留并按履约展示已分配员工的姓名和手机号", async (t) => {

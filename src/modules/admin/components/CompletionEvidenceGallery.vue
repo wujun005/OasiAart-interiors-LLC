@@ -44,37 +44,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { visibleCompletionEvidence } from '@/modules/admin/utils/completion-evidence'
 
 const props = defineProps<{
   groups?: unknown
+  media?: unknown
   legacyPhotos?: unknown
   context?: string
 }>()
 const { t } = useI18n({ useScope: 'global' })
 
-const mediaUrls = (value: unknown) => {
-  if (!Array.isArray(value)) return []
-  const urls = value
-    .filter((item): item is string => typeof item === 'string')
-    .map((url) => url.trim())
-    .filter((url) => /^(?:https?:\/\/|\/(?!\/))/i.test(url))
-  return [...new Set(urls)]
-}
-
-const evidence = computed(() => {
-  const source: unknown[] = Array.isArray(props.groups) ? props.groups : []
-  const groups = source.flatMap((entry) => {
-    if (entry == null || typeof entry !== 'object') return []
-    const { area, photoUrls, videoUrls } = entry as Record<string, unknown>
-    const photos = mediaUrls(photoUrls)
-    const videos = mediaUrls(videoUrls)
-    if (!photos.length && !videos.length) return []
-    return [{ area: typeof area === 'string' ? area.trim() : '', photoUrls: photos, videoUrls: videos }]
-  })
-  if (groups.length) return groups
-  const photos = mediaUrls(props.legacyPhotos)
-  return photos.length ? [{ area: '', photoUrls: photos, videoUrls: [] }] : []
-})
+const evidence = computed(() => visibleCompletionEvidence(props.groups, props.media, props.legacyPhotos))
 </script>
 
 <style scoped>

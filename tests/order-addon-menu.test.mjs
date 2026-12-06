@@ -16,10 +16,21 @@ const load = (source, require = name => { throw new Error(`Unexpected dependency
   runInNewContext(transpile(source), { exports, require, ...extra })
   return exports
 }
+const supportedLocales = load(read('src/modules/client/locales/supported.ts'))
+const accountDeletion = load(read('src/modules/client/locales/account-deletion.ts'))
 const helpers = Object.fromEntries(['order-addons', 'order-localization', 'order-date-time'].map(name => [
-  `@/modules/client/utils/${name}`, load(read(`src/modules/client/utils/${name}.ts`)),
+  `@/modules/client/utils/${name}`, load(read(`src/modules/client/utils/${name}.ts`), dependency => {
+    assert.equal(dependency, '@/modules/client/locales/supported')
+    return supportedLocales
+  }),
 ]))
-const messages = load(read('src/modules/client/locales/index.ts'), name => JSON.parse(read(`src/modules/client/locales/${name.slice(2)}`))).default
+const messages = load(read('src/modules/client/locales/index.ts'), function loadLocaleDependency(name) {
+  if (name === './account-deletion') return accountDeletion
+  if (name === './supported') return supportedLocales
+  if (name === './extra-ar') return load(read('src/modules/client/locales/extra-ar.ts'), loadLocaleDependency)
+  assert.ok(['./en.json', './zh.json', './ar.json'].includes(name))
+  return JSON.parse(read(`src/modules/client/locales/${name.slice(2)}`))
+}).default
 const filename = 'src/modules/client/components/OrderAddonView.vue'
 const { descriptor, errors } = parse(read(filename), { filename })
 assert.deepEqual(errors, [])
@@ -122,8 +133,8 @@ async function harness(t, extras = {}) {
 
 test('actual category and search filters keep the basket while the menu shows only valid server prices', async t => {
   const { state, container, locale } = await harness(t)
-  assert.equal(cards(container).length, 4)
-  assert.doesNotMatch(cards(container).map(textOf).join(' '), /Invalid price/)
+  assert.equal(cards(container).length, 2)
+  assert.deepEqual(plain(state.groups.flatMap(group => group.options.map(option => option.id))), ['8', '9', '10', '11'])
   assert.match(textOf(cards(container)[0]), /AED 63\.00.*Incl\. 5% VAT/)
   const history = nodesOf(container).find(node => node.type === 'details')
   assert.ok(history)
@@ -144,7 +155,7 @@ test('actual category and search filters keep the basket while the menu shows on
   assert.match(textOf(container), /No extras match/)
   state.clearFilters()
   await flush()
-  assert.equal(cards(container).length, 4)
+  assert.equal(cards(container).length, 2)
   assert.equal(state.selectedCount, 1)
   locale.value = 'zh'
   await flush()
@@ -252,6 +263,21 @@ test('authoritative empty catalogs and eligibility flags remain authoritative, a
   assert.deepEqual(ambiguous.calls.details, [])
 })
 
+test('checkout after arrival uses the full order eligibility before taking payment', async t => {
+  const arrived = { ...order(), supplierServiceStatus: 1, serviceDateTime: '2000-01-01 10:00-12:00' }
+  const allowed = await harness(t, { order: arrived })
+  assert.equal(allowed.state.gate, 'allowed')
+  allowed.state.changeQty('8', 1)
+  await allowed.state.startPayment()
+  assert.equal(allowed.calls.payments.length, 1)
+
+  const blocked = await harness(t, { order: { ...arrived, canAddAttach: false } })
+  assert.equal(blocked.state.gate, 'blocked')
+  blocked.state.changeQty('8', 1)
+  await blocked.state.startPayment()
+  assert.deepEqual(blocked.calls.payments, [])
+})
+
 for (const pendingField of ['orderStatus', 'paymentStatus']) {
   test(`explicitly blocked ${pendingField}=0 keeps checkout blocked but offers a synchronization retry`, async t => {
     const { state, calls, controls, container } = await harness(t, { order: { ...order(), canAddAttach: false, [pendingField]: 0 } })
@@ -265,7 +291,7 @@ for (const pendingField of ['orderStatus', 'paymentStatus']) {
     await buttons(container).find(button => textOf(button) === 'Try again').props.onClick()
     await flush()
     assert.equal(state.gate, 'allowed')
-    assert.equal(cards(container).length, 4)
+    assert.equal(cards(container).length, 2)
     assert.equal(calls.details.length, 2)
   })
 }
@@ -305,6 +331,7 @@ test('back and successful payment keep the web/H5 order reference and destinatio
     await state.startPayment()
     state.handlePaid()
     assert.equal(state.stripeVisible, false)
+    assert.deepEqual(calls.messages.at(-1), { type: 'success', text: 'Payment received. Check the order details for the latest status.' })
     calls.timers.at(-1)()
     assert.deepEqual(calls.replaces.at(-1), { name: mobile ? 'h5-order-detail' : 'order-detail', params: { orderNo: 'HX11' } })
   }

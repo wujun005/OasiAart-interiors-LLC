@@ -4362,7 +4362,7 @@
                               <dd class="portal-numeric">{{ sku.quantity }}</dd>
                             </div>
                             <div v-if="supplierLineEarning(sku) != null">
-                              <dt>{{ t("admin.supplierOrders.price") }}</dt>
+                              <dt>{{ t("admin.supplierOrders.quotedAmount") }}</dt>
                               <dd class="portal-numeric portal-numeric--money">AED {{ orderMoney(supplierLineEarning(sku)) }}</dd>
                             </div>
                           </dl>
@@ -4376,7 +4376,7 @@
                           </p>
                           <dl>
                             <div v-if="supplierAttachEarning(item) != null">
-                              <dt>{{ t("admin.supplierOrders.price") }}</dt>
+                              <dt>{{ t("admin.supplierOrders.quotedAmount") }}</dt>
                               <dd>AED {{ orderMoney(supplierAttachEarning(item)) }}</dd>
                             </div>
                           </dl>
@@ -4539,6 +4539,7 @@
             <CompletionEvidenceGallery
               class="order-panel order-panel--wide"
               :groups="selectedOrder.completionEvidenceGroups"
+              :media="selectedOrder.completionEvidenceMedia"
               :legacy-photos="selectedOrder.completePhotos"
             />
           </div>
@@ -4797,7 +4798,7 @@ import {
   saveCategoryContacts,
   saveServiceContacts,
   supplierStaffPage,
-  saveServices,
+  addSupplierServices,
   serviceCatalog,
   removeSupplierService,
   submitQuote,
@@ -4835,7 +4836,7 @@ import {
   materialHourServiceHours,
   materialHourStaffCount,
 } from "@/modules/admin/utils/supplier-mine"
-import { listBySpu, listSpuAttachCatalog, staffHourGroups } from "@/modules/admin/api/spu"
+import { listBySpu, staffHourGroups } from "@/modules/admin/api/spu"
 import SupplierAvailability from "@/modules/admin/pages/supplier-management/availability.vue"
 import StaffBoard from "@/modules/admin/pages/supplier-management/staff-board.vue"
 import { useAdminSessionStore } from "@/modules/admin/stores/session"
@@ -6385,7 +6386,6 @@ const quoteDialog = reactive({
     typeNameI18n?: Record<string, unknown> | null
     name: string
     nameI18n?: Record<string, unknown> | null
-    platformPrice: unknown
     approvedPrice: unknown
     offered: boolean
     quotePrice: string
@@ -10764,56 +10764,19 @@ const contactProblem = (
     return t("admin.supplierPricing.phoneInvalid", { name, phone: invalid })
   return ""
 }
-const selectedPackageServices = async (supplierId: number) => {
-  const groups = unwrap(await serviceCatalog(supplierId, true))
-  const kept: Array<{ categoryId: number; spuId: number; acceptOrder: 0 | 1 }> = []
-  for (const group of Array.isArray(groups) ? groups : []) {
-    const categoryId = Number(group?.categoryId)
-    for (const service of group?.services || []) {
-      const spuId = Number(service?.spuId)
-      if (Number(service?.packageService) !== 1 || !service?.selected || !categoryId || !spuId) continue
-      kept.push({
-        categoryId,
-        spuId,
-        acceptOrder: Number(service.acceptOrder) === 0 ? 0 : 1,
-      })
-    }
-  }
-  return kept
-}
-const persistServices = async (rows: SavedService[], success: string) => {
+const addSelectedServices = async (rows: PickedDraft[], success: string) => {
   if (!supplierRecordId.value) return false
-  const grouped = new Map<
-    number,
-    {
-      categoryId: number
-      items: Array<{
-        spuId: number
-        acceptOrder: 0 | 1
-      }>
-    }
-  >()
+  const grouped = new Map<number, Array<{ spuId: number }>>()
+  for (const row of rows) {
+    const items = grouped.get(row.categoryId) || []
+    items.push({ spuId: row.spuId })
+    grouped.set(row.categoryId, items)
+  }
   catalogSaving.value = true
   try {
-    const keptPackageServices = await selectedPackageServices(supplierRecordId.value)
-    const seen = new Set<string>()
-    for (const row of [...rows, ...keptPackageServices]) {
-      const key = `${row.categoryId}:${row.spuId}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      const group = grouped.get(row.categoryId) || {
-        categoryId: row.categoryId,
-        items: [],
-      }
-      group.items.push({
-        spuId: row.spuId,
-        acceptOrder: row.acceptOrder === 0 ? 0 : 1,
-      })
-      grouped.set(row.categoryId, group)
-    }
-    await saveServices({
+    await addSupplierServices({
       supplierId: supplierRecordId.value,
-      services: [...grouped.values()],
+      services: [...grouped].map(([categoryId, items]) => ({ categoryId, items })),
     })
     if (success) ElMessage.success(success)
     await Promise.all([loadCatalog(true), loadQuotes(true)])
@@ -10874,24 +10837,8 @@ const confirmAddServices = async () => {
   const ready = servicePicker.drafts.filter(
     (draft) => !contactProblem(draft.name, draft.workerCount, draft.phones),
   )
-  const next = [...savedServices.value]
-  servicePicker.drafts.forEach((draft) => {
-    if (addedKeys.value.has(draft.key)) return
-    next.push({
-      spuId: draft.spuId,
-      categoryId: draft.categoryId,
-      category: draft.category,
-      categoryNameI18n: draft.categoryNameI18n,
-      name: draft.name,
-      spuNameI18n: draft.spuNameI18n,
-      workerCount: null,
-      phones: [],
-      acceptOrder: 1,
-      available: true,
-    })
-  })
-  const saved = await persistServices(
-    next,
+  const saved = await addSelectedServices(
+    servicePicker.drafts,
     ready.length
       ? ""
       : t("admin.supplierPricing.addedSuccess", {
@@ -11312,7 +11259,6 @@ const mergeAttaches = (
           quote.attachValueNameI18n || item.attachValueNameI18n,
         unit: quote.unit || item.unit,
         unitI18n: quote.unitI18n || item.unitI18n,
-        platformPrice: quote.platformPrice ?? item.platformPrice,
         approvedPrice: quote.approvedPrice ?? null,
         canServe: quote.canServe,
         quotePrice: quote.quotePrice,
@@ -11371,7 +11317,6 @@ const mapAttaches = (list: any[]) => {
     unit: item.unit ? String(item.unit) : "",
     unitI18n:
       item.unitI18n && typeof item.unitI18n === "object" ? item.unitI18n : null,
-    platformPrice: item.platformPrice ?? null,
     approvedPrice: item.approvedPrice ?? null,
     reviewStatus:
       Number(item.reviewStatus) === 2 || Number(item.reviewStatus) === 3
@@ -12038,7 +11983,6 @@ const openServiceQuote = async (row: {
           ...specRecord(saved.specs),
         },
         ...meta,
-        platformPrice: saved.platformPrice ?? sku.platformPrice ?? sku.price,
         approvedPrice: saved.approvedPrice ?? sku.approvedPrice ?? null,
         available,
         enabled:
@@ -12154,14 +12098,7 @@ const openServiceQuote = async (row: {
         quote.submitTime || quote.submittedAt || "",
       )
     }
-    let catalogAttaches = Array.isArray(detail.attaches) ? detail.attaches : []
-    if (!catalogAttaches.length) {
-      try {
-        catalogAttaches = await listSpuAttachCatalog(row.spuId)
-      } catch {
-        catalogAttaches = []
-      }
-    }
+    const catalogAttaches = Array.isArray(detail.attaches) ? detail.attaches : []
     quoteDialog.attaches = mergeAttaches(catalogAttaches, quote?.attaches)
     if (quote) applyConfiguredQuoteModeToDialog(quote)
     try {

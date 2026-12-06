@@ -322,25 +322,39 @@ test('service staff and hours show only for normal material-hour orders', () => 
   }), null)
 })
 
-test('package visits are marked and priced from this visit quote', () => {
+test('package visits use the stored share for this visit', () => {
   assert.equal(supplierOrderKind({ orderType: 2, packageOrder: true }), 'package')
   assert.equal(supplierOrderKind({ orderType: 1, packageOrder: false }), 'normal')
   assert.equal(supplierOrderKind({}), '')
-  assert.equal(supplierOrderEarning({
+  const row = {
     orderType: 2,
-    packageOrder: true,
+    fulfillmentId: 8,
     packageQuotePrice: 20,
-    quotePrice: 20,
+    supplierSettlementAmount: 40,
+    settlementAmount: 99,
     quoteAmount: 40,
-    lines: [{ skuId: 1, quotePrice: 99, quoteAmount: 99 }],
-  }), 40)
-  assert.equal(supplierOrderEarning({
-    orderType: 1,
-    packageOrder: false,
-    quotePrice: 5,
-    quoteAmount: 5,
-    lines: [{ skuId: 1, quantity: 1, quotePrice: 5, quoteAmount: 5 }],
-  }), 5)
+    lines: [{ skuId: 1, quoteAmount: 99 }],
+    packageDetail: { fulfillmentList: [{ id: '8', settlementAmountWithTax: 17 }] },
+  }
+  const shares = [{ fulfillmentId: 6, amountWithTax: 60 }, { fulfillmentId: '8', amountWithTax: '15.75' }]
+  assert.equal(supplierOrderEarning({ ...row, settlementVisits: shares }), 15.75)
+  assert.equal(supplierOrderEarning({ ...row, settlementVisits: [{ fulfillmentId: 8 }] }), 17)
+  assert.equal(supplierOrderEarning({ ...row, settlementVisits: [{ fulfillmentId: 8, amountWithTax: 0 }] }), 0)
+  assert.equal(supplierOrderEarning({ ...row, settlementVisits: [{ fulfillmentId: 8, amountWithTax: null }] }), null)
+  assert.equal(supplierOrderEarning({ ...row, settlementVisits: shares, fulfillmentId: 7 }), null)
+  assert.equal(supplierOrderEarning({ ...row, settlementVisits: shares, fulfillmentId: null }), null)
+  assert.equal(supplierOrderEarning({ ...row, settlementVisits: {}, packageDetail: { fulfillmentList: {} } }), null)
+})
+
+test('ordinary orders use the supplier settlement before legacy amounts and quotes', () => {
+  const row = { orderType: 1, quoteAmount: 120, lines: [{ skuId: 1, quoteAmount: 120 }] }
+  assert.equal(supplierOrderEarning({ ...row, supplierSettlementAmount: 70, settlementAmount: 80 }), 70)
+  assert.equal(supplierOrderEarning({ ...row, supplierSettlementAmount: 0, settlementAmount: 80 }), 0)
+  assert.equal(supplierOrderEarning({ ...row, supplierSettlementAmount: null, settlementAmount: 80 }), null)
+  assert.equal(supplierOrderEarning({ ...row, settlementAmount: '70.00' }), 70)
+  assert.equal(supplierOrderEarning({ ...row, settlementAmount: 0 }), 0)
+  assert.equal(supplierOrderEarning({ ...row, settlementAmount: null }), null)
+  assert.equal(supplierOrderEarning(row), 120)
 })
 
 test('supplier order price is the money they receive for the order', () => {

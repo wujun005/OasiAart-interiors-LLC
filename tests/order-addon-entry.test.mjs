@@ -28,6 +28,7 @@ const dates = realModule('order-date-time')
 const localization = realModule('order-localization')
 const listPage = realModule('order-list-page')
 const visitProgress = realModule('package-visit-progress')
+const fulfillment = realModule('customer-fulfillment')
 const richText = realModule('richText')
 const accountDeletion = load(read('src/modules/client/locales/account-deletion.ts'))
 const messages = load(read('src/modules/client/locales/index.ts'), function loadLocaleDependency(name) {
@@ -261,11 +262,12 @@ test('success hides extra-service entry for packages, missing references, and an
   assert.deepEqual(pushes, [], 'The route guard also blocks stale or programmatic CTA callbacks')
 })
 
-async function detailHarness(t, mobile, statusFields = {}) {
+async function detailHarness(t, mobile, statusFields = {}, apiOverrides = {}) {
   const ctx = context()
   const api = {
     getClientOrderDetail: async () => ({ orderId: 11, orderNo: 'HX11', orderType: 1, orderStatus: 1,
       paymentStatus: 1, spuId: 8, email: 'customer@example.test', reviewed: true, ...statusFields }),
+    ...apiOverrides,
   }
   const require = name => {
     if (name === '@/modules/client/api') return api
@@ -273,6 +275,7 @@ async function detailHarness(t, mobile, statusFields = {}) {
     if (name === '@/modules/client/utils/order-localization') return localization
     if (name === '@/modules/client/utils/order-list-page') return listPage
     if (name === '@/modules/client/utils/package-visit-progress') return visitProgress
+    if (name === '@/modules/client/utils/customer-fulfillment') return fulfillment
     if (name === '@/modules/client/utils/richText') return richText
     if (name === '@/modules/client/utils/package-booking-times') return { loadPackageBookingTimes: async () => [] }
     if (name === 'element-plus') return { ElMessage: { error() {}, warning() {}, success() {} } }
@@ -288,6 +291,112 @@ async function detailHarness(t, mobile, statusFields = {}) {
 }
 
 for (const mobile of [false, true]) {
+  test(`${mobile ? 'H5' : 'web'} ordinary detail tracks service codes in order and displays only recorded event times`, async t => {
+    const { state } = await detailHarness(t, mobile)
+    const paid = { ...state.order }
+    for (const [index, code] of [0, 4, 3, 1, 2].entries()) {
+      state.order = { ...paid, supplierServiceStatus: String(code) }
+      assert.equal(state.displayedProgressIndex, index)
+      assert.deepEqual(plain(state.displayedProgressSteps.map(step => step.label)), ['Not started', 'Accepted', 'On the way', 'Arrived', 'Completed'])
+      assert.equal(state.displayedProgressSteps.some(step => step.time), false)
+      assert.equal(state.canRescheduleRegularOrder, index < 2)
+    }
+    state.order = { ...paid, supplierServiceStatus: 1, supplierServiceStatusI18n: { en: 'Provider is at the address' },
+      supplierDepartTime: '2026-12-05 09:10:00', supplierArriveTime: '2026-12-05 09:28:00' }
+    assert.equal(state.statusText, 'Provider is at the address')
+    assert.deepEqual(plain(state.displayedProgressSteps.map(step => step.time)), ['', '', '5 Dec 2026 · 9:10 AM', '5 Dec 2026 · 9:28 AM', ''])
+    state.order = { ...state.order, orderStatus: 3 }
+    assert.deepEqual(plain(state.displayedProgressSteps.map(step => step.label)), ['Payment received', 'Cancelled', 'Closed'])
+  })
+}
+
+const visit = (overrides = {}) => ({
+  fulfillmentNo: 'HX11-SKU7-N1', skuId: 7, spuId: 8,
+  serviceStatus: 4, scheduleStatus: 1, serviceDate: '2099-06-01', serviceDateTime: '2099-06-01 09:00–10:00',
+  ...overrides,
+})
+
+test('package detail prefers an empty nested history over stale flat records and reads old flat responses', async t => {
+  const flat = visit({ supplierName: 'Legacy provider' })
+  const { state } = await detailHarness(t, false, { orderType: 2, fulfillmentList: [flat], packageView: { fulfillmentList: [] } })
+  assert.equal(state.packageFulfillmentViews.length, 0)
+  assert.equal(state.packageVisitPlan.total, 0)
+  state.order = { ...state.order, packageView: undefined }
+  assert.equal(state.packageFulfillmentViews[0].supplierName, 'Legacy provider')
+  assert.equal(state.packageFulfillmentViews[0].canReschedule, true)
+  assert.equal(state.packageVisitPlan.total, 1)
+})
+
+test('package detail preserves aggregate status and locks reschedule when any provider has departed', async t => {
+  const fulfillmentList = [visit({
+    serviceStatusI18n: { en: 'Visit confirmed', zh: '预约已确认' },
+    suppliers: [
+      { supplierId: 6, supplierName: 'Cleaning team', serviceStatus: 3, serviceStatusI18n: { en: 'Travelling' }, departTime: '2099-06-01 08:45:00' },
+      { supplierId: 9, supplierName: 'Maintenance team', serviceStatus: 4 },
+    ],
+  }), visit({ fulfillmentNo: 'HX11-SKU7-N2', serviceStatus: 3 }), visit({ fulfillmentNo: 'HX11-SKU7-N3' })]
+  const { state, locale } = await detailHarness(t, true, { orderType: 2, packageView: { fulfillmentList } })
+  const first = state.packageFulfillmentViews[0]
+  assert.equal(first.statusText, 'Visit confirmed')
+  assert.deepEqual(plain(first.suppliers.map(supplier => [supplier.name, supplier.status])), [
+    ['Cleaning team', 'Travelling'], ['Maintenance team', 'Accepted'],
+  ])
+  assert.match(first.suppliers[0].milestones[0].time, /8:45 AM/)
+  assert.equal(first.suppliers[1].milestones.length, 0)
+  assert.deepEqual(plain(state.packageFulfillmentViews.map(item => item.canReschedule)), [false, false, true])
+  locale.value = 'zh'
+  assert.equal(state.packageFulfillmentViews[0].statusText, '预约已确认')
+  state.openVisitReschedule(first)
+  assert.equal(state.rescheduleDialogVisible, false)
+})
+
+test('package reschedule uses the visit endpoint, reads back the new date, and rejects a stale dialog', async t => {
+  const calls = []
+  let latest = visit()
+  const order = () => ({ orderId: 11, orderNo: 'HX11', orderType: 2, orderStatus: 1, paymentStatus: 1,
+    email: 'customer@example.test', reviewed: true, packageView: { fulfillmentList: [latest] } })
+  const { state } = await detailHarness(t, true, {}, {
+    getClientOrderDetail: async orderNo => { calls.push(['detail', orderNo]); return order() },
+    getAvailableSelectTime: async () => [{ time: '11:00–12:00', timeRange: 9, available: true }],
+    reschedulePackageFulfillment: async data => {
+      calls.push(['reschedule', plain(data)])
+      latest = visit({ serviceDate: data.serviceDate, serviceDateTime: `${data.serviceDate} 11:00–12:00` })
+      return true
+    },
+  })
+  state.openVisitReschedule(state.packageFulfillmentViews[0])
+  state.changeMobileRescheduleDate('2099-06-03')
+  await flush()
+  state.rescheduleForm.timeRange = 9
+  await state.submitReschedule()
+  assert.deepEqual(calls, [['detail', 'HX11'], ['reschedule', { fulfillmentNo: latest.fulfillmentNo, serviceDate: '2099-06-03', timeRange: 9 }], ['detail', 'HX11']])
+  assert.equal(state.packageFulfillmentViews[0].serviceDate, '2099-06-03')
+  assert.equal(state.rescheduleDialogVisible, false)
+
+  state.openVisitReschedule(state.packageFulfillmentViews[0])
+  latest = { ...latest, suppliers: [{ supplierName: 'Just departed', serviceStatus: 3 }] }
+  state.order = order()
+  state.rescheduleForm.timeRange = 9
+  await state.submitReschedule()
+  assert.equal(state.rescheduleDialogVisible, false)
+  assert.equal(calls.length, 3)
+})
+
+for (const mobile of [false, true]) {
+  test(`${mobile ? 'H5' : 'web'} detail opens the add-on page for an eligible order after arrival`, async t => {
+    const { state, pushes } = await detailHarness(t, mobile)
+    const arrived = { ...state.order, supplierServiceStatus: 1, serviceDateTime: '2000-01-01 10:00-12:00' }
+    state.order = { ...arrived, canAddAttach: true }
+    await flush()
+    assert.equal(state.canAddExtra, true)
+    state.runAction('add-addons')
+    assert.deepEqual(pushes.at(-1), { name: mobile ? 'h5-order-addons' : 'order-addons', query: { orderId: '11', orderNo: 'HX11' } })
+
+    state.order = { ...arrived, canAddAttach: false }
+    await flush()
+    assert.equal(state.canAddExtra, false)
+  })
+
   test(`${mobile ? 'H5' : 'web'} detail keeps the standalone entry route and removes the duplicate secondary action`, async t => {
     const { state, pushes } = await detailHarness(t, mobile)
     assert.equal(state.canAddExtra, true)

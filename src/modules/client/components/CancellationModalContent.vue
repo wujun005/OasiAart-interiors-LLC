@@ -51,6 +51,22 @@
 
         <p v-else class="cancellation-card__apology">{{ apologyText }}</p>
 
+        <dl v-if="mode === 'refund' && amountText" class="cancellation-card__refund">
+          <div v-if="handlingFeeText">
+            <dt>{{ tx('Refund handling fee', '退款手续费', 'رسوم معالجة الاسترداد') }}</dt>
+            <dd><bdi>{{ handlingFeeText }}</bdi></dd>
+          </div>
+          <div>
+            <dt>{{ tx('Estimated refund', '预计退款金额', 'الاسترداد المقدّر') }}</dt>
+            <dd><bdi>{{ amountText }}</bdi></dd>
+          </div>
+        </dl>
+        <p v-else-if="mode === 'cancel'" class="cancellation-card__refund">
+          {{ tx('This booking can be cancelled without a refund.', '该预订可以取消，取消后无退款。', 'يمكن إلغاء هذا الحجز دون استرداد.') }}
+        </p>
+        <button type="button" class="cancellation-card__policy" @click="policyVisible = true">
+          {{ tx('Booking & cancellation policy', '预约与取消政策', 'سياسة الحجز والإلغاء') }}
+        </button>
       </div>
 
       <footer class="cancellation-card__footer">
@@ -67,15 +83,19 @@
       <div class="cancellation-card__confirmed-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>
       </div>
-      <h2>{{ tx("Your booking has been cancelled", "您的预订已取消", "تم إلغاء حجزك") }}</h2>
+      <h2>{{ mode === 'refund'
+        ? tx('Refund request received', '已收到退款申请', 'تم استلام طلب الاسترداد')
+        : tx('Your booking has been cancelled', '您的预订已取消', 'تم إلغاء حجزك') }}</h2>
       <p>{{ confirmedText }}</p>
       <button type="button" @click="$emit('done')">{{ tx("Done", "完成", "تم") }}</button>
     </div>
   </section>
+  <AgreementDialog v-model="policyVisible" doc-type="terms" />
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, ref } from "vue"
+import AgreementDialog from "@/modules/client/components/agreement-dialog.vue"
 import { localeText } from "@/modules/client/locales"
 
 export type CancellationReasonOption = {
@@ -92,6 +112,7 @@ const props = defineProps<{
   serviceName?: string
   schedule?: string
   amountText?: string
+  handlingFeeText?: string
   mode: "refund" | "cancel"
   submitting: boolean
   confirmed: boolean
@@ -107,6 +128,7 @@ defineEmits<{
 }>()
 
 const isZh = computed(() => props.locale.startsWith("zh"))
+const policyVisible = ref(false)
 const tx = (en: string, zh: string, ar: string) => localeText(props.locale, { en, zh, ar })
 const selectedReason = computed(() =>
   props.reasons.find((item) => item.value === props.reason),
@@ -161,20 +183,25 @@ const confirmedText = computed(() => {
     )
   }
   return tx(
-    `A refund of ${props.amountText || ""} will be returned to your original payment method within 5–7 business days.`,
-    `退款 ${props.amountText || ""} 将在 5–7 个工作日内原路退回。`,
-    `سيُعاد مبلغ ${props.amountText || ""} إلى وسيلة الدفع الأصلية خلال 5–7 أيام عمل.`,
+    'Check My Bookings for the final refund status and amount.',
+    '请在「我的预约」查看最终退款状态和金额。',
+    'تحقّق من حجوزاتي لمعرفة حالة الاسترداد النهائية ومبلغه.',
   )
 })
 </script>
 
 <style scoped>
-.cancellation-card { width: 100%; max-width: 420px; overflow: hidden; border-radius: 16px; background: #fff; color: #111; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); }
+.cancellation-card { width: 100%; max-width: 420px; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 16px; background: #fff; color: #111; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); }
 .cancellation-card__header { padding: 20px 24px 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .cancellation-card__header h2 { margin: 0 0 4px; color: #111; font-size: 18px; line-height: 1.3; }
 .cancellation-card__header p { margin: 0; color: #6b6b70; font-size: 13px; line-height: 1.45; }
 .cancellation-card__close { padding: 4px; border: 0; background: none; color: #8a8a90; font-size: 20px; line-height: 1; cursor: pointer; }
 .cancellation-card__body { padding: 16px 24px 0; }
+.cancellation-card__refund { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #f3f5f7; font-size: 13px; }
+.cancellation-card__refund div { display: flex; justify-content: space-between; gap: 10px; }
+.cancellation-card__refund div + div { margin-top: 6px; font-weight: 700; }
+.cancellation-card__refund dd { margin: 0; }
+.cancellation-card__policy { margin: 8px 0 0; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; font-size: 13px; cursor: pointer; }
 .cancellation-card__helper { margin: 0 0 12px; color: #6b6b70; font-size: 13px; }
 .cancellation-card__reasons { display: flex; flex-direction: column; gap: 8px; }
 .cancellation-card__reasons label { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid #dddde1; border-radius: 10px; background: #fff; color: #111; font-size: 14px; line-height: 1.35; cursor: pointer; }

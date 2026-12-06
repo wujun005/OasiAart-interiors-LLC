@@ -75,54 +75,7 @@
       <PackageShowcase />
     </div>
 
-    <section class="booking-section">
-      <div class="home-container">
-        <p class="home-section-label home-section-label--light">{{ t("client.home.sections.bookingEyebrow") }}</p>
-        <h2 class="section-title section-title--light">
-          {{ t("client.home.sections.bookingTitle") }}
-        </h2>
-
-        <div class="booking-steps">
-          <div class="booking-steps__line" />
-          <article
-            v-for="(item, index) in bookingSteps"
-            :key="item.title"
-            class="booking-step"
-          >
-            <div class="booking-step__icon">
-              <img :src="item.icon" :alt="item.title" />
-            </div>
-            <span class="home-section-label home-section-label--light">
-              {{ t("client.home.steps.number", { number: index + 1 }) }}
-            </span>
-            <h3>{{ item.title }}</h3>
-            <p>{{ item.desc }}</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section id="join-us" class="trust-section">
-      <div class="home-container">
-        <p class="home-section-label">{{ t("client.home.sections.aboutEyebrow") }}</p>
-        <h2 class="section-title">
-          {{ t("client.home.sections.aboutTitle") }}
-        </h2>
-        <p class="section-subtitle section-subtitle--line">
-          {{ t("client.home.sections.aboutSubtitle") }}
-        </p>
-
-        <div class="trust-grid">
-          <article v-for="item in reasons" :key="item.title" class="trust-card">
-            <div class="trust-card__icon">
-              <img :src="item.icon" alt="" />
-            </div>
-            <h3>{{ item.title }}</h3>
-            <p>{{ item.desc }}</p>
-          </article>
-        </div>
-      </div>
-    </section>
+    <HomeBookingGuide show-reasons />
 
     <section class="final-cta-section">
       <div class="home-container">
@@ -159,6 +112,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { useI18n } from "vue-i18n"
 import { pickContentText } from "@/modules/client/locales/supported"
 import { useRouter } from "vue-router"
+import HomeBookingGuide from "@/modules/client/components/HomeBookingGuide.vue"
 import HomeHero from "@/modules/client/components/HomeHero.vue"
 import WebsitePromotions from "@/modules/client/components/WebsitePromotions.vue"
 import PackageShowcase from "@/modules/client/components/PackageShowcase.vue"
@@ -178,18 +132,6 @@ type ServiceTile = {
   source?: Level1CategoryRecord
 }
 
-type BookingStep = {
-  title: string
-  desc: string
-  icon: string
-}
-
-type Reason = {
-  title: string
-  desc: string
-  icon: string
-}
-
 const whatsappIconUrl = new URL(
   "@/assets/images/client/icon_whatsapp.svg",
   import.meta.url,
@@ -201,18 +143,6 @@ const defaultServiceIcons = [
   "https://www.figma.com/api/mcp/asset/4fd2bf43-6d9b-4120-b782-12f955ead59c",
   "https://www.figma.com/api/mcp/asset/1cb9d72b-e802-4cc7-84c8-34ca417a10c7",
   "https://www.figma.com/api/mcp/asset/6a649f2a-a66f-4922-b744-d52b9db77848",
-]
-
-const bookingStepIcons = [
-  new URL("@/assets/images/client/Icon6.svg", import.meta.url).href,
-  new URL("@/assets/images/client/Icon5.svg", import.meta.url).href,
-  new URL("@/assets/images/client/Icon4.svg", import.meta.url).href,
-]
-
-const reasonIcons = [
-  new URL("@/assets/images/client/Icon7.svg", import.meta.url).href,
-  new URL("@/assets/images/client/Icon_quick.png", import.meta.url).href,
-  new URL("@/assets/images/client/Icon9.svg", import.meta.url).href,
 ]
 
 const { t, locale } = useI18n({ useScope: "global" })
@@ -281,42 +211,6 @@ const syncServiceColumns = () => {
     serviceColumns.value = 3
   }
 }
-
-const bookingSteps = computed<BookingStep[]>(() => [
-  {
-    icon: bookingStepIcons[0],
-    title: t("client.home.steps.step1Title"),
-    desc: t("client.home.steps.step1Desc"),
-  },
-  {
-    icon: bookingStepIcons[1],
-    title: t("client.home.steps.step2Title"),
-    desc: t("client.home.steps.step2Desc"),
-  },
-  {
-    icon: bookingStepIcons[2],
-    title: t("client.home.steps.step3Title"),
-    desc: t("client.home.steps.step3Desc"),
-  },
-])
-
-const reasons = computed<Reason[]>(() => [
-  {
-    title: t("client.home.defaults.reason1Title"),
-    desc: t("client.home.defaults.reason1Desc"),
-    icon: reasonIcons[0],
-  },
-  {
-    title: t("client.home.defaults.reason2Title"),
-    desc: t("client.home.defaults.reason2Desc"),
-    icon: reasonIcons[1],
-  },
-  {
-    title: t("client.home.defaults.reason3Title"),
-    desc: t("client.home.defaults.reason3Desc"),
-    icon: reasonIcons[2],
-  },
-])
 
 const loadServiceMenus = async () => {
   try {
@@ -490,45 +384,6 @@ onBeforeUnmount(() => {
   font-size: var(--hourx-client-size-body);
   line-height: 1.55;
   font-weight: 400;
-}
-
-.section-title {
-  margin: 0;
-  color: var(--hourx-client-text);
-  text-align: center;
-  font-size: var(--hourx-client-size-section);
-  line-height: 1.25;
-  font-weight: 700;
-  font-family: var(--hourx-client-heading-font);
-  letter-spacing: -0.015em;
-}
-
-.section-subtitle {
-  margin: 20px auto 0;
-  color: var(--hourx-client-muted);
-  text-align: center;
-  font-size: var(--hourx-client-size-body);
-  line-height: 1.55;
-  font-weight: 400;
-}
-
-.section-subtitle--line {
-  width: min(1216px, 100%);
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 16px;
-}
-
-.section-subtitle--line::before,
-.section-subtitle--line::after {
-  content: "";
-  height: 1px;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, #90a1b9 100%);
-}
-
-.section-subtitle--line::after {
-  background: linear-gradient(90deg, #90a1b9 0%, rgba(0, 0, 0, 0) 100%);
 }
 
 .services-grid {
@@ -734,152 +589,6 @@ onBeforeUnmount(() => {
   transform: rotate(225deg);
 }
 
-.booking-section {
-  background: var(--primary);
-  padding: 80px 0 96px;
-}
-
-.section-title--light {
-  color: #fff;
-}
-
-.home-section-label {
-  margin: 0 0 10px;
-  color: var(--hourx-client-accent-ink);
-  font-size: var(--hourx-client-size-label);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.12em;
-  text-align: center;
-  text-transform: uppercase;
-}
-
-.home-section-label--light {
-  color: var(--hourx-client-accent);
-}
-
-.booking-step .home-section-label {
-  margin-bottom: 0;
-}
-
-.booking-steps {
-  margin-top: 64px;
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.booking-steps__line {
-  position: absolute;
-  top: 44px;
-  left: 16%;
-  width: 68%;
-  height: 2px;
-  // background: rgba(81, 162, 255, 0.3);
-  // border-top: 2px solid rgba(142, 197, 255, 0.4);
-}
-
-.booking-step {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 40px;
-  z-index: 1;
-}
-
-.booking-step__icon {
-  width: 96px;
-  height: 72px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.booking-step__icon img {
-  width: 36px;
-  height: 36px;
-  object-fit: contain;
-}
-
-.booking-step h3 {
-  margin: 0;
-  color: #fff;
-  font-size: var(--hourx-client-size-card);
-  line-height: 1.3;
-  font-weight: 600;
-}
-
-.booking-step p {
-  margin: 0;
-  color: var(--hourx-client-on-dark);
-  font-size: var(--hourx-client-size-action);
-  line-height: 1.55;
-  font-weight: 400;
-}
-
-.trust-section {
-  padding: 104px 0 108px;
-  background: #f8fafc;
-}
-
-.trust-grid {
-  margin-top: 52px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-}
-
-.trust-card {
-  min-height: 220px;
-  padding: 32px;
-  border: 1px solid #e7edf5;
-  border-radius: 20px;
-  background: #fff;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.05);
-}
-
-.trust-card__icon {
-  width: 60px;
-  height: 60px;
-  border-radius: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(
-    145deg,
-    var(--hourx-brand-soft) 0%,
-    var(--hourx-brand-soft) 100%
-  );
-}
-
-.trust-card__icon img {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-  filter: var(--hourx-brand-filter);
-}
-
-.trust-card h3 {
-  margin: 24px 0 0;
-  color: var(--hourx-client-text);
-  font-size: var(--hourx-client-size-card);
-  line-height: 1.3;
-  font-weight: 600;
-}
-
-.trust-card p {
-  margin: 12px 0 0;
-  color: var(--hourx-client-muted);
-  font-size: var(--hourx-client-size-action);
-  line-height: 1.55;
-  font-weight: 400;
-}
-
 .final-cta-section {
   padding: 72px 0 80px;
 }
@@ -968,20 +677,6 @@ onBeforeUnmount(() => {
     width: calc(100% - 32px);
   }
 
-  .section-subtitle {
-    margin-top: 14px;
-    font-size: 16px;
-  }
-
-  .section-subtitle--line {
-    grid-template-columns: 1fr;
-  }
-
-  .section-subtitle--line::before,
-  .section-subtitle--line::after {
-    display: none;
-  }
-
   .services-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1011,29 +706,6 @@ onBeforeUnmount(() => {
 
   .home-intro__description {
     max-width: none;
-  }
-
-  .booking-steps {
-    grid-template-columns: 1fr;
-    gap: 30px;
-  }
-
-  .booking-steps__line {
-    display: none;
-  }
-
-  .booking-step {
-    gap: 16px;
-  }
-
-  .trust-grid {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
-
-  .trust-card {
-    min-height: 0;
-    padding: 24px;
   }
 
   .final-cta {
@@ -1074,10 +746,6 @@ onBeforeUnmount(() => {
 
   .services-grid__description {
     -webkit-line-clamp: 2;
-  }
-
-  .trust-section {
-    padding: 72px 0;
   }
 
   .final-cta-section {

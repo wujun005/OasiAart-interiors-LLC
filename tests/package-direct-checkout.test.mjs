@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
-import { analyticsStub, loadTabbyCheckout, supportedLocaleExports } from "./support/client-checkout.mjs"
+import { analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports } from "./support/client-checkout.mjs"
 
 // Execute real checkout code with local boundary mocks; never create real orders,
 // mutate a cart, load Stripe.js, or send a payment request.
@@ -77,14 +77,17 @@ async function harness(t, overrides = {}) {
     if (key === "getClientOrderDetailById") return controls.orderDetail(...args)
     if (key === "getAvailableSelectTime") return controls.availableTimes(...args)
     if (key === "saveContactAddress") return controls.saveContact(...args)
+    if (key in (overrides.api || {})) return overrides.api[key](...args)
     if (key === "getClientAddressList") return []
     return null
   } })
+  const packageCartExports = loadPackageCartAppointment(api)
   const packageBookingExports = {}
   runInNewContext(packageBookingCode, { exports: packageBookingExports, require: (name) => {
     if (name === "vue") return Vue
     if (name === "@/modules/client/api") return api
     if (name === "@/modules/client/utils/plain-text") return plainTextExports
+    if (name === "@/modules/client/utils/package-cart-appointment") return packageCartExports
     if (name === "@/modules/client/locales/supported") return supportedLocaleExports
     throw new Error(`Unexpected booking dependency: ${name}`)
   } })
@@ -113,7 +116,7 @@ async function harness(t, overrides = {}) {
       if (name === "vue-i18n") return { useI18n: () => ({ t: (key) => key, locale }) }
       if (name === "vue-router") return {
         useRoute: () => route,
-        useRouter: () => ({ push: async (to) => calls.push.push(clone(to)), replace: async () => {}, back: () => { calls.back += 1 } }),
+        useRouter: () => ({ push: async (to) => calls.push.push(clone(to)), replace: async (to) => calls.replacement = clone(to), back: () => { calls.back += 1 } }),
       }
       if (name === "element-plus") return { ElMessage: Object.fromEntries(["warning", "error", "success"].map((kind) => [kind, (message) => calls.messages.push({ kind, message })])) }
       if (name.startsWith("element-plus/es/locale")) return {}
@@ -123,9 +126,13 @@ async function harness(t, overrides = {}) {
       if (name === "@/modules/client/composables/useTabbyCheckout") return tabbyExports
       if (name === "@/modules/client/composables/usePackageFirstBooking") return packageBookingExports
       if (name === "@/modules/client/utils/package-booking-times") return packageTimesExports
+      if (name === "@/modules/client/utils/package-cart-appointment") return packageCartExports
       if (name === "@/modules/client/composables/useCart") return { useCart: (options) => {
         calls.cartOptions.push(clone(options))
-        return Object.fromEntries(["addItem", "refreshCart", "removeItems"].map((key) => [key, async (...args) => calls.cart.push({ name: key, args: clone(args) })]))
+        return {
+          ...Object.fromEntries(["addItem", "refreshCart", "removeItems"].map((key) => [key, async (...args) => calls.cart.push({ name: key, args: clone(args) })])),
+          replacePackageVisit: packageCartExports.replaceCartPackageAppointment,
+        }
       } }
       if (name === "@/modules/client/utils/order-localization") return {
         formatContactName: (first, last) => `${first} ${last}`.trim(),
@@ -158,6 +165,30 @@ test("PC package confirmation compiles with a read-only included-service list, a
   assert.match(descriptor.template.content, /v-model="form\.serviceDate"/)
   assert.match(descriptor.template.content, /v-model(?:\.trim)?="form\.remark"/)
   assert.doesNotMatch(descriptor.template.content, /<section v-if="!isPackageMode" class="order-card"/)
+})
+
+test("PC package cart scheduling saves the exact selections on a common visit before checkout", async (t) => {
+  const { state, calls } = await harness(t, {
+    query: { mode: 'cart-package-visit', packageId: '12', orderId: '', cartItemId: 'package-cart', resumeCart: '1' },
+    api: {
+      getCartDetail: async () => packageCartFixture,
+      packageDetail: async () => packageCatalogFixture,
+      addCartPackageAppointment: async (appointment) => ({ ...appointment, cartItemId: 'package-scheduled' }),
+      deleteCartItem: async () => true,
+    },
+  })
+  await completeBooking(state)
+  assert.equal(state.getValidationMessage(), '')
+  state.handleConfirm()
+  await new Promise(setImmediate)
+  assert.deepEqual(mutationCalls(calls), [])
+  assert.equal(state.policyDialogVisible, false)
+  assert.deepEqual([...new Set(calls.api.filter(({ name }) => name === 'getAvailableSelectTime').map(({ args }) => args[0].spuId))], [7, 8])
+  const booked = calls.api.find(({ name }) => name === 'addCartPackageAppointment').args[0]
+  assert.deepEqual(booked.packageSelections, packageCartFixture.packageSelections)
+  assert.deepEqual([booked.serviceTime, booked.timeRange, booked.addressId], ['2099-01-01', 7, 1])
+  assert.deepEqual(calls.api.filter(({ name }) => name === 'deleteCartItem').map(({ args }) => args), [['package-cart']])
+  assert.deepEqual(calls.replacement, { name: 'cart', query: { checkout: '1' } })
 })
 
 test("PC package checkout saves booking details before sending the customer to eligible Tabby checkout", async (t) => {
@@ -424,7 +455,42 @@ test("package direct-order API marks new orders as requiring a first visit", asy
     } } }),
   })
   assert.equal(await exports.createPackageOrder("2"), "42")
-  assert.deepEqual(calls, [["/client/order/placePackage", { packageId: "2", bookFirstVisit: true }]])
+  assert.deepEqual(calls, [["/client/order/placePackage", { packageId: "2", bookFirstVisit: true, orderSource: "WEB" }]])
+})
+
+test("order details keep nested package fields and root supplier progress", async () => {
+  const calls = []
+  const exports = {}
+  const flat = {
+    orderNo: "OV8", orderType: 2, supplierServiceStatus: 4,
+    packageItems: [{ skuId: 7 }], fulfillmentList: [{ fulfillmentNo: "earlier" }],
+  }
+  const nested = {
+    ...flat,
+    packageView: {
+      packageOrder: true, remainingTimes: 0, canFulfill: false,
+      packageItems: [{ skuId: 9 }], fulfillmentList: [], supplierServiceStatus: 2,
+    },
+  }
+  runInNewContext(transpile(read("src/modules/client/api/index.ts")), {
+    exports,
+    require: () => ({ __esModule: true, default: { get: async (...args) => {
+      calls.push(clone(args))
+      return { data: args[1].params.orderId ? flat : nested }
+    } } }),
+  })
+  const detail = clone(await exports.getClientOrderDetail("OV8"))
+  assert.equal(detail.supplierServiceStatus, 4)
+  assert.equal(detail.remainingTimes, 0)
+  assert.equal(detail.canFulfill, false)
+  assert.deepEqual(detail.packageItems, [{ skuId: 9 }])
+  assert.deepEqual(detail.fulfillmentList, [])
+  assert.deepEqual(detail.packageView, nested.packageView)
+  assert.deepEqual(clone(await exports.getClientOrderDetailById(8)), flat)
+  assert.deepEqual(calls, [
+    ["/client/order/detail", { params: { orderNo: "OV8" } }],
+    ["/client/order/detail", { params: { orderId: 8 } }],
+  ])
 })
 
 test("cart state can be read without eager requests, while explicit add and default initialization still fetch", async () => {
@@ -439,6 +505,7 @@ test("cart state can be read without eager requests, while explicit add and defa
         addPackageToCart: async (id) => { calls.push(["add", id]); return { cartItemId: "mock" } },
       }
       if (name.endsWith("order-localization")) return {}
+      if (name.endsWith("package-cart-appointment")) return loadPackageCartAppointment({})
       throw new Error(`Unexpected cart dependency: ${name}`)
     },
   })
@@ -452,4 +519,32 @@ test("cart state can be read without eager requests, while explicit add and defa
   exports.useCart()
   await flush()
   assert.deepEqual(calls, ["list"])
+})
+
+test('editing an unchecked package keeps the replacement unchecked', async () => {
+  let rows = [packageCartFixture]
+  const exports = {}
+  runInNewContext(transpile(read('src/modules/client/composables/useCart.ts')), {
+    exports,
+    require: (name) => {
+      if (name === 'vue') return Vue
+      if (name.endsWith('/api')) return { getCartList: async () => rows }
+      if (name.endsWith('order-localization')) return { formatOrderSpecs: () => '', formatOrderAddOns: () => '' }
+      if (name.endsWith('package-cart-appointment')) return {
+        ...loadPackageCartAppointment({}),
+        replaceCartPackageAppointment: async () => {
+          rows = [{ ...packageCartFixture, cartItemId: 'package-scheduled' }]
+          return 'package-scheduled'
+        },
+      }
+      throw new Error(`Unexpected cart dependency: ${name}`)
+    },
+  })
+  const cart = exports.useCart({ initialize: false })
+  await cart.refreshCart()
+  cart.setSelected('package-cart', false)
+  const replacement = await cart.replacePackageVisit('package-cart', '12', {}, () => true)
+  assert.equal(replacement, 'package-scheduled')
+  assert.equal(cart.items.value[0].id, 'package-scheduled')
+  assert.equal(cart.items.value[0].selected, false)
 })

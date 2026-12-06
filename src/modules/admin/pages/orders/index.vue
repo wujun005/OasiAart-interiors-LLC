@@ -57,7 +57,10 @@
           <span class="orders-h5__rail" aria-hidden="true"></span>
           <span class="orders-h5__main">
             <span class="orders-h5__top">
-              <span class="orders-h5__no">{{ row.orderNo || "-" }}</span>
+              <span class="orders-h5__no">
+                {{ row.orderNo || "-" }}
+                <small v-if="orderSourceLabel(row.orderSource)">{{ orderSourceLabel(row.orderSource) }}</small>
+              </span>
               <span class="orders-h5__amount">{{ row.amountText || "-" }}</span>
             </span>
             <span class="orders-h5__service">{{ row.productName || "-" }}</span>
@@ -381,6 +384,9 @@
                 <em v-if="row.attentionCount > 0">{{ row.attentionCount }}</em>
               </span>
               <span v-if="!row.orderNo">-</span>
+              <small v-if="orderSourceLabel(row.orderSource)" class="order-source-mark">
+                {{ orderSourceLabel(row.orderSource) }}
+              </small>
             </div>
           </template>
         </el-table-column>
@@ -779,6 +785,10 @@
               {{ t("admin.orders.detail.bookedAt") }}:
               {{ formatDateTime(detailRow.createdAt) }}
             </p>
+            <p v-if="orderSourceLabel(detailRow.orderSource)" class="order-detail__booked-at">
+              {{ t("admin.orders.detail.source") }}:
+              {{ orderSourceLabel(detailRow.orderSource) }}
+            </p>
           </div>
           <div class="order-detail__amount">
             <span>{{ t("admin.orders.detail.totalAmount") }}</span>
@@ -926,12 +936,14 @@
                 v-for="supplier in visit.suppliers"
                 :key="`evidence-${supplier.id}`"
                 :groups="supplier.completionEvidenceGroups"
+                :media="supplier.completionEvidenceMedia"
                 :legacy-photos="supplier.completePhotos"
                 :context="fulfillmentSupplierLabel(detailRow, supplier)"
               />
               <CompletionEvidenceGallery
                 v-if="!visit.suppliers.some(hasCompletionEvidence)"
                 :groups="visit.completionEvidenceGroups"
+                :media="visit.completionEvidenceMedia"
                 :legacy-photos="visit.completePhotos"
               />
             </template>
@@ -1004,6 +1016,7 @@
             <CompletionEvidenceGallery
               v-if="!detailRow.packageOrder || !detailRow.fulfillments.some(visitHasCompletionEvidence)"
               :groups="supplier.completionEvidenceGroups"
+              :media="supplier.completionEvidenceMedia"
               :legacy-photos="supplier.completePhotos"
             />
           </article>
@@ -1989,10 +2002,16 @@
           :key="`${rescheduleTarget.id}-history-${index}`"
           class="reschedule-history__item"
         >
-          <span class="reschedule-history__index">{{ index + 1 }}</span>
+          <span class="reschedule-history__index">{{ change.seqNo || index + 1 }}</span>
           <div>
-            <strong>{{ formatRescheduleChangeTime(change) }}</strong>
-            <p>{{ formatRescheduleChangeAddress(change) }}</p>
+            <strong v-if="change.seqNo">
+              {{ t('admin.orders.detail.rescheduleVisit', { seq: change.seqNo }) }}
+            </strong>
+            <strong v-else>{{ formatRescheduleChangeTime(change) }}</strong>
+            <p v-if="change.seqNo">
+              {{ change.fromServiceTime || '-' }} → {{ change.toServiceTime || '-' }}
+            </p>
+            <p v-else>{{ formatRescheduleChangeAddress(change) }}</p>
           </div>
         </div>
       </div>
@@ -2369,6 +2388,7 @@ import {
 import { detail as getSupplierDetail } from "@/modules/admin/api/supplier"
 import { page as pageServices } from "@/modules/admin/api/spu"
 import CompletionEvidenceGallery from "@/modules/admin/components/CompletionEvidenceGallery.vue"
+import { visibleCompletionEvidence } from "@/modules/admin/utils/completion-evidence"
 
 type I18nText = Record<string, string>
 type SpecValueI18nEntry = {
@@ -2392,11 +2412,15 @@ type RescheduleChangeItem = {
   timeRange: number | null
   timeRangeLabel: string
   serviceTime: string
+  seqNo: number | null
+  fromServiceTime: string
+  toServiceTime: string
 }
 
 type OrderCompletionEvidence = {
   completePhotos?: string[]
   completionEvidenceGroups?: unknown
+  completionEvidenceMedia?: unknown
 }
 
 type OrderFulfillmentSupplier = OrderCompletionEvidence & {
@@ -2487,6 +2511,7 @@ type OrderRow = {
   orderId: number | null
   id: string | number
   orderNo: string
+  orderSource: string
   packageOrder: boolean
   quoteMode: number | null
   withMaterial: boolean | null
@@ -3872,6 +3897,9 @@ const parseRescheduleChanges = (value: unknown): RescheduleChangeItem[] => {
             timeRange: null,
             timeRangeLabel: "",
             serviceTime: legacyText,
+            seqNo: null,
+            fromServiceTime: "",
+            toServiceTime: "",
           },
         ]
       : []
@@ -3881,6 +3909,7 @@ const parseRescheduleChanges = (value: unknown): RescheduleChangeItem[] => {
     .map((entry: any) => {
       const rawTimeRange = entry?.timeRange
       const parsedTimeRange = Number(rawTimeRange)
+      const seqNo = Number(entry?.seqNo)
       return {
         serviceAddress: String(entry?.serviceAddress ?? "").trim(),
         building: String(entry?.building ?? "").trim(),
@@ -3896,6 +3925,9 @@ const parseRescheduleChanges = (value: unknown): RescheduleChangeItem[] => {
             : null,
         timeRangeLabel: String(entry?.timeRangeLabel ?? "").trim(),
         serviceTime: String(entry?.serviceTime ?? "").trim(),
+        seqNo: Number.isInteger(seqNo) && seqNo > 0 ? seqNo : null,
+        fromServiceTime: String(entry?.fromServiceTime ?? "").trim(),
+        toServiceTime: String(entry?.toServiceTime ?? "").trim(),
       }
     })
     .filter(
@@ -3907,7 +3939,10 @@ const parseRescheduleChanges = (value: unknown): RescheduleChangeItem[] => {
         Boolean(item.serviceDate) ||
         item.timeRange !== null ||
         Boolean(item.timeRangeLabel) ||
-        Boolean(item.serviceTime),
+        Boolean(item.serviceTime) ||
+        item.seqNo !== null ||
+        Boolean(item.fromServiceTime) ||
+        Boolean(item.toServiceTime),
     )
 }
 
@@ -4644,6 +4679,7 @@ const parseAssignedSupplierList = (value: unknown): SupplierOption[] => {
       arriveRemark: String(item.arriveRemark ?? "").trim(),
       completePhotos: photoList(item.completePhotos),
       completionEvidenceGroups: item.completionEvidenceGroups,
+      completionEvidenceMedia: item.completionEvidenceMedia,
       completeRemark: String(item.completeRemark ?? "").trim(),
     })
   })
@@ -4730,8 +4766,7 @@ const fulfillmentStatusText = (visit: {
 }
 
 const hasCompletionEvidence = (entry: OrderCompletionEvidence) =>
-  (Array.isArray(entry.completionEvidenceGroups) && entry.completionEvidenceGroups.length > 0) ||
-  Boolean(entry.completePhotos?.length)
+  visibleCompletionEvidence(entry.completionEvidenceGroups, entry.completionEvidenceMedia, entry.completePhotos).length > 0
 
 const visitHasCompletionEvidence = (visit: OrderFulfillment) =>
   hasCompletionEvidence(visit) || visit.suppliers.some(hasCompletionEvidence)
@@ -4783,6 +4818,7 @@ const parseFulfillments = (value: unknown): OrderFulfillment[] => {
         serviceStatusText: pickI18nValue(supplier?.serviceStatusI18n, ""),
         completePhotos: photoList(supplier?.completePhotos),
         completionEvidenceGroups: supplier?.completionEvidenceGroups,
+        completionEvidenceMedia: supplier?.completionEvidenceMedia,
       }),
     )
     const scheduleStatus = normalizeOptionalNumberParam(row.scheduleStatus)
@@ -4819,6 +4855,7 @@ const parseFulfillments = (value: unknown): OrderFulfillment[] => {
       suppliers,
       completePhotos: photoList(row.completePhotos),
       completionEvidenceGroups: row.completionEvidenceGroups,
+      completionEvidenceMedia: row.completionEvidenceMedia,
       cancelled,
       completed,
       assignable: !cancelled && !completed,
@@ -4977,6 +5014,20 @@ const parseSupplierSettlements = (
   })
 }
 
+const normalizeOrderSource = (value: unknown) => {
+  const text = String(value ?? "").trim().toUpperCase()
+  if (text === "APP" || text === "2") return "APP"
+  if (text === "WEB" || text === "1") return "WEB"
+  return ""
+}
+
+const orderSourceLabel = (source: unknown) => {
+  const code = normalizeOrderSource(source)
+  if (code === "APP") return t("admin.orders.table.sourceApp")
+  if (code === "WEB") return t("admin.orders.table.sourceWeb")
+  return ""
+}
+
 const parseOrderRow = (item: any): OrderRow => {
   const order = item?.order ?? item?.orderHeader ?? item ?? {}
   const orderId = normalizeOrderId(
@@ -5039,6 +5090,7 @@ const parseOrderRow = (item: any): OrderRow => {
     orderId,
     id: orderId ?? String(order.orderNo ?? item.orderNo ?? ""),
     orderNo: String(order.orderNo ?? item.orderNo ?? "").trim(),
+    orderSource: normalizeOrderSource(order.orderSource ?? item.orderSource),
     packageOrder: isPackageOrderRecord(order, item),
     bookingFulfilmentStatus: order.bookingFulfilmentStatus ?? item.bookingFulfilmentStatus ?? null,
     canMarkFulfilmentUnavailable: normalizeBoolean(
@@ -6548,6 +6600,11 @@ onBeforeUnmount(() => {
   font-weight: 800;
   flex: 0 0 auto;
 }
+.reschedule-history__item .reschedule-history__index {
+  width: auto;
+  min-width: 20px;
+  padding: 0 5px;
+}
 .reschedule-history {
   display: flex;
   flex-direction: column;
@@ -6831,6 +6888,19 @@ onBeforeUnmount(() => {
 .order-reschedule-alert {
   margin-left: 0;
   vertical-align: middle;
+}
+.order-source-mark {
+  display: block;
+  margin-top: 2px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.orders-h5__no small {
+  margin-left: 6px;
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 600;
 }
 .order-urgent-mark {
   display: inline-flex;

@@ -24,10 +24,16 @@ assert.deepEqual(errors, []);
 const script = compileScript(descriptor, { id: 'package-followup-booking' });
 const code = transpile(script.content);
 const dates = load(read('src/modules/client/utils/order-date-time.ts'));
-const localization = load(read('src/modules/client/utils/order-localization.ts'));
-const addons = load(read('src/modules/client/utils/order-addons.ts'));
+const locales = load(read('src/modules/client/locales/supported.ts'));
+const requireLocale = (name) => {
+  assert.equal(name, '@/modules/client/locales/supported');
+  return locales;
+};
+const localization = load(read('src/modules/client/utils/order-localization.ts'), requireLocale);
+const addons = load(read('src/modules/client/utils/order-addons.ts'), requireLocale);
 const orderListPage = load(read('src/modules/client/utils/order-list-page.ts'));
 const visitProgress = load(read('src/modules/client/utils/package-visit-progress.ts'));
+const fulfillment = load(read('src/modules/client/utils/customer-fulfillment.ts'));
 const availabilityCode = read('src/modules/client/utils/package-booking-times.ts');
 const futureDate = '2099-01-01';
 const slots = [
@@ -88,6 +94,10 @@ async function harness(t, overrides = {}) {
     getAvailableSelectTime: async (params) => { calls.availability.push(plain(params)); return controls.availability(params); },
     getClientAddressList: async () => { calls.savedAddresses += 1; return []; },
     fulfillPackageOrder: async (params) => { calls.bookings.push(plain(params)); return controls.fulfill(params); },
+    getRefundReasons: async () => [],
+    checkOrderRefund: overrides.checkRefund,
+    getOrderRefundAmount: overrides.refundAmount,
+    requestOrderRefund: overrides.requestRefund,
   };
   const availability = load(availabilityCode, (name) => {
     assert.equal(name, '@/modules/client/api');
@@ -112,6 +122,8 @@ async function harness(t, overrides = {}) {
       if (name === '@/modules/client/composables/useCart') return { useCart: () => ({ cartCount: Vue.ref(0), refreshCart: async () => {} }) };
       if (name === '@/modules/client/utils/package-booking-times') return availability;
       if (name === '@/modules/client/utils/package-visit-progress') return visitProgress;
+      if (name === '@/modules/client/utils/customer-fulfillment') return fulfillment;
+      if (name === '@/modules/client/locales/supported') return locales;
       if (name === '@/modules/client/utils/order-date-time') return dates;
       if (name === '@/modules/client/utils/order-localization') return localization;
       if (name === '@/modules/client/utils/order-addons') return addons;
@@ -133,6 +145,36 @@ async function chooseDate(state, date = futureDate) {
   state.bookForm.serviceDate = date;
   await flush();
 }
+
+test('cancellation opens its confirmation with the quoted refund without submitting it', async (t) => {
+  const calls = [];
+  const { state } = await harness(t, {
+    checkRefund: async (orderNo) => { calls.push(['check', orderNo]); return { canRefund: true }; },
+    refundAmount: async (orderNo) => { calls.push(['quote', orderNo]); return { refundAmount: 93.50, handlingFee: 6.50 }; },
+    requestRefund: async () => { calls.push(['submit']); },
+  });
+  await state.cancelFromManage();
+
+  assert.equal(state.cancelDialogVisible, true);
+  assert.match(state.cancelForm.amountText, /93\.50/);
+  assert.match(state.cancelForm.handlingFeeText, /6\.50/);
+  assert.deepEqual(calls, [['check', 'PK-42'], ['quote', 'PK-42']]);
+});
+
+test('a refund quote arriving after navigation cannot reopen the cancellation dialog', async (t) => {
+  const quote = deferred();
+  const { state, route } = await harness(t, {
+    checkRefund: async () => ({ canRefund: true }),
+    refundAmount: () => quote.promise,
+  });
+  const pending = state.cancelFromManage();
+  await flush();
+  route.params.orderNo = 'PK-43';
+  quote.resolve({ refundAmount: 93.50, handlingFee: 6.50 });
+  await pending;
+
+  assert.equal(state.cancelDialogVisible, false);
+});
 
 test('the follow-up dialog compiles with a read-only service list and per-service locked addresses', () => {
   const template = compileTemplate({ source: descriptor.template.content, filename, id: 'package-followup-booking', compilerOptions: { bindingMetadata: script.bindings } });
@@ -165,24 +207,26 @@ test('SPU quotas with null sku IDs and fixed SKUs both book once; exhausted serv
 test('H5 advances from Schedule Visit 2 to Visit 3 and hides the action after the last visit', async (t) => {
   const order = packageOrder();
   order.packageItems = [order.packageItems[0]];
-  order.fulfillmentList = [
+  const history = [
     { fulfillmentNo: 'PK-42-SPU7-N1', spuId: 7, skuId: 201, seqNo: 1, scheduleStatus: 1, serviceStatus: 2 },
     { fulfillmentNo: 'PK-42-SPU7-N2', spuId: 7, skuId: 201, seqNo: 2, scheduleStatus: 2, serviceStatus: 0 },
   ];
+  order.packageView = { fulfillmentList: history };
   const { state, calls } = await harness(t, { order, fulfill: async ({ serviceDate }) => {
     const item = order.packageItems[0];
     item.remainingTimes -= 1;
     item.occupiedTimes += 1;
     order.canFulfill = item.remainingTimes > 0;
-    const seqNo = order.fulfillmentList.length + 1;
+    const seqNo = history.length + 1;
     const fulfillmentNo = 'PK-42-SPU7-N' + seqNo;
-    order.fulfillmentList.push({
+    history.push({
       fulfillmentNo, spuId: 7, skuId: 201, seqNo, scheduleStatus: 1, serviceStatus: 0, serviceDate,
     });
     return fulfillmentNo;
   } });
   assert.match(descriptor.template.content, /v-for="visit in packageVisitPlan\.rounds"/);
-  assert.match(descriptor.template.content, /v-if="canBookPackageVisit"[\s\S]*?\{\{ scheduleVisitLabel \}\}/);
+  assert.match(descriptor.template.content, /v-if="showNextVisitInActions"[\s\S]*?\{\{ scheduleVisitLabel \}\}/);
+  assert.equal(state.showNextVisitInActions, true);
   assert.equal(state.scheduleVisitLabel, 'Schedule Visit 2');
   assert.deepEqual(plain(state.packageVisitStats.map(({ count }) => count)), [1, 0, 2]);
   assert.equal(state.visitStepLabel(state.packageVisitPlan.rounds[1]), 'To be scheduled');
@@ -199,6 +243,7 @@ test('H5 advances from Schedule Visit 2 to Visit 3 and hides the action after th
   state.bookForm.timeRange = 7;
   await state.submitBookVisit();
   assert.equal(state.canBookPackageVisit, false);
+  assert.equal(state.showNextVisitInActions, false);
   assert.equal(state.packageVisitPlan.next, null);
   assert.deepEqual(plain(state.packageVisitStats.map(({ count }) => count)), [1, 2, 0]);
   assert.equal(state.packageFulfillmentViews.find((visit) => visit.fulfillmentNo.endsWith('-N4')).visitLabel, 'Visit 3');

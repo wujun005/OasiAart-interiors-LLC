@@ -13,13 +13,17 @@ import {
   formatOrderAddOns,
   formatOrderSpecs,
 } from '@/modules/client/utils/order-localization';
+import { packageAppointmentTime, replaceCartPackageAppointment } from '@/modules/client/utils/package-cart-appointment';
 
 export type CartLocalizedText = Record<string, string>;
 
 export interface CartItem {
   id: string;
   spuId: string;
+  isPackage: boolean;
   packageId?: string;
+  orderId?: string;
+  orderNo?: string;
   skuId?: string;
   titleI18n: CartLocalizedText;
   categoryI18n?: CartLocalizedText;
@@ -68,12 +72,12 @@ let initialized = false;
 let loadingPromise: Promise<void> | null = null;
 let cartRevision = 0;
 
-const normalizeCartServiceDateTime = (record: ClientCartItemRecord) => {
+const normalizeCartServiceDateTime = (record: ClientCartItemRecord, isPackage: boolean) => {
   const value = String(record.serviceDateTime || record.serviceTime || '').trim();
   if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(value)) return value;
 
   const rawTimeRange = String(record.timeRange ?? '').trim();
-  const timeRange = CART_TIME_RANGES[rawTimeRange]
+  const timeRange = (isPackage ? packageAppointmentTime(rawTimeRange) : '') || CART_TIME_RANGES[rawTimeRange]
     || (/^\d{1,2}:\d{2}\s*[-~–—]\s*\d{1,2}:\d{2}$/.test(rawTimeRange)
       ? rawTimeRange
       : '');
@@ -142,7 +146,10 @@ const normalizeRecord = (record: ClientCartItemRecord): CartItem => {
   return {
     id: String(record.cartItemId || ''),
     spuId: String(record.spuId ?? ''),
+    isPackage,
     packageId: isPackage ? packageId : undefined,
+    orderId: record.orderId == null ? undefined : String(record.orderId).trim(),
+    orderNo: record.orderNo?.trim(),
     skuId: String(record.skuCode || ''),
     titleI18n,
     categoryI18n: { en: 'Home Services', zh: '家居服务' },
@@ -178,7 +185,7 @@ const normalizeRecord = (record: ClientCartItemRecord): CartItem => {
       .filter(Boolean)
       .join(', '),
     serviceTimeDisplay: String(record.serviceTimeDisplay || '').trim(),
-    serviceDateTime: normalizeCartServiceDateTime(record),
+    serviceDateTime: normalizeCartServiceDateTime(record, isPackage),
     timeRange: record.timeRange,
     expiresAt: String(record.expiresAt || '').trim(),
   };
@@ -267,6 +274,15 @@ export const useCart = (options: { initialize?: boolean } = {}) => {
     if (item) item.selected = selected;
   };
 
+  const replacePackageVisit = async (...args: Parameters<typeof replaceCartPackageAppointment>) => {
+    const selected = cartItems.value.find((item) => item.id === args[0])?.selected;
+    const replacement = await replaceCartPackageAppointment(...args);
+    if (!replacement) return null;
+    await refreshCart();
+    if (selected !== undefined) setSelected(replacement, selected);
+    return replacement;
+  };
+
   const setAllSelected = (selected: boolean) => {
     cartItems.value.forEach((item) => {
       item.selected = selected;
@@ -315,6 +331,7 @@ export const useCart = (options: { initialize?: boolean } = {}) => {
     error: cartError,
     addItem,
     addPackage,
+    replacePackageVisit,
     refreshCart,
     setSelected,
     setAllSelected,

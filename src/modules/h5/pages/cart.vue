@@ -263,6 +263,7 @@ import BookingPolicyDetails from '@/modules/client/components/booking-policy-det
 import type { LegalDocType } from '@/modules/client/constants/legal';
 import { clearStoredAuthState, getStoredAuthSnapshot } from '@/utils/auth-state';
 import { formatServiceSchedule } from '@/modules/client/utils/order-date-time';
+import { cartPackageBookingRoute, hasCartPackageAppointment } from '@/modules/client/utils/package-cart-appointment';
 
 const { t, locale } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -327,11 +328,11 @@ const pickLocalizedText = (value?: CartLocalizedText, fallback = '') =>
   pickContentText(value, locale.value, fallback);
 
 const itemTitle = (item: CartItem) => pickLocalizedText(item.titleI18n, t('client.cart.unnamedService'));
-const itemCategory = (item: CartItem) => item.packageId
+const itemCategory = (item: CartItem) => item.isPackage
   ? t('client.cart.packageLabel')
   : pickLocalizedText(item.categoryI18n, t('client.cart.storeName'));
 const itemSpec = (item: CartItem) => pickLocalizedText(item.specSummaryI18n, item.specSummary || '');
-const itemSchedule = (item: CartItem) => item.packageId
+const itemSchedule = (item: CartItem) => item.isPackage && !hasCartPackageAppointment(item)
   ? t('client.cart.packageSchedule')
   : formatServiceSchedule(
     item.serviceDateTime,
@@ -344,7 +345,10 @@ const itemAddOns = (item: CartItem) => item.addOnsI18n?.length
 const formatAed = (value: number) => `AED ${Number(value || 0).toFixed(2)}`;
 
 const goServices = () => router.push({ name: 'h5-home', hash: '#services' });
-const cartBookingRoute = (item: CartItem) => {
+const cartBookingRoute = (item: CartItem, resumeCart = false) => {
+  if (item.isPackage) {
+    return cartPackageBookingRoute(item, itemTitle(item), itemSpec(item), true, resumeCart);
+  }
   const subtotal = item.unitPrice;
   const total = item.priceWithTax;
   return {
@@ -373,13 +377,7 @@ const cartBookingRoute = (item: CartItem) => {
     },
   };
 };
-const goDetails = (item: CartItem) => {
-  if (item.packageId) {
-    void router.push({ name: 'h5-package-detail', params: { id: item.packageId } });
-    return;
-  }
-  void router.push(cartBookingRoute(item));
-};
+const goDetails = (item: CartItem) => router.push(cartBookingRoute(item));
 
 const handleCartItemClick = (item: CartItem, event: MouseEvent) => {
   const target = event.target;
@@ -415,8 +413,20 @@ const ensureLogin = async () => {
   return false;
 };
 
+const requirePackageAppointment = async (items: CartItem[]) => {
+  const unscheduled = items.find((item) => item.isPackage && !hasCartPackageAppointment(item));
+  if (!unscheduled) return false;
+  if (items.length > 1 && (unscheduled.orderId || unscheduled.orderNo)) {
+    showFailToast(t('client.cart.pendingPackageVisit'));
+  } else {
+    await router.push(cartBookingRoute(unscheduled, true));
+  }
+  return true;
+};
+
 const openCheckout = async () => {
   if (!(await ensureLogin())) return;
+  if (await requirePackageAppointment(selectedItems.value)) return;
   checkoutItemIds.value = selectedItems.value.map((item) => item.id);
   if (!checkoutItemIds.value.length) return;
   checkoutPolicyAgreed.value = false;
@@ -443,9 +453,13 @@ const openLegal = (docType: LegalDocType) => {
 const confirmCheckout = async () => {
   if (!checkoutPolicyAgreed.value || isCheckingOut.value) return;
   const checkoutIds = [...checkoutItemIds.value];
-  if (!checkoutIds.length) return;
+  if (!checkoutIds.length || checkoutItems.value.length !== checkoutIds.length) return;
   isCheckingOut.value = true;
   try {
+    if (await requirePackageAppointment(checkoutItems.value)) {
+      checkoutVisible.value = false;
+      return;
+    }
     checkedOutItemIds.value = checkoutIds;
     const result = await checkoutCart(
       checkedOutItemIds.value,

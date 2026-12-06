@@ -57,6 +57,25 @@ test('paid regular orders can add extras, packages and closed orders cannot', ()
   assert.equal(canAddPaidOrderAddons({ ...paid, canAddAttach: null }), true)
 })
 
+test('arrival keeps the list entry visible after the appointment starts and detail uses server eligibility', () => {
+  const arrived = { ...paid, supplierServiceStatus: 1, serviceDateTime: '2000-01-01 10:00-12:00' }
+  const fromList = order => addonGate(order, undefined, undefined, 'list')
+  assert.equal(addonGate(arrived), 'blocked')
+  assert.equal(fromList(arrived), 'allowed')
+  assert.equal(fromList({ ...arrived, supplierServiceStatus: '1' }), 'allowed')
+  assert.equal(fromList({ ...arrived, supplierServiceStatus: 3 }), 'blocked')
+  assert.equal(fromList({ ...arrived, canAddAttach: false }), 'blocked')
+
+  const eligible = { ...arrived, canAddAttach: true }
+  assert.equal(addonGate(eligible), 'allowed')
+  assert.equal(addonGate({ ...eligible, orderStatus: 3 }), 'blocked')
+  assert.equal(fromList({ ...arrived, orderStatus: 4 }), 'blocked')
+  assert.equal(addonGate({ ...eligible, orderType: 2 }), 'package')
+  assert.equal(addonGate({ ...eligible, paymentStatus: 0 }), 'syncing')
+  assert.equal(addonGate({ ...eligible, paymentStatus: 5 }), 'blocked')
+  assert.equal(addonGate({ ...eligible, orderId: '11,22' }), 'missing')
+})
+
 test('one order reference opens the extra page, a cart of several does not', () => {
   assert.equal(singleOrderKey('88'), '88')
   assert.equal(singleOrderKey(['HX1']), 'HX1')

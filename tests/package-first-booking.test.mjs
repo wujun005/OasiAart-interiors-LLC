@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as Vue from 'vue'
+import { loadPackageCartAppointment, supportedLocaleExports } from './support/client-checkout.mjs'
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: {
@@ -43,6 +44,8 @@ async function harness(t, config = {}) {
       return control.load(orderId)
     } }
     if (name.endsWith('/plain-text')) return plainText
+    if (name.endsWith('/locales/supported')) return supportedLocaleExports
+    if (name.endsWith('/package-cart-appointment')) return loadPackageCartAppointment({})
     throw new Error(`Unexpected booking dependency: ${name}`)
   } })
   const scope = Vue.effectScope()

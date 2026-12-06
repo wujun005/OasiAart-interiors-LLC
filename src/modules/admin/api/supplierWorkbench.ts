@@ -176,8 +176,11 @@ export function acknowledgeSupplierShelfNotices(payload: { supplierId: number })
   return http.post('/api/supplier/tools/services/shelfNotices/ack', payload);
 }
 
-export function saveServices(payload: Record<string, unknown>) {
-  return http.post('/api/supplier/tools/services/save', payload);
+export function addSupplierServices(payload: {
+  supplierId: number;
+  services: Array<{ categoryId: number; items: Array<{ spuId: number }> }>;
+}) {
+  return http.post('/api/supplier/tools/services/add', payload);
 }
 
 export function removeSupplierService(payload: { supplierId: number; spuId: number }) {
