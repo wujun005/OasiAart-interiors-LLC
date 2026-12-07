@@ -19,7 +19,9 @@ const load = (source, require = name => { throw new Error(`Unexpected dependency
   return exports
 }
 const supportedLocales = load(read('src/modules/client/locales/supported.ts'))
+const fulfillment = load(read('src/modules/client/utils/customer-fulfillment.ts'))
 const realModule = name => load(read(`src/modules/client/utils/${name}.ts`), dependency => {
+  if (dependency === '@/modules/client/utils/customer-fulfillment') return fulfillment
   assert.equal(dependency, '@/modules/client/locales/supported')
   return supportedLocales
 })
@@ -28,7 +30,6 @@ const dates = realModule('order-date-time')
 const localization = realModule('order-localization')
 const listPage = realModule('order-list-page')
 const visitProgress = realModule('package-visit-progress')
-const fulfillment = realModule('customer-fulfillment')
 const richText = realModule('richText')
 const accountDeletion = load(read('src/modules/client/locales/account-deletion.ts'))
 const messages = load(read('src/modules/client/locales/index.ts'), function loadLocaleDependency(name) {
@@ -210,7 +211,7 @@ test('customer booking status follows supplier acceptance, operations and refund
     [{ orderStatus: 5, refundInfo: { status: 'succeeded' } }, 'Your refund has been issued.'],
     [{ orderStatus: 5, refundInfo: { status: 'failed' } }, 'The refund could not be completed. Please contact support.'],
     [{ orderStatus: 5 }, 'Please contact support for an update on your refund.'],
-    [{ orderType: 2, supplierServiceStatus: 4 }, 'Your package is active. View Package Visits for individual booking updates.'],
+    [{ orderType: 2, supplierServiceStatus: 4 }, 'View your package visits for the latest progress.'],
     [{ orderStatus: undefined, statusNameI18n: { en: 'Completed', zh: '已完成' } }, 'This service has been completed. Thank you for choosing HourX.'],
   ]
   for (const [data, message] of cases) {
@@ -291,20 +292,22 @@ async function detailHarness(t, mobile, statusFields = {}, apiOverrides = {}) {
 }
 
 for (const mobile of [false, true]) {
-  test(`${mobile ? 'H5' : 'web'} ordinary detail tracks service codes in order and displays only recorded event times`, async t => {
+  test(`${mobile ? 'H5' : 'web'} ordinary detail keeps service statuses and only shows completion time`, async t => {
     const { state } = await detailHarness(t, mobile)
     const paid = { ...state.order }
     for (const [index, code] of [0, 4, 3, 1, 2].entries()) {
       state.order = { ...paid, supplierServiceStatus: String(code) }
       assert.equal(state.displayedProgressIndex, index)
-      assert.deepEqual(plain(state.displayedProgressSteps.map(step => step.label)), ['Not started', 'Accepted', 'On the way', 'Arrived', 'Completed'])
+      assert.deepEqual(plain(state.displayedProgressSteps.map(step => step.label)), ['Not started', 'Accepted', 'On the way', 'Arrived', 'Service completed'])
       assert.equal(state.displayedProgressSteps.some(step => step.time), false)
       assert.equal(state.canRescheduleRegularOrder, index < 2)
     }
     state.order = { ...paid, supplierServiceStatus: 1, supplierServiceStatusI18n: { en: 'Provider is at the address' },
       supplierDepartTime: '2026-12-05 09:10:00', supplierArriveTime: '2026-12-05 09:28:00' }
-    assert.equal(state.statusText, 'Provider is at the address')
-    assert.deepEqual(plain(state.displayedProgressSteps.map(step => step.time)), ['', '', '5 Dec 2026 · 9:10 AM', '5 Dec 2026 · 9:28 AM', ''])
+    assert.equal(state.statusText, 'Arrived')
+    assert.equal(state.displayedProgressSteps.some(step => step.time), false)
+    state.order = { ...state.order, orderStatus: 2, supplierServiceStatus: 2, supplierCompleteTime: '2026-12-05 11:07:00' }
+    assert.deepEqual(plain(state.displayedProgressSteps.map(step => step.time)), ['', '', '', '', '5 Dec 2026 · 11:07 AM'])
     state.order = { ...state.order, orderStatus: 3 }
     assert.deepEqual(plain(state.displayedProgressSteps.map(step => step.label)), ['Payment received', 'Cancelled', 'Closed'])
   })
@@ -322,12 +325,13 @@ test('package detail prefers an empty nested history over stale flat records and
   assert.equal(state.packageFulfillmentViews.length, 0)
   assert.equal(state.packageVisitPlan.total, 0)
   state.order = { ...state.order, packageView: undefined }
-  assert.equal(state.packageFulfillmentViews[0].supplierName, 'Legacy provider')
+  assert.equal(state.packageFulfillmentViews[0].fulfillmentNo, flat.fulfillmentNo)
+  assert.equal('supplierName' in state.packageFulfillmentViews[0], false)
   assert.equal(state.packageFulfillmentViews[0].canReschedule, true)
   assert.equal(state.packageVisitPlan.total, 1)
 })
 
-test('package detail preserves aggregate status and locks reschedule when any provider has departed', async t => {
+test('package detail preserves aggregate status and milestone times and locks reschedule on departure', async t => {
   const fulfillmentList = [visit({
     serviceStatusI18n: { en: 'Visit confirmed', zh: '预约已确认' },
     suppliers: [
@@ -337,15 +341,12 @@ test('package detail preserves aggregate status and locks reschedule when any pr
   }), visit({ fulfillmentNo: 'HX11-SKU7-N2', serviceStatus: 3 }), visit({ fulfillmentNo: 'HX11-SKU7-N3' })]
   const { state, locale } = await detailHarness(t, true, { orderType: 2, packageView: { fulfillmentList } })
   const first = state.packageFulfillmentViews[0]
-  assert.equal(first.statusText, 'Visit confirmed')
-  assert.deepEqual(plain(first.suppliers.map(supplier => [supplier.name, supplier.status])), [
-    ['Cleaning team', 'Travelling'], ['Maintenance team', 'Accepted'],
-  ])
-  assert.match(first.suppliers[0].milestones[0].time, /8:45 AM/)
-  assert.equal(first.suppliers[1].milestones.length, 0)
+  assert.equal(first.statusText, 'Accepted')
+  assert.equal('suppliers' in first, false)
+  assert.equal(first.completedAtText, '')
   assert.deepEqual(plain(state.packageFulfillmentViews.map(item => item.canReschedule)), [false, false, true])
   locale.value = 'zh'
-  assert.equal(state.packageFulfillmentViews[0].statusText, '预约已确认')
+  assert.equal(state.packageFulfillmentViews[0].statusText, '已接单')
   state.openVisitReschedule(first)
   assert.equal(state.rescheduleDialogVisible, false)
 })

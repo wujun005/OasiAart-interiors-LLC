@@ -259,7 +259,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, type Component } from 'vue';
 import axios from 'axios';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElNotification } from 'element-plus';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import {
@@ -314,6 +314,7 @@ import {
 import { useAdminSessionStore } from '@/modules/admin/stores/session';
 import { supplierShelfNoticeUnread } from '@/modules/admin/utils/supplierShelfNotice';
 import { setInitialAdminPassword, updateAdminUserPassword } from '@/modules/admin/api/user'
+import { platformAttention } from '@/modules/admin/api/order'
 import { resetAdminPassword, sendAdminVerifyCode } from '@/modules/admin/api'
 import { DEFAULT_PHONE_DIAL, PHONE_DIAL_OPTIONS, joinPhone, splitPhone } from '@/utils/phone-dial';
 
@@ -497,10 +498,101 @@ watch(
   { immediate: true },
 );
 
-onMounted(() => window.addEventListener('resize', handleViewportResize, { passive: true }));
+type OrderAttentionNotice = {
+  eventId?: number | null
+  orderId?: number | null
+  orderNo?: string
+  productName?: string
+  kind?: string
+  phase?: string | null
+  seqNo?: number | null
+  titleI18n?: Record<string, string>
+}
+const seenAttention = new Set<string>()
+const attentionHandles: Array<{ close: () => void }> = []
+let attentionTimer = 0
+const attentionKey = (item: OrderAttentionNotice) =>
+  item.eventId
+    ? `event:${item.eventId}`
+    : `${item.orderId}:${item.kind || ''}:${item.seqNo ?? ''}:${item.phase || ''}`
+const attentionText = (item: OrderAttentionNotice) => {
+  const language = locale.value === 'en' ? 'en' : 'zh'
+  const titled = item.titleI18n?.[language] || item.titleI18n?.zh || item.titleI18n?.en
+  if (titled) return titled
+  const seq = item.seqNo
+  if (item.kind === 'cancel') {
+    return seq
+      ? t('admin.orders.table.attentionCancel', { seq })
+      : t('admin.orders.table.attentionCancelPlain')
+  }
+  if (item.kind === 'reschedule') return t('admin.orders.table.attentionReschedule')
+  if (item.kind === 'package_rebook') return t('admin.orders.table.attentionPackageRebook')
+  if (item.kind === 'supplier_reject') return t('admin.orders.table.attentionSupplierReject')
+  if (item.kind === 'addon_paid') return t('admin.orders.table.attentionAddonPaid')
+  if (item.kind === 'refund') {
+    if (item.phase === 'succeeded') return t('admin.orders.table.attentionRefundSucceeded')
+    if (item.phase === 'rejected') return t('admin.orders.table.attentionRefundRejected')
+    if (item.phase === 'failed') return t('admin.orders.table.attentionRefundFailed')
+    return t('admin.orders.table.attentionRefundPending')
+  }
+  if (item.kind === 'status' && item.phase === '2') return t('admin.orders.table.attentionStatusCompleted')
+  if (item.kind === 'status') return t('admin.orders.table.attentionStatus')
+  return t('admin.orders.table.attentionTitle')
+}
+const openAttentionOrder = (item: OrderAttentionNotice) => {
+  if (!item.orderId) return
+  router.push({
+    name: 'admin-orders',
+    query: {
+      attentionOrderId: String(item.orderId),
+      attentionOrderNo: item.orderNo || '',
+      attentionKind: item.kind || '',
+    },
+  })
+}
+const showAttention = (item: OrderAttentionNotice) => {
+  const handle = ElNotification({
+    title: t('admin.orders.table.attentionPopupTitle'),
+    message: [attentionText(item), item.productName || item.orderNo, t('admin.orders.table.attentionPopupOpen')]
+      .filter(Boolean)
+      .join('\n'),
+    position: 'top-right',
+    duration: 0,
+    offset: 72,
+    customClass: 'order-attention-notification',
+    onClick: () => {
+      handle.close()
+      openAttentionOrder(item)
+    },
+  })
+  attentionHandles.push(handle)
+  while (attentionHandles.length > 3) attentionHandles.shift()?.close()
+}
+const pollAttention = async () => {
+  if (isSupplierPortal.value || isStaffOrdersWorkspace.value) return
+  try {
+    const response = await platformAttention()
+    const body = response?.data?.data ?? response?.data ?? response
+    const list: OrderAttentionNotice[] = Array.isArray(body) ? body : []
+    const fresh = list.filter((item) => item?.orderId && !seenAttention.has(attentionKey(item)))
+    list.forEach((item) => {
+      if (item?.orderId) seenAttention.add(attentionKey(item))
+    })
+    fresh.slice(0, 3).forEach(showAttention)
+  } catch {
+    // A failed notice check should not interrupt the rest of the console.
+  }
+}
+onMounted(() => {
+  window.addEventListener('resize', handleViewportResize, { passive: true })
+  void pollAttention()
+  attentionTimer = window.setInterval(() => void pollAttention(), 15000)
+});
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleViewportResize);
   window.clearInterval(passwordCodeTimer);
+  window.clearInterval(attentionTimer);
+  attentionHandles.splice(0).forEach((handle) => handle.close());
 });
 
 const handleSelect = (path: string) => {
@@ -1640,5 +1732,11 @@ syncPasswordGate();
   margin: 0 0 16px;
   color: #5c6b7a;
   line-height: 1.55;
+}
+.order-attention-notification {
+  cursor: pointer;
+}
+.order-attention-notification .el-notification__content {
+  white-space: pre-line;
 }
 </style>

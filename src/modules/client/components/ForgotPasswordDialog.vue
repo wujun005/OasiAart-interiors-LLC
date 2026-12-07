@@ -22,18 +22,42 @@
         <p class="forgot-password-dialog__intro">{{ copy.intro }}</p>
 
         <form class="forgot-password-dialog__form" @submit.prevent="submitReset">
+          <div class="forgot-password-dialog__methods" role="group" :aria-label="t('client.login.verification.methodsLabel')">
+            <button type="button" :aria-pressed="channel === 'email'" :disabled="submitting" @click="chooseChannel('email')">
+              {{ t('client.login.verification.emailTab') }}
+            </button>
+            <button type="button" :aria-pressed="channel === 'phone'" :disabled="submitting" @click="chooseChannel('phone')">
+              {{ t('client.login.verification.whatsappTab') }}
+            </button>
+          </div>
           <label>
-            <span>{{ copy.account }}</span>
+            <span>{{ channel === 'email' ? t('client.login.verification.emailLabel') : t('client.login.register.phoneLabel') }}</span>
             <input
-              v-model.trim="form.account"
-              type="text"
+              ref="accountInput"
+              v-model.trim="accountValue"
+              :type="channel === 'email' ? 'email' : 'tel'"
               dir="ltr"
-              autocomplete="username"
-              :placeholder="copy.accountPlaceholder"
+              :autocomplete="channel === 'email' ? 'email' : 'tel'"
+              :placeholder="channel === 'email' ? 'name@example.com' : '+971…'"
             />
           </label>
+          <EmailDomainSuggestions
+            v-if="channel === 'email'"
+            :value="form.email"
+            @select="selectEmailSuggestion"
+          />
+          <div v-if="emailHint" class="forgot-password-dialog__notice is-action" role="status">
+            <strong>{{ t('client.login.verification.unavailableTitle') }}</strong>
+            <p>{{ emailHint }}</p>
+            <button type="button" @click="chooseChannel('email')">
+              {{ t('client.login.verification.useEmailCode') }}
+            </button>
+          </div>
+          <p v-else class="forgot-password-dialog__notice">
+            {{ t('client.login.verification.phoneCodeRequirement') }}
+          </p>
 
-          <label>
+          <label v-if="!emailHint">
             <span>{{ copy.code }}</span>
             <div class="forgot-password-dialog__code-row">
               <input
@@ -88,7 +112,7 @@
             <button type="button" class="is-secondary" @click="closeDialog">
               {{ copy.cancel }}
             </button>
-            <button type="submit" class="is-primary" :disabled="submitting">
+            <button v-if="!emailHint" type="submit" class="is-primary" :disabled="submitting">
               {{ submitting ? copy.submitting : copy.submit }}
             </button>
           </div>
@@ -99,14 +123,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import {
   resetPasswordByEmail,
   resetPasswordByPhone,
   sendCode,
 } from "@/modules/client/api/login"
-import { preferEmailErrorCode, preferEmailMessage } from "@/modules/client/utils/verificationChannel"
+import EmailDomainSuggestions from "@/modules/client/components/EmailDomainSuggestions.vue"
+import { emailVerificationFallback, knownEmailVerificationFallback } from "@/modules/client/utils/verificationChannel"
 
 const props = withDefaults(
   defineProps<{
@@ -123,10 +148,13 @@ const emit = defineEmits<{
   (event: "success"): void
 }>()
 
-const { locale } = useI18n({ useScope: "global" })
+const { t, locale } = useI18n({ useScope: "global" })
 const titleId = `forgot-password-title-${Math.random().toString(36).slice(2)}`
+const channel = ref<"email" | "phone">("email")
+const accountInput = ref<HTMLInputElement | null>(null)
 const form = reactive({
-  account: "",
+  email: "",
+  phone: "",
   verifyCode: "",
   newPassword: "",
   confirmPassword: "",
@@ -136,15 +164,30 @@ const submitting = ref(false)
 const countdown = ref(0)
 const statusMessage = ref("")
 const errorMessage = ref("")
+const latestFallbackMessage = ref("")
 let countdownTimer: number | null = null
+let codeRequest = 0
+
+const accountValue = computed({
+  get: () => form[channel.value],
+  set: (value: string) => { form[channel.value] = value },
+})
+const normalizedAccount = computed(() => {
+  const value = accountValue.value.trim()
+  return channel.value === "email" ? value.toLowerCase() : value.replace(/[\s()-]/g, "")
+})
+const emailHint = computed(() => {
+  if (channel.value !== "phone") return ""
+  if (latestFallbackMessage.value) return latestFallbackMessage.value
+  const known = knownEmailVerificationFallback(normalizedAccount.value, String(locale.value))
+  return known ? known.message || t("client.login.password.preferEmail") : ""
+})
 
 const copy = computed(() =>
   locale.value.startsWith("ar")
     ? {
         title: "نسيت كلمة المرور",
-        intro: "استلم رمز التحقق عبر البريد الإلكتروني أو الهاتف المرتبط بحسابك، ثم عيّن كلمة مرور جديدة.",
-        account: "البريد الإلكتروني أو رقم الهاتف",
-        accountPlaceholder: "name@example.com أو ‎+971…",
+        intro: "استخدم البريد الإلكتروني المرتبط بحسابك لاستلام رمز وإعادة تعيين كلمة المرور.",
         code: "رمز التحقق",
         codePlaceholder: "أدخل الرمز المكوّن من 6 أرقام",
         newPassword: "كلمة المرور الجديدة",
@@ -155,7 +198,6 @@ const copy = computed(() =>
         sendingCode: "جارٍ الإرسال…",
         resendIn: (seconds: number) => `إعادة الإرسال خلال ${seconds} ث`,
         codeSent: "تم إرسال رمز التحقق. يرجى مراجعة رسائلك.",
-        preferEmail: "هذا الرقم غير مسجّل على WhatsApp. يمكنك استخدام البريد الإلكتروني لاستلام رمز التحقق وتسجيل الدخول.",
         invalidAccount: "أدخل بريداً إلكترونياً صالحاً أو رقماً دولياً مثل ‎+971501234567.",
         invalidCode: "أدخل رمز التحقق المكوّن من 6 أرقام.",
         passwordRequired: "يجب أن تتكون كلمة المرور الجديدة من 6 أحرف على الأقل.",
@@ -169,9 +211,7 @@ const copy = computed(() =>
     : locale.value === "zh"
     ? {
         title: "忘记密码",
-        intro: "使用账户绑定的邮箱或手机接收验证码，然后设置新密码。",
-        account: "邮箱或手机号码",
-        accountPlaceholder: "name@example.com 或 +971…",
+        intro: "建议使用账户绑定的邮箱接收验证码，再设置新密码。",
         code: "验证码",
         codePlaceholder: "请输入 6 位验证码",
         newPassword: "新密码",
@@ -182,7 +222,6 @@ const copy = computed(() =>
         sendingCode: "发送中…",
         resendIn: (seconds: number) => `${seconds} 秒后重发`,
         codeSent: "验证码已发送，请注意查收。",
-        preferEmail: "由于手机号没有注册过 WhatsApp，可以使用邮箱接收验证码登录",
         invalidAccount: "请输入有效的邮箱或带国际区号的手机号码，例如 +971501234567。",
         invalidCode: "请输入 6 位数字验证码。",
         passwordRequired: "新密码至少需要 6 个字符。",
@@ -195,9 +234,7 @@ const copy = computed(() =>
       }
     : {
         title: "Forgot password",
-        intro: "Receive a verification code using your account email or phone, then set a new password.",
-        account: "Email or phone number",
-        accountPlaceholder: "name@example.com or +971…",
+        intro: "Use the email address on your account to receive a code and reset your password.",
         code: "Verification code",
         codePlaceholder: "Enter the 6-digit code",
         newPassword: "New password",
@@ -208,7 +245,6 @@ const copy = computed(() =>
         sendingCode: "Sending…",
         resendIn: (seconds: number) => `Resend in ${seconds}s`,
         codeSent: "Verification code sent. Please check your messages.",
-        preferEmail: "This phone number is not registered on WhatsApp. You can use email to receive the verification code and sign in.",
         invalidAccount: "Enter a valid email or an international phone number such as +971501234567.",
         invalidCode: "Enter the 6-digit verification code.",
         passwordRequired: "The new password must contain at least 6 characters.",
@@ -227,13 +263,8 @@ const codeButtonText = computed(() => {
   return copy.value.getCode
 })
 
-const normalizeAccount = () => {
-  const value = form.account.trim()
-  return value.includes("@") ? value.toLowerCase() : value.replace(/[\s-]/g, "")
-}
-
 const isValidAccount = (value: string) =>
-  value.includes("@")
+  channel.value === "email"
     ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
     : /^\+[1-9]\d{7,14}$/.test(value)
 
@@ -242,6 +273,7 @@ const stopCountdown = () => {
     window.clearInterval(countdownTimer)
     countdownTimer = null
   }
+  countdown.value = 0
 }
 
 const startCountdown = () => {
@@ -250,23 +282,45 @@ const startCountdown = () => {
   countdownTimer = window.setInterval(() => {
     countdown.value -= 1
     if (countdown.value <= 0) {
-      countdown.value = 0
       stopCountdown()
     }
   }, 1000)
 }
 
-const resetState = () => {
-  form.account = props.initialAccount.trim()
-  form.verifyCode = ""
-  form.newPassword = ""
-  form.confirmPassword = ""
+const resetVerification = () => {
+  codeRequest += 1
   sendingCode.value = false
-  submitting.value = false
-  countdown.value = 0
+  form.verifyCode = ""
   statusMessage.value = ""
   errorMessage.value = ""
+  latestFallbackMessage.value = ""
   stopCountdown()
+}
+
+const prefillAccount = (value: string) => {
+  if (value.includes("@")) form.email = value.trim()
+  else form.phone = value.trim()
+}
+
+const resetState = () => {
+  channel.value = "email"
+  form.email = ""
+  form.phone = ""
+  prefillAccount(props.initialAccount)
+  form.newPassword = ""
+  form.confirmPassword = ""
+  submitting.value = false
+  resetVerification()
+}
+
+const chooseChannel = (value: "email" | "phone") => {
+  channel.value = value
+  void nextTick(() => accountInput.value?.focus())
+}
+
+const selectEmailSuggestion = (address: string) => {
+  form.email = address
+  void nextTick(() => accountInput.value?.focus())
 }
 
 const closeDialog = () => {
@@ -275,35 +329,45 @@ const closeDialog = () => {
 }
 
 const requestCode = async () => {
-  const account = normalizeAccount()
+  if (sendingCode.value || countdown.value > 0 || emailHint.value) return
+  const account = normalizedAccount.value
   errorMessage.value = ""
   statusMessage.value = ""
   if (!isValidAccount(account)) {
     errorMessage.value = copy.value.invalidAccount
     return
   }
+  const isEmail = channel.value === "email"
+  const request = ++codeRequest
+  const requestLocale = String(locale.value)
+  const showFallback = (result: unknown) => {
+    if (isEmail) return false
+    const fallback = emailVerificationFallback(result, requestLocale, account)
+    if (!fallback) return false
+    if (request === codeRequest) {
+      form.verifyCode = ""
+      stopCountdown()
+      latestFallbackMessage.value = fallback.message || t("client.login.password.preferEmail")
+    }
+    return true
+  }
   sendingCode.value = true
   try {
-    await sendCode({ phoneOrEmail: account })
-    form.account = account
-    statusMessage.value = copy.value.codeSent
+    const result = await sendCode({ phoneOrEmail: account })
+    if (showFallback(result) || request !== codeRequest) return
+    statusMessage.value = isEmail ? t("client.login.verification.emailCodeSent") : copy.value.codeSent
     startCountdown()
   } catch (error: any) {
-    if (preferEmailErrorCode(error) && !account.includes("@")) {
-      form.account = ""
-      form.verifyCode = ""
-      countdown.value = 0
-      stopCountdown()
-    }
-    errorMessage.value = preferEmailMessage(error, String(locale.value))
-      || (preferEmailErrorCode(error) ? copy.value.preferEmail : (error?.message || copy.value.failed))
+    if (showFallback(error) || request !== codeRequest) return
+    errorMessage.value = error?.message || copy.value.failed
   } finally {
-    sendingCode.value = false
+    if (request === codeRequest) sendingCode.value = false
   }
 }
 
 const submitReset = async () => {
-  const account = normalizeAccount()
+  if (submitting.value || emailHint.value) return
+  const account = normalizedAccount.value
   const verifyCode = form.verifyCode.trim()
   const newPassword = form.newPassword
   errorMessage.value = ""
@@ -327,7 +391,7 @@ const submitReset = async () => {
 
   submitting.value = true
   try {
-    if (account.includes("@")) {
+    if (channel.value === "email") {
       await resetPasswordByEmail({ email: account, verifyCode, newPassword })
     } else {
       await resetPasswordByPhone({ phone: account, verifyCode, newPassword })
@@ -345,20 +409,22 @@ watch(
   () => props.modelValue,
   (visible) => {
     if (visible) resetState()
-    else stopCountdown()
+    else resetVerification()
   },
+  { immediate: true },
 )
 
 watch(
   () => props.initialAccount,
   (value) => {
     if (props.modelValue && !form.verifyCode && !form.newPassword) {
-      form.account = value.trim()
+      prefillAccount(value)
     }
   },
 )
 
-onBeforeUnmount(stopCountdown)
+watch([channel, normalizedAccount], resetVerification, { flush: "sync" })
+onBeforeUnmount(resetVerification)
 </script>
 
 <style scoped>
@@ -424,6 +490,60 @@ onBeforeUnmount(stopCountdown)
   line-height: 1.55;
 }
 
+.forgot-password-dialog__notice {
+  margin: 0;
+  padding: .75rem;
+  border-radius: .625rem;
+  background: #f6f3ee;
+  color: #394251;
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+.forgot-password-dialog__notice p {
+  margin: 0;
+}
+
+.forgot-password-dialog__notice.is-action {
+  display: grid;
+  gap: .5rem;
+  border: 1px solid #e9dec8;
+  background: #f8f2e8;
+  color: #0b1c30;
+}
+
+.forgot-password-dialog__notice.is-action strong {
+  font-size: 1rem;
+}
+
+.forgot-password-dialog__methods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .125rem;
+  padding: .1875rem;
+  border: 1px solid #e3dccf;
+  border-radius: .75rem;
+  background: #f6f3ee;
+}
+
+.forgot-password-dialog__notice button,
+.forgot-password-dialog__methods button {
+  min-height: 2.75rem;
+  padding: .375rem .5rem;
+  border: 0;
+  border-radius: .5625rem;
+  background: transparent;
+  color: #0b1c30;
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.forgot-password-dialog__notice button,
+.forgot-password-dialog__methods button[aria-pressed="true"] {
+  background: #0b1c30;
+  color: #fff;
+}
 .forgot-password-dialog__form,
 .forgot-password-dialog__form label {
   display: flex;

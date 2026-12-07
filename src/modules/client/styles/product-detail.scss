@@ -69,6 +69,25 @@
   align-items: start;
 }
 
+.product-detail-layout--service {
+  grid-template-areas:
+    "gallery booking"
+    "details booking";
+  grid-template-rows: auto 1fr;
+}
+
+.product-detail-layout--service > .product-main {
+  grid-area: gallery;
+}
+
+.product-detail-layout--service > .booking-side {
+  grid-area: booking;
+}
+
+.product-detail-layout--service > .product-detail-tabs {
+  grid-area: details;
+}
+
 .product-main {
   min-width: 0;
   display: flex;
@@ -695,6 +714,23 @@
   top: 88px;
   max-height: calc(100dvh - 110px);
   padding-right: 0;
+}
+
+.booking-card__quote-message {
+  margin: 0 0 0.5rem;
+  color: var(--hourx-client-muted);
+  font-size: var(--hourx-client-size-label);
+}
+
+.booking-card__quote-message button {
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--hourx-client-text);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 .booking-card {
@@ -1349,6 +1385,11 @@
 @media (max-width: 1024px) {
   .product-detail-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .product-detail-layout--service {
+    grid-template-areas: "gallery" "booking" "details";
+    grid-template-rows: auto;
   }
 
   .booking-side {

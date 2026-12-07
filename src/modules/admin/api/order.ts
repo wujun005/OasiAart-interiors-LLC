@@ -71,6 +71,10 @@ export type OrderExportPayload = {
   orderIds?: number[];
 };
 
+export function platformAttention() {
+  return http.get('/api/orderHeader/attention');
+}
+
 // 订单 /api/orderHeader/page
 export function page(payload: any) {
   return http.post('/api/orderHeader/page', payload);
@@ -150,8 +154,9 @@ export function fulfillableSuppliers(orderId: number) {
 
 export function assignFulfillableSupplier(payload: {
   orderId: number;
-  supplierId: number;
   fulfillmentId?: number;
+  supplierId?: number;
+  supplierIds?: number[];
 }) {
   return http.post('/api/orderHeader/assignFulfillableSupplier', payload);
 }

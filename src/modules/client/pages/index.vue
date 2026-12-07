@@ -1,7 +1,6 @@
 <template>
   <div id="home" class="home-page">
     <HomeHero @select="selectHomeBanner" />
-    <WebsitePromotions />
 
     <button
       class="contact-card"
@@ -70,6 +69,8 @@
         </button>
       </div>
     </section>
+
+    <WebsitePromotions />
 
     <div id="packages">
       <PackageShowcase />

@@ -54,20 +54,15 @@ export interface PackageOrderSnapshotItem extends PackageOrderItemRecord {
   specs?: PackageOrderItemRecord['specI18n'];
 }
 
-export interface SupplierFulfillmentProgress {
+export interface FulfillmentProgress {
   serviceStatus?: number | string | null;
-  serviceStatusI18n?: Record<string, string>;
+  serviceStarted?: boolean;
   departTime?: string | null;
   arriveTime?: string | null;
   completeTime?: string | null;
 }
 
-export interface PackageFulfillmentSupplier extends SupplierFulfillmentProgress {
-  supplierId?: number | string;
-  supplierName?: string;
-}
-
-export interface PackageFulfillmentRecord extends SupplierFulfillmentProgress {
+export interface PackageFulfillmentRecord extends FulfillmentProgress {
   fulfillmentNo?: string;
   seqNo?: number | string;
   skuId?: number | string;
@@ -87,12 +82,9 @@ export interface PackageFulfillmentRecord extends SupplierFulfillmentProgress {
   phone?: string;
   email?: string;
   remark?: string;
-  supplierName?: string;
-  suppliers?: PackageFulfillmentSupplier[];
+  suppliers?: FulfillmentProgress[];
   scheduleStatus?: number | string;
-  scheduleStatusI18n?: Record<string, string>;
   cancelTime?: string;
-  cancelReason?: string;
 }
 
 const packageOrderDetailFields = [
@@ -208,8 +200,6 @@ export interface OrderListRecord {
   community?: string;
   remark?: string;
   additionalNotes?: string;
-  cancelReason?: string;
-  cancellationReason?: string;
   serviceDateTime?: string;
   serviceTimeDisplay?: string;
   paymentMethod?: string;
@@ -226,19 +216,11 @@ export interface OrderListRecord {
   teamAssigned?: boolean;
   supplierAssigned?: boolean;
   supplierServiceStatus?: number | string | null;
-  supplierServiceStatusI18n?: Record<string, string>;
+  serviceStarted?: boolean;
   supplierDepartTime?: string | null;
   supplierArriveTime?: string | null;
   supplierCompleteTime?: string | null;
   bookingFulfilmentStatus?: "arranging" | "awaiting_acceptance" | "confirmed" | "unable_to_fulfil" | null;
-  supplierId?: number | string;
-  supplierName?: string;
-  supplierNameI18n?: Record<string, string>;
-  supplier?: {
-    id?: number | string;
-    name?: string;
-    supplierName?: string;
-  };
   specSelections?: Array<{
     specTypeId?: number | string;
     specValueId?: number | string;

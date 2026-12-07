@@ -229,6 +229,16 @@
                   </ol>
                 </div>
                 <div class="client-order-detail__visit-actions">
+                  <p
+                    v-if="packagePreviousVisitOpen && packageBookableServices.length"
+                    class="client-order-detail__visit-count"
+                  >
+                    {{ orderCopy(
+                      "Finish the current visit before booking the next one.",
+                      "上一次预约完成后，才能预约下一次。",
+                      "أكمل الزيارة الحالية قبل حجز الزيارة التالية.",
+                    ) }}
+                  </p>
                   <button
                     v-if="canBookPackageVisit && !showNextVisitInActions"
                     type="button"
@@ -319,36 +329,11 @@
                         <strong>{{ visit.contactText }}</strong>
                       </p>
                     </div>
-                    <div v-if="visit.supplierName && !visit.suppliers.length">
-                      <span aria-hidden="true">◇</span>
-                      <p>
-                        <small>{{
-                          locale.startsWith('ar') ? "مقدم الخدمة" : locale.startsWith("zh") ? "服务商" : "Service provider"
-                        }}</small>
-                        <strong>{{ visit.supplierName }}</strong>
-                      </p>
-                    </div>
                   </div>
 
-                  <div v-if="visit.suppliers.length" class="client-order-detail__visit-providers">
-                    <h4>{{ orderCopy("Service providers", "服务商", "مقدمو الخدمة") }}</h4>
-                    <ul>
-                      <li v-for="supplier in visit.suppliers" :key="supplier.id">
-                        <div>
-                          <strong>{{ supplier.name }}</strong>
-                          <span v-if="supplier.status">{{ supplier.status }}</span>
-                        </div>
-                        <dl v-if="supplier.milestones.length" class="client-order-detail__visit-times">
-                          <div v-for="step in supplier.milestones" :key="step.stage">
-                            <dt>{{ step.label }}</dt><dd>{{ step.time }}</dd>
-                          </div>
-                        </dl>
-                      </li>
-                    </ul>
-                  </div>
-                  <dl v-else-if="visit.milestones.length" class="client-order-detail__visit-times">
-                    <div v-for="step in visit.milestones" :key="step.stage">
-                      <dt>{{ step.label }}</dt><dd>{{ step.time }}</dd>
+                  <dl v-if="visit.completedAtText" class="client-order-detail__visit-times">
+                    <div>
+                      <dt>{{ customerServiceStageLabel(2, locale) }}</dt><dd>{{ visit.completedAtText }}</dd>
                     </div>
                   </dl>
 
@@ -357,11 +342,11 @@
                     {{ visit.remark }}
                   </p>
                   <p
-                    v-if="visit.cancelDetail"
+                    v-if="visit.cancelTimeText"
                     class="client-order-detail__fulfillment-note is-cancelled"
                   >
                     <b>{{ locale.startsWith('ar') ? "الإلغاء" : locale.startsWith("zh") ? "取消信息" : "Cancellation" }}</b>
-                    {{ visit.cancelDetail }}
+                    {{ visit.cancelTimeText }}
                   </p>
                   <div v-if="visit.canReschedule || visit.canCancel" class="client-order-detail__visit-actions">
                     <button v-if="visit.canReschedule" type="button" @click="openVisitReschedule(visit)">
@@ -872,6 +857,7 @@
       @click.self="closeCancellation"
     >
       <CancellationModalContent
+        :allow-reschedule="canRescheduleRegularOrder"
         :locale="locale"
         :reasons="cancelReasonOptions"
         :reason="cancelForm.reason"
@@ -1130,23 +1116,24 @@ import {
   reschedulePackageFulfillment,
   review,
   type ClientAddressRecord,
+  type FulfillmentProgress,
   type OrderListRecord,
   type OrderRefundCheckResult,
   type RefundReasonRecord,
-  type SupplierFulfillmentProgress,
 } from "@/modules/client/api"
 import { useCart } from "@/modules/client/composables/useCart"
 import H5BookingRescheduleSheet from "@/modules/h5/components/H5BookingRescheduleSheet.vue"
 import { normalizeRichTextHtml } from "@/modules/client/utils/richText"
 import { loadPackageBookingTimes } from "@/modules/client/utils/package-booking-times"
 import { buildPackageVisitProgress } from "@/modules/client/utils/package-visit-progress"
-import { customerPackageVisits, packageVisitHasStarted, serviceHasStarted, serviceStage, serviceStages, type ServiceStage } from "@/modules/client/utils/customer-fulfillment"
+import { customerOrderServiceProgress, customerPackageExpired, customerPackageVisits, customerServiceStageLabel, packageVisitHasStarted, serviceHasStarted, serviceStage, serviceStages } from "@/modules/client/utils/customer-fulfillment"
 import { canAddPaidOrderAddons } from "@/modules/client/utils/order-addons"
 import {
   formatCreatedAt,
   formatServiceSchedule,
 } from "@/modules/client/utils/order-date-time"
 import {
+  customerCancellationReasonOptions,
   customerOrderStatus,
   formatContactName,
   localizeOrderText,
@@ -1222,56 +1209,8 @@ type AvailableTimeRecord = {
 
 const i18nText = (map?: Record<string, string>, fallback = ""): string =>
   pickContentText(map, locale.value, fallback)
-const fallbackRefundReasons: RefundReasonRecord[] = [
-  {
-    code: "PLANS_CHANGED",
-    nameI18n: {
-      zh: "计划有变 / 不再需要",
-      en: "Change of plans / no longer needed",
-    },
-    remarkRequired: false,
-  },
-  {
-    code: "CHANGE_DATE_OR_TIME",
-    nameI18n: {
-      zh: "预约了错误的日期或时间",
-      en: "Booked the wrong date or time",
-    },
-    remarkRequired: false,
-  },
-  {
-    code: "SERVICE_PROVIDER_CONCERN",
-    nameI18n: { zh: "已选择其他服务商", en: "Found another provider" },
-    remarkRequired: false,
-  },
-  {
-    code: "PRICE_CONCERN",
-    nameI18n: { zh: "价格高于预期", en: "Price is higher than expected" },
-    remarkRequired: false,
-  },
-  {
-    code: "SERVICE_TIME_NO_LONGER_WORKS",
-    nameI18n: {
-      zh: "所选时间不再合适",
-      en: "Selected time no longer works",
-    },
-    remarkRequired: false,
-  },
-  {
-    code: "OTHER",
-    nameI18n: { zh: "其他", en: "Other" },
-    remarkRequired: true,
-  },
-]
 const cancelReasonOptions = computed(() =>
-  (refundReasonRecords.value.length
-    ? refundReasonRecords.value
-    : fallbackRefundReasons
-  ).map((item) => ({
-    value: item.code,
-    label: i18nText(item.nameI18n, item.code),
-    remarkRequired: item.remarkRequired,
-  })),
+  customerCancellationReasonOptions(refundReasonRecords.value, locale.value),
 )
 const selectedCancelReason = computed(() =>
   cancelReasonOptions.value.find((item) => item.value === cancelForm.reason),
@@ -1331,25 +1270,28 @@ const singlePackageService = computed(() => {
   return items.length === 1 && items[0].name === serviceTitle.value ? items[0] : null
 })
 const packageVisits = computed(() => customerPackageVisits(order.value))
-const serviceStageLabel = (stage: ServiceStage) => {
-  switch (stage) {
-    case 0: return orderCopy("Not started", "未开始", "لم تبدأ")
-    case 4: return orderCopy("Accepted", "已接单", "تم القبول")
-    case 3: return orderCopy("On the way", "已出发", "في الطريق")
-    case 1: return orderCopy("Arrived", "已到达", "وصل")
-    case 2: return orderCopy("Completed", "已完成", "مكتمل")
-  }
+const recordedTime = (value: unknown) => {
+  if (typeof value !== "string") return null
+  const text = value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/i.test(text)) return null
+  const iso = text.replace(" ", "T")
+  const timestamp = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}+04:00`)
+  return Number.isFinite(timestamp) ? { text, timestamp } : null
 }
-const serviceMilestones = (progress: SupplierFulfillmentProgress) => {
-  const milestones = [
-    { stage: 3 as const, raw: progress.departTime },
-    { stage: 1 as const, raw: progress.arriveTime },
-    { stage: 2 as const, raw: progress.completeTime },
-  ]
-  return milestones.flatMap(({ stage, raw }) => {
-    const time = typeof raw === "string" ? raw.trim() : ""
-    return time ? [{ stage, label: serviceStageLabel(stage), time: formatCreatedAt(time, locale.value, "") }] : []
-  })
+const serviceCompletionTime = (progress: FulfillmentProgress, legacyProgress: FulfillmentProgress[] = []) => {
+  let time = recordedTime(progress.completeTime)
+  if (!time && serviceStage(progress.serviceStatus) === 2) {
+    // Legacy responses omit the visit completion time. Use the last
+    // assignment completion only when every assignment has a completion time.
+    for (const item of legacyProgress) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return ""
+      const memberStage = serviceStage(item.serviceStatus)
+      const memberTime = recordedTime(item.completeTime)
+      if (!memberTime || (memberStage !== undefined && memberStage !== 2)) return ""
+      if (!time || memberTime.timestamp > time.timestamp) time = memberTime
+    }
+  }
+  return time ? formatCreatedAt(time.text, locale.value, "") : ""
 }
 const packageFulfillmentViews = computed(() =>
   packageVisits.value.map((item, index) => {
@@ -1360,8 +1302,6 @@ const packageFulfillmentViews = computed(() =>
     const timeMatch = /(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/.exec(scheduleSource)
     const scheduleStatus = Number(item.scheduleStatus)
     const serviceStatus = serviceStage(item.serviceStatus)
-    const scheduleStatusText = i18nText(item.scheduleStatusI18n)
-    const serviceStatusText = i18nText(item.serviceStatusI18n)
     const rawSchedule =
       String(item.serviceDateTime || "").trim() ||
       String(item.serviceTimeDisplay || "").trim() ||
@@ -1377,7 +1317,7 @@ const packageFulfillmentViews = computed(() =>
       .join(", ")
     const cancelled = scheduleStatus === 2
     const completed = !cancelled && serviceStatus === 2
-    const inProgress = !cancelled && [1, 3, 4].includes(serviceStatus)
+    const inProgress = !cancelled && (serviceStatus === 1 || serviceStatus === 3 || serviceStatus === 4)
     const scheduled = !cancelled && scheduleStatus === 1
     const contactName = [item.firstName, item.lastName]
       .map((value) => String(value || "").trim())
@@ -1387,35 +1327,8 @@ const packageFulfillmentViews = computed(() =>
       .map((value) => String(value || "").trim())
       .filter(Boolean)
       .join(" · ")
-    const serviceStatusFallback = serviceStatus === undefined ? "" : serviceStageLabel(serviceStatus)
-    const suppliers = (Array.isArray(item.suppliers) ? item.suppliers : []).flatMap((supplier, index) => {
-      if (!supplier || typeof supplier !== "object" || Array.isArray(supplier)) return []
-      const stage = serviceStage(supplier.serviceStatus)
-      const name = String(supplier.supplierName || "").trim()
-      const status = i18nText(supplier.serviceStatusI18n) || (stage === undefined ? "" : serviceStageLabel(stage))
-      const milestones = serviceMilestones(supplier)
-      if (!name && !status && !milestones.length) return []
-      return [{
-        id: `${supplier.supplierId ?? "supplier"}-${index}`,
-        name: name || orderCopy("Service provider", "服务商", "مقدم الخدمة"),
-        status,
-        milestones,
-      }]
-    })
-    const cancelDetail = cancelled
-      ? [
-          item.cancelTime
-            ? formatCreatedAt(
-                String(item.cancelTime),
-                locale.value,
-                String(item.cancelTime),
-              )
-            : "",
-          String(item.cancelReason || "").trim(),
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : ""
+    const legacyProgress = Array.isArray(item.suppliers) ? item.suppliers : []
+    const cancelTime = cancelled ? recordedTime(item.cancelTime) : null
 
     const fulfillmentNo = String(item.fulfillmentNo || "").trim()
     const visitNumber = packageVisitPlan.value.numberByFulfillment.get(index)
@@ -1437,13 +1350,12 @@ const packageFulfillmentViews = computed(() =>
         locale.value.startsWith('ar') ? "خدمة الباقة" : locale.value.startsWith("zh") ? "套餐服务" : "Package service",
       ),
       statusText: cancelled
-        ? scheduleStatusText || (locale.value.startsWith('ar') ? "ملغى" : locale.value.startsWith("zh") ? "已取消" : "Cancelled")
-        : completed || inProgress || (scheduled && serviceStatus === 0)
-          ? serviceStatusText || serviceStatusFallback
+        ? orderCopy("Cancelled", "已取消", "ملغى")
+        : serviceStatus !== undefined && (completed || inProgress || (scheduled && serviceStatus === 0))
+          ? customerServiceStageLabel(serviceStatus, locale.value)
           : scheduled
-            ? scheduleStatusText || (locale.value.startsWith('ar') ? "مجدول" : locale.value.startsWith("zh") ? "已预约" : "Scheduled")
-            : scheduleStatusText ||
-              (locale.value.startsWith('ar') ? "غير مجدول" : locale.value.startsWith("zh") ? "待预约" : "Not scheduled"),
+            ? orderCopy("Scheduled", "已预约", "مجدول")
+            : orderCopy("Not scheduled", "待预约", "غير مجدول"),
       statusTone: cancelled
         ? "cancelled"
         : completed
@@ -1466,11 +1378,9 @@ const packageFulfillmentViews = computed(() =>
         addressText ||
         (locale.value.startsWith('ar') ? "لم يُدخل عنوان الخدمة" : locale.value.startsWith("zh") ? "暂未填写服务地址" : "Service address not provided"),
       contactText,
-      supplierName: String(item.supplierName || "").trim(),
-      suppliers,
-      milestones: serviceMilestones(item),
+      completedAtText: serviceCompletionTime(item, legacyProgress),
       remark: String(item.remark || "").trim(),
-      cancelDetail,
+      cancelTimeText: cancelTime ? formatCreatedAt(cancelTime.text, locale.value, "") : "",
     }
   }),
 )
@@ -1482,12 +1392,7 @@ const packageVisitRemaining = (item: NonNullable<OrderListRecord["packageItems"]
   if (Number.isFinite(redeem) && Number.isFinite(occupied)) return Math.max(0, redeem - occupied)
   return Number.isFinite(redeem) ? redeem : 0
 }
-const packageExpired = computed(() => {
-  const raw = String(order.value?.validUntil || "").trim()
-  if (!raw) return false
-  const end = new Date(`${raw.slice(0, 10)}T23:59:59.999+04:00`)
-  return !Number.isNaN(end.getTime()) && end.getTime() < Date.now()
-})
+const packageExpired = computed(() => customerPackageExpired(order.value?.validUntil))
 const packageBookableServices = computed(() =>
   (order.value?.packageItems || [])
     .map((item, index) => {
@@ -1533,11 +1438,15 @@ const packageBookableServices = computed(() =>
     })
     .filter((item) => item.remaining > 0),
 )
+const packagePreviousVisitOpen = computed(() =>
+  packageVisits.value.some((visit) => Number(visit.scheduleStatus) === 1 && serviceStage(visit.serviceStatus) !== 2),
+)
 const packageCanSchedule = computed(
   () =>
     isPackageOrder.value &&
     rawStatus.value === 1 &&
     order.value?.canFulfill !== false &&
+    !packagePreviousVisitOpen.value &&
     !packageExpired.value &&
     packageBookableServices.value.length > 0,
 )
@@ -1567,7 +1476,14 @@ const packageVisitsHeading = computed(() => {
   return orderCopy("Package Visits", "套餐预约", "زيارات الباقة")
 })
 const packageVisitTotalText = computed(() => {
-  const total = packageVisitPlan.value.total
+  const { completed, total } = packageVisitPlan.value
+  if (completed > 0) {
+    return orderCopy(
+      `${completed} of ${total} ${total === 1 ? "visit" : "visits"} completed.`,
+      `已完成 ${completed} / ${total} 次上门。`,
+      `اكتمل ${completed} من أصل ${total} من زيارات الباقة.`,
+    )
+  }
   return orderCopy(
     `Your package includes ${total} ${total === 1 ? "visit" : "visits"}.`,
     `您的套餐包含 ${total} 次上门。`,
@@ -1834,31 +1750,17 @@ const progressStatus = computed(() => order.value
     )
   : null,
 )
-const regularService = computed<SupplierFulfillmentProgress>(() => ({
-  serviceStatus: order.value?.supplierServiceStatus,
-  serviceStatusI18n: order.value?.supplierServiceStatusI18n,
-  departTime: order.value?.supplierDepartTime,
-  arriveTime: order.value?.supplierArriveTime,
-  completeTime: order.value?.supplierCompleteTime,
-}))
-const serviceProgressStage = computed(() => {
-  const state = progressStatus.value?.state
-  if (isPackageOrder.value || !state || !["arranging", "awaiting_acceptance", "confirmed", "completed"].includes(state)) return undefined
-  return serviceStage(regularService.value.serviceStatus)
-})
-const statusText = computed(() => {
-  const stage = serviceProgressStage.value
-  if (stage !== undefined && stage !== 0) {
-    return i18nText(regularService.value.serviceStatusI18n) || serviceStageLabel(stage)
-  }
-  return progressStatus.value?.label ?? orderCopy("Unknown", "未知状态", "حالة غير معروفة")
-})
+const regularService = computed(() => customerOrderServiceProgress(order.value))
+const serviceProgressStage = computed(() => progressStatus.value?.stage)
+const statusText = computed(() => progressStatus.value?.label ?? orderCopy("Unknown", "未知状态", "حالة غير معروفة"))
 const statusTone = computed(() => {
   switch (progressStatus.value?.state) {
     case "completed":
+    case "package_completed":
     case "refunded": return "success"
     case "refund_failed": return "danger"
     case "cancelled":
+    case "package_expired":
     case "refund_not_issued": return "muted"
     case "unpaid":
     case "refunding":
@@ -1869,6 +1771,8 @@ const statusTone = computed(() => {
 const progressIndex = computed(() => {
   switch (progressStatus.value?.state) {
     case "completed":
+    case "package_completed":
+    case "package_expired":
     case "cancelled":
     case "refund_not_issued":
     case "refunded": return 2
@@ -1900,9 +1804,18 @@ const progressSteps = computed(() => {
       orderCopy("Closed", "流程结束", "أُغلق"),
     ]
   }
+  if (isPackageOrder.value) {
+    return [
+      firstStep,
+      orderCopy("Package in progress", "套餐进行中", "الباقة قيد التنفيذ"),
+      state === "package_expired" || state === "package_completed"
+        ? statusText.value
+        : orderCopy("Package complete", "套餐完成", "اكتمال الباقة"),
+    ]
+  }
   return [
     firstStep,
-    state === "unable_to_fulfil" || state === "package_active"
+    state === "unable_to_fulfil"
       ? statusText.value
       : orderCopy("Booking confirmed", "预订已确认", "تم تأكيد الحجز"),
     orderCopy("Service completed", "服务已完成", "اكتملت الخدمة"),
@@ -1910,10 +1823,10 @@ const progressSteps = computed(() => {
 })
 const serviceProgressSteps = computed(() => {
   if (serviceProgressStage.value === undefined) return []
-  const times = serviceMilestones(regularService.value)
+  const completedAtText = serviceCompletionTime(regularService.value)
   return serviceStages.map((stage) => ({
-    label: serviceStageLabel(stage),
-    time: times.find((event) => event.stage === stage)?.time || "",
+    label: customerServiceStageLabel(stage, locale.value),
+    time: stage === 2 ? completedAtText : "",
   }))
 })
 const displayedProgressSteps = computed(() => serviceProgressSteps.value.length
@@ -3589,27 +3502,6 @@ onMounted(async () => {
   display: grid;
   gap: 9px;
 }
-.client-order-detail__visit-providers {
-  margin-block-start: 14px;
-  color: var(--hourx-client-text);
-}
-.client-order-detail__visit-providers h4 {
-  margin: 0 0 6px;
-  font-size: 0.825rem;
-}
-.client-order-detail__visit-providers ul {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.client-order-detail__visit-providers li {
-  padding: 9px 11px;
-  border: 1px solid var(--hourx-client-border);
-  border-radius: 10px;
-}
-.client-order-detail__visit-providers li > div,
 .client-order-detail__visit-times > div {
   display: flex;
   flex-wrap: wrap;
@@ -3617,15 +3509,12 @@ onMounted(async () => {
   justify-content: space-between;
   gap: 4px 10px;
 }
-.client-order-detail__visit-providers li > div > span,
-.client-order-detail__visit-times {
-  color: var(--hourx-client-muted);
-  font-size: 0.75rem;
-}
 .client-order-detail__visit-times {
   display: grid;
   gap: 4px;
   margin: 8px 0 0;
+  color: var(--hourx-client-muted);
+  font-size: 0.75rem;
 }
 .client-order-detail__visit-times dd {
   margin: 0;

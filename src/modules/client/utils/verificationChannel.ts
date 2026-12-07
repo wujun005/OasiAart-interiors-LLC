@@ -1,44 +1,61 @@
 const PREFER_EMAIL = 'WHATSAPP_UNREACHABLE_PREFER_EMAIL';
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' ? value as Record<string, unknown> : null;
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
 }
 
-function channelBody(payload: unknown) {
+function text(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function readEmailFallback(payload: unknown) {
   const root = asRecord(payload);
-  const nested = asRecord(root?.data);
-  return nested ?? root;
+  const wrappedError = asRecord(root?.data);
+  const envelope = wrappedError?.errorCode === PREFER_EMAIL ? wrappedError : root;
+  const body = asRecord(envelope?.data);
+  const failed = envelope?.errorCode === PREFER_EMAIL || root?.code === PREFER_EMAIL;
+  if (!failed && !(envelope?.success === true && body?.preferEmail === true)) return null;
+
+  return {
+    // A normalized transport error may have a generated Error.message.
+    message: envelope?.errorCode === PREFER_EMAIL || envelope?.success === true
+      ? text(envelope.message) : '',
+    hintZh: text(body?.hintZh),
+    hintEn: text(body?.hintEn),
+    unreachable: failed || body?.whatsappReachable === false,
+  };
 }
 
-export function wantsEmailChannel(payload: unknown) {
-  return channelBody(payload)?.preferEmail === true;
+function preferredHint(fallback: NonNullable<ReturnType<typeof readEmailFallback>>, locale: string) {
+  return locale.toLowerCase().startsWith('zh') ? fallback.hintZh : fallback.hintEn;
 }
 
-export function preferEmailHint(payload: unknown, locale: string) {
-  const body = channelBody(payload);
-  if (body?.preferEmail !== true) return '';
-  const chinese = String(locale || '').startsWith('zh');
-  const hint = chinese ? body.hintZh : body.hintEn;
-  return typeof hint === 'string' ? hint.trim() : '';
+const phoneFallbacks = new Map<string, {
+  fallback: NonNullable<ReturnType<typeof readEmailFallback>>;
+  locale: string;
+}>();
+
+function phoneKey(phone: string) {
+  if (phone.includes('@')) return '';
+  const digits = phone.replace(/\D/g, '');
+  return /^\d{8,15}$/.test(digits) ? digits : '';
 }
 
-export function preferEmailErrorCode(error: unknown) {
-  const record = asRecord(error);
-  const direct = record?.code;
-  if (direct === PREFER_EMAIL) return true;
-  const data = asRecord(record?.data);
-  return data?.errorCode === PREFER_EMAIL;
+/** Use the same response contract for sign-in, registration and password reset. */
+export function emailVerificationFallback(payload: unknown, locale: string, phone = '') {
+  const fallback = readEmailFallback(payload);
+  if (!fallback) return null;
+  const key = phoneKey(phone);
+  if (key && fallback.unreachable) phoneFallbacks.set(key, { fallback, locale });
+  return { message: fallback.message || preferredHint(fallback, locale) };
 }
 
-/** 服务端 WHATSAPP_UNREACHABLE_PREFER_EMAIL 的提示。优先用 data.hint，其次用已按语言返回的 message。 */
-export function preferEmailMessage(error: unknown, locale: string) {
-  if (!preferEmailErrorCode(error)) return '';
-  const record = asRecord(error);
-  const envelope = asRecord(record?.data);
-  const body = asRecord(envelope?.data) ?? envelope;
-  const chinese = String(locale || '').startsWith('zh');
-  const hint = chinese ? body?.hintZh : body?.hintEn;
-  if (typeof hint === 'string' && hint.trim()) return hint.trim();
-  const message = typeof record?.message === 'string' ? record.message.trim() : '';
-  return message && message !== 'Request failed' ? message : '';
+/** The API has already advised email for this number during this app session. */
+export function knownEmailVerificationFallback(phone: string, locale: string) {
+  const known = phoneFallbacks.get(phoneKey(phone));
+  if (!known) return null;
+  return {
+    message: (known.locale === locale && known.fallback.message)
+      || preferredHint(known.fallback, locale) || known.fallback.message,
+  };
 }

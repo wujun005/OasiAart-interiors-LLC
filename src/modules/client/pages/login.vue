@@ -44,11 +44,8 @@
       <div class="auth-panel">
         <header class="auth-heading">
           <h1>
-            {{
-              isCodeLogin
-                ? t('client.login.password.codeTitle')
-                : t('client.login.password.title')
-            }}
+            {{ t(isEmailCodeLogin ? 'client.login.verification.emailTitle'
+              : isCodeLogin ? 'client.login.verification.whatsappTitle' : 'client.login.password.title') }}
           </h1>
           <p>
             {{ t('client.login.password.noAccount') }}
@@ -59,9 +56,19 @@
         </header>
 
         <form class="auth-form" @submit.prevent="submitLogin">
+          <div v-if="isCodeLogin" class="auth-method-tabs" role="group" :aria-label="t('client.login.verification.methodsLabel')">
+            <button type="button" :aria-pressed="loginMode === 'whatsapp'" @click="chooseLoginMode('whatsapp')">
+              <img :src="assetPhone" alt="" />
+              {{ t('client.login.verification.whatsappTab') }}
+            </button>
+            <button type="button" :aria-pressed="isEmailCodeLogin" @click="chooseLoginMode('email')">
+              <img :src="assetEmail" alt="" />
+              {{ t('client.login.verification.emailTab') }}
+            </button>
+          </div>
           <div class="auth-field">
             <label for="login-account">
-              {{ t(isCodeLogin ? 'client.login.password.phoneEmailLabel' : 'client.login.password.accountLabel') }}
+              {{ t(isEmailCodeLogin ? 'client.login.verification.emailLabel' : isCodeLogin ? 'client.login.register.phoneLabel' : 'client.login.password.accountLabel') }}
             </label>
             <div class="auth-account">
               <div v-if="!showEmailAccount" class="auth-prefix">
@@ -82,7 +89,27 @@
               <div class="auth-input">
                 <img :src="assetAccount" alt="" />
                 <input
+                  v-if="isEmailCodeLogin"
                   id="login-account"
+                  ref="accountInput"
+                  v-model.trim="form.email"
+                  type="email"
+                  autocomplete="email"
+                  :placeholder="t('client.login.register.emailPlaceholder')"
+                />
+                <input
+                  v-else-if="isCodeLogin"
+                  id="login-account"
+                  ref="accountInput"
+                  v-model.trim="form.whatsappPhone"
+                  type="tel"
+                  autocomplete="tel"
+                  :placeholder="t('client.login.register.phoneNumberPlaceholder')"
+                />
+                <input
+                  v-else
+                  id="login-account"
+                  ref="accountInput"
                   v-model.trim="form.account"
                   type="text"
                   autocomplete="username"
@@ -91,13 +118,27 @@
                 />
               </div>
             </div>
+            <EmailDomainSuggestions
+              v-if="showEmailAccount"
+              :value="isEmailCodeLogin ? form.email : form.account"
+              @select="selectEmailSuggestion"
+            />
           </div>
+
+          <div v-if="emailLoginHint" class="auth-note auth-note--action" role="status">
+            <strong>{{ t('client.login.verification.unavailableTitle') }}</strong>
+            <p>{{ emailLoginHint }}</p>
+            <button class="auth-submit auth-note__action" type="button" @click="chooseLoginMode('email')">
+              {{ t('client.login.verification.useEmailCode') }}
+            </button>
+          </div>
+          <p v-else-if="loginMode === 'whatsapp'" class="auth-note">{{ t('client.login.verification.phoneRequirement') }}</p>
 
           <div v-if="!isCodeLogin" class="auth-field">
             <div class="auth-field__header">
               <label for="login-password">{{ t('client.login.password.passwordLabel') }}</label>
               <span class="auth-forgot">
-                <button type="button" @click="toggleLoginMode">
+                <button type="button" @click="forgotPasswordVisible = true">
                   {{ t('client.login.password.forgotPassword') }}
                 </button>
               </span>
@@ -143,7 +184,7 @@
             </div>
           </div>
 
-          <label v-else class="auth-field">
+          <label v-else-if="!emailLoginHint" class="auth-field">
             <span>{{ t('client.login.password.codeLabel') }}</span>
             <div class="auth-code-row">
               <div class="auth-input">
@@ -152,6 +193,7 @@
                   v-model.trim="form.code"
                   type="text"
                   inputmode="numeric"
+                  autocomplete="one-time-code"
                   maxlength="8"
                   :placeholder="t('client.login.password.codeInputPlaceholder')"
                 />
@@ -167,25 +209,26 @@
             </div>
           </label>
 
-          <button class="auth-submit" type="submit" :disabled="submitting">
+          <button v-if="!emailLoginHint" class="auth-submit" type="submit" :disabled="submitting">
             {{ submitting ? t('client.login.password.submitting') : t('client.login.password.submit') }}
           </button>
 
-          <div class="auth-divider" aria-hidden="true">
+          <div v-if="!isCodeLogin" class="auth-divider" aria-hidden="true">
             <span>{{ t('client.login.password.separator') }}</span>
           </div>
 
-          <button class="auth-secondary" type="button" @click="toggleLoginMode">
-            {{
-              isCodeLogin
-                ? t('client.login.password.usePasswordLogin')
-                : t(showEmailAccount ? 'client.login.password.useCodeLoginEmail' : 'client.login.password.useCodeLogin')
-            }}
-          </button>
-
-          <p v-if="emailLoginHint || !showEmailAccount" class="auth-note" role="note">
-            {{ emailLoginHint || t('client.login.password.otpNote') }}
-          </p>
+          <div class="auth-alternate-methods">
+            <button v-if="!isCodeLogin" class="auth-secondary" type="button" @click="chooseLoginMode('email')">
+              {{ t('client.login.verification.useEmailCode') }}
+            </button>
+            <button v-if="!isCodeLogin" class="auth-secondary" type="button" @click="chooseLoginMode('whatsapp')">
+              {{ t('client.login.verification.useWhatsAppCode') }}
+            </button>
+            <button v-if="isCodeLogin" class="auth-secondary" type="button" @click="chooseLoginMode('password')">
+              {{ t('client.login.password.usePasswordLogin') }}
+            </button>
+          </div>
+          <p v-if="loginMode !== 'whatsapp'" class="auth-note">{{ t('client.login.verification.phoneRequirement') }}</p>
         </form>
 
         <p class="auth-agreement">
@@ -200,6 +243,11 @@
         </p>
       </div>
     </section>
+    <ForgotPasswordDialog
+      v-model="forgotPasswordVisible"
+      :initial-account="resolvedLoginAccount"
+      @success="chooseLoginMode('email')"
+    />
   </div>
 </template>
 
@@ -214,7 +262,9 @@ import {
   sendCode,
 } from '@/modules/client/api/login';
 import { localeShortLabel, normalizeClientLocale, setClientLocale, type ClientLocale } from '@/modules/client/locales';
-import { preferEmailErrorCode, preferEmailMessage } from '@/modules/client/utils/verificationChannel';
+import EmailDomainSuggestions from '@/modules/client/components/EmailDomainSuggestions.vue';
+import ForgotPasswordDialog from '@/modules/client/components/ForgotPasswordDialog.vue';
+import { emailVerificationFallback, knownEmailVerificationFallback } from '@/modules/client/utils/verificationChannel';
 import {
   clearStoredAuthState,
   setClientAuthStorageValue,
@@ -231,6 +281,8 @@ const assetFeature1 = new URL('@/assets/images/client/icon.png', import.meta.url
 const assetFeature2 = new URL('@/assets/images/client/Icon (1).png', import.meta.url).href;
 const assetFeature3 = new URL('@/assets/images/client/Icon (2).png', import.meta.url).href;
 const assetAccount = new URL('@/assets/images/client/Icon (3).png', import.meta.url).href;
+const assetEmail = new URL('@/assets/images/client/Icon (7).png', import.meta.url).href;
+const assetPhone = new URL('@/assets/images/client/Icon (6).png', import.meta.url).href;
 const assetCode = new URL('@/assets/images/client/Icon (5).png', import.meta.url).href;
 const assetLocale = new URL('@/assets/images/client/Icon (8).png', import.meta.url).href;
 
@@ -238,20 +290,25 @@ const { t, locale } = useI18n({ useScope: 'global' });
 const route = useRoute();
 const router = useRouter();
 
-type LoginMode = 'password' | 'code';
+type LoginMode = 'email' | 'whatsapp' | 'password';
 
 const form = reactive({
   countryCode: DEFAULT_LOGIN_COUNTRY_CODE,
   account: '',
+  email: '',
+  whatsappPhone: '',
   password: '',
   code: '',
 });
-const loginMode = ref<LoginMode>('password');
+const loginMode = ref<LoginMode>('whatsapp');
+const accountInput = ref<HTMLInputElement | null>(null);
+const forgotPasswordVisible = ref(false);
 const sendingCode = ref(false);
 const codeCooldown = ref(0);
 const submitting = ref(false);
 const showPassword = ref(false);
 let codeTimer: number | null = null;
+let codeRequest = 0;
 
 const localeLabel = computed(() => {
   const current = normalizeClientLocale(locale.value);
@@ -259,24 +316,22 @@ const localeLabel = computed(() => {
   if (current === 'ar') return t('client.header.languageAr');
   return t('client.header.languageEn');
 });
-const isCodeLogin = computed(() => loginMode.value === 'code');
+const isCodeLogin = computed(() => loginMode.value !== 'password');
+const isEmailCodeLogin = computed(() => loginMode.value === 'email');
 const countryCodeOptions = LOGIN_COUNTRY_CODE_OPTIONS;
-const isEmailAccount = computed(() => isEmailLoginAccount(form.account));
-const preferEmailLogin = ref(false);
-const emailLoginHint = ref('');
-const showEmailAccount = computed(() => preferEmailLogin.value || isEmailAccount.value);
-const lastPhoneCountryCode = ref(form.countryCode);
-const resolvedLoginAccount = computed(() => resolveLoginAccount(form.account, form.countryCode));
-
-watch(isEmailAccount, (isEmail) => {
-  if (isEmail) {
-    if (form.countryCode) {
-      lastPhoneCountryCode.value = form.countryCode;
-    }
-    form.countryCode = '';
-    return;
-  }
-  form.countryCode = lastPhoneCountryCode.value || DEFAULT_LOGIN_COUNTRY_CODE;
+const latestFallbackMessage = ref('');
+const showEmailAccount = computed(() => isEmailCodeLogin.value
+  || (loginMode.value === 'password' && isEmailLoginAccount(form.account)));
+const resolvedLoginAccount = computed(() => {
+  if (isEmailCodeLogin.value) return form.email.trim();
+  const account = loginMode.value === 'whatsapp' ? form.whatsappPhone : form.account;
+  return resolveLoginAccount(account, form.countryCode);
+});
+const emailLoginHint = computed(() => {
+  if (loginMode.value !== 'whatsapp') return '';
+  if (latestFallbackMessage.value) return latestFallbackMessage.value;
+  const known = knownEmailVerificationFallback(resolvedLoginAccount.value, String(locale.value));
+  return known ? known.message || t('client.login.password.preferEmail') : '';
 });
 const passwordInputType = computed(() => (showPassword.value ? 'text' : 'password'));
 const codeBtnText = computed(() => {
@@ -322,30 +377,28 @@ const goRegister = () => {
   router.push('/register');
 };
 
-const toggleLoginMode = () => {
-  const nextMode: LoginMode = isCodeLogin.value ? 'password' : 'code';
-  loginMode.value = nextMode;
-  if (nextMode === 'code') {
+const chooseLoginMode = (mode: LoginMode) => {
+  if (mode === 'email' && !form.email && isEmailLoginAccount(form.account)) {
+    form.email = form.account;
+  }
+  if (mode === 'whatsapp' && !form.whatsappPhone && !isEmailLoginAccount(form.account)) {
+    form.whatsappPhone = form.account;
+  }
+  if (mode === 'password' && !form.account) {
+    form.account = isEmailCodeLogin.value ? form.email : form.whatsappPhone;
+  }
+  if (mode !== 'password') {
     form.password = '';
     showPassword.value = false;
-    return;
   }
-  form.code = '';
-  preferEmailLogin.value = false;
-  emailLoginHint.value = '';
+  loginMode.value = mode;
+  void nextTick(() => accountInput.value?.focus());
 };
 
-const promptEmailCodeLogin = (error: unknown) => {
-  const message = preferEmailMessage(error, String(locale.value)) || t('client.login.password.preferEmail');
-  loginMode.value = 'code';
-  form.password = '';
-  form.code = '';
-  form.account = '';
-  showPassword.value = false;
-  preferEmailLogin.value = true;
-  emailLoginHint.value = message;
-  ElMessage.warning(message);
-  void nextTick(() => document.getElementById('login-account')?.focus());
+const selectEmailSuggestion = (address: string) => {
+  if (isEmailCodeLogin.value) form.email = address;
+  else if (loginMode.value === 'password') form.account = address;
+  void nextTick(() => accountInput.value?.focus());
 };
 
 const saveClientToken = (raw: any, account?: string) => {
@@ -391,15 +444,17 @@ const validatePasswordLogin = () => {
   return true;
 };
 
+const validateCodeAccount = (account: string) => {
+  const format = isEmailCodeLogin.value ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/ : /^\+[1-9]\d{7,14}$/;
+  if (!format.test(account)) {
+    ElMessage.warning(t('client.login.password.accountInvalid'));
+    return false;
+  }
+  return !emailLoginHint.value;
+};
+
 const validateCodeLogin = () => {
-  if (preferEmailLogin.value && !isEmailAccount.value) {
-    ElMessage.warning(emailLoginHint.value || t('client.login.password.preferEmail'));
-    return false;
-  }
-  if (!form.account.trim()) {
-    ElMessage.warning(t('client.login.password.accountRequired'));
-    return false;
-  }
+  if (!validateCodeAccount(resolvedLoginAccount.value)) return false;
   if (!/^\d{4,8}$/.test(form.code.trim())) {
     ElMessage.warning(t('client.login.password.codeInvalid'));
     return false;
@@ -416,50 +471,60 @@ const resolveAfterLogin = async () => {
   await router.push('/');
 };
 
-const startCodeCountdown = () => {
-  if (codeTimer) {
+const clearCodeCountdown = () => {
+  if (codeTimer !== null) {
     window.clearInterval(codeTimer);
+    codeTimer = null;
   }
+  codeCooldown.value = 0;
+};
+
+const startCodeCountdown = () => {
+  clearCodeCountdown();
   codeCooldown.value = 60;
   codeTimer = window.setInterval(() => {
-    if (codeCooldown.value <= 1) {
-      codeCooldown.value = 0;
-      if (codeTimer) {
-        window.clearInterval(codeTimer);
-        codeTimer = null;
-      }
-      return;
-    }
     codeCooldown.value -= 1;
+    if (codeCooldown.value <= 0) clearCodeCountdown();
   }, 1000);
 };
 
+watch([loginMode, resolvedLoginAccount], () => {
+  codeRequest += 1;
+  sendingCode.value = false;
+  form.code = '';
+  latestFallbackMessage.value = '';
+  clearCodeCountdown();
+}, { flush: 'sync' });
+
 const requestLoginCode = async () => {
-  if (preferEmailLogin.value && !isEmailAccount.value) {
-    ElMessage.warning(emailLoginHint.value || t('client.login.password.preferEmail'));
-    return;
-  }
+  if (sendingCode.value || codeCooldown.value > 0 || !isCodeLogin.value) return;
   const accountValue = resolvedLoginAccount.value;
-  if (!accountValue) {
-    ElMessage.warning(t('client.login.password.accountRequired'));
-    return;
-  }
+  if (!validateCodeAccount(accountValue)) return;
+  const isEmail = isEmailCodeLogin.value;
+  const request = ++codeRequest;
+  const requestLocale = String(locale.value);
+  const showFallback = (result: unknown) => {
+    if (isEmail) return false;
+    const fallback = emailVerificationFallback(result, requestLocale, accountValue);
+    if (!fallback) return false;
+    if (request === codeRequest) {
+      clearCodeCountdown();
+      form.code = '';
+      latestFallbackMessage.value = fallback.message || t('client.login.password.preferEmail');
+    }
+    return true;
+  };
   sendingCode.value = true;
   try {
-    await sendCode({
-      phoneOrEmail: accountValue,
-    });
-    emailLoginHint.value = '';
-    ElMessage.success(t('client.login.password.codeSent'));
+    const result = await sendCode({ phoneOrEmail: accountValue });
+    if (showFallback(result) || request !== codeRequest) return;
+    ElMessage.success(t(isEmail ? 'client.login.verification.emailCodeSent' : 'client.login.password.codeSent'));
     startCodeCountdown();
   } catch (error: any) {
-    if (preferEmailErrorCode(error) && !isEmailAccount.value) {
-      promptEmailCodeLogin(error);
-      return;
-    }
+    if (showFallback(error) || request !== codeRequest) return;
     ElMessage.error(error?.message || t('client.login.password.codeSendFailed'));
   } finally {
-    sendingCode.value = false;
+    if (request === codeRequest) sendingCode.value = false;
   }
 };
 
@@ -510,10 +575,8 @@ const submitLogin = async () => {
 };
 
 onBeforeUnmount(() => {
-  if (codeTimer) {
-    window.clearInterval(codeTimer);
-    codeTimer = null;
-  }
+  codeRequest += 1;
+  clearCodeCountdown();
 });
 </script>
 

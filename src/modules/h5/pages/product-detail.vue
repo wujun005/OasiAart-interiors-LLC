@@ -31,7 +31,7 @@
         <div class="h5-detail-card__title-row">
           <h1>{{ displayTitle }}</h1>
           <div v-if="displayStartingPrice !== null" class="h5-detail-card__price">
-            <s v-if="showServiceStrike">{{ formatAed(catalogServicePrice || 0) }}</s>
+            <s v-if="startingPriceStrike !== null">{{ formatAed(startingPriceStrike) }}</s>
             <strong>{{ t('h5.productDetail.fromPrice', { price: formatAed(displayStartingPrice) }) }}</strong>
           </div>
         </div>
@@ -60,6 +60,108 @@
               t("h5.productDetail.soldCount", { count: soldCount })
             }}</span>
           </template>
+        </div>
+      </section>
+
+      <section
+        v-if="productDetail && (bookingSpecGroups.length || bookingAttachGroups.length)"
+        ref="bookingSection"
+        class="h5-detail-card h5-detail-card--booking"
+        aria-labelledby="h5-booking-heading"
+      >
+        <h2 id="h5-booking-heading">{{ t("client.productDetail.booking.chooseTitle") }}</h2>
+        <div class="h5-booking-groups">
+          <div
+            v-for="group in visibleSpecGroups"
+            :key="group.typeId"
+            class="h5-booking-group"
+          >
+            <p class="h5-booking-group__label">{{ group.label }}</p>
+            <div v-if="group.options.length === 1 && selectedSpecValues[group.typeId] === group.options[0]?.id" class="h5-booking-fixed-option">
+              <van-icon name="checked" aria-hidden="true" />
+              <div>
+                <span v-if="group.options[0]">{{ bookingOptionLabel(group.options[0]) }}</span>
+                <small v-if="group.options[0]?.remark" class="h5-booking-option__remark">{{ group.options[0].remark }}</small>
+              </div>
+            </div>
+            <div v-else class="h5-booking-group__options" role="group" :aria-label="group.label">
+              <button
+                v-for="option in group.options"
+                :key="`${group.typeId}-${option.id}`"
+                class="h5-booking-option"
+                :class="{
+                  'h5-booking-option--active':
+                    selectedSpecValues[group.typeId] === option.id,
+                }"
+                type="button"
+                :aria-pressed="selectedSpecValues[group.typeId] === option.id"
+                :disabled="optionsSubmitting"
+                @click="selectSpecValue(group.typeId, option.id)"
+              >
+                <span class="h5-booking-option__name">{{ bookingOptionLabel(option) }}</span>
+                <small v-if="option.remark" class="h5-booking-option__remark">
+                  {{ option.remark }}
+                </small>
+              </button>
+            </div>
+          </div>
+
+          <details v-if="bookingAttachGroups.length" class="h5-booking-addons" open>
+            <summary>
+              <span>
+                <strong>{{ attachModuleTitle || t("client.productDetail.booking.addOnsTitle") }}</strong>
+                <small>{{ attachModuleDesc || t("client.productDetail.booking.addOnsHint") }}</small>
+              </span>
+              <van-icon name="arrow-down" />
+            </summary>
+            <div
+              v-for="group in bookingAttachGroups"
+              :key="group.typeId"
+              class="h5-booking-group"
+            >
+              <p class="h5-booking-group__label">{{ group.label }}</p>
+              <div class="h5-attach-list">
+                <div
+                  v-for="option in group.options"
+                  :key="`${group.typeId}-${option.id}`"
+                  class="h5-attach-item"
+                >
+                  <div class="h5-attach-item__meta">
+                    <strong>{{ option.label }}</strong>
+                    <span>
+                      {{
+                        t("client.productDetail.booking.attachUnitPrice", {
+                          price: option.price.toFixed(2),
+                          unit:
+                            option.unit ||
+                            t("client.productDetail.booking.attachUnitFallback"),
+                        })
+                      }}
+                    </span>
+                  </div>
+                  <div class="h5-attach-item__stepper">
+                    <button
+                      type="button"
+                      :aria-label="t('h5.productDetail.decreaseAddOn', { name: option.label })"
+                      :disabled="optionsSubmitting || !(attachQuantities[option.id] || 0)"
+                      @click="decreaseAttachQty(option.id)"
+                    >
+                      -
+                    </button>
+                    <span>{{ attachQuantities[option.id] || 0 }}</span>
+                    <button
+                      type="button"
+                      :aria-label="t('h5.productDetail.increaseAddOn', { name: option.label })"
+                      :disabled="optionsSubmitting"
+                    @click="increaseAttachQty(option.id)"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -175,21 +277,37 @@
     </main>
 
     <footer class="h5-detail-bottom">
+      <div v-if="quoteFailed" class="h5-detail-quote-status" role="status">
+        <span>{{ t("h5.productDetail.bookingPriceFailed") }}</span>
+        <button type="button" @click="retryQuote">{{ t("client.home.packages.retryPrice") }}</button>
+      </div>
+      <p v-else-if="productDetail && skuAvailabilityReady && !skuOffered" class="h5-detail-quote-status" role="status">
+        {{ t("client.productDetail.booking.skuUnavailable") }}
+      </p>
+      <p v-if="bookingError" class="h5-booking-error" role="alert">{{ bookingError }}</p>
       <div class="h5-detail-bottom__bar">
-        <div class="h5-detail-bottom__summary">
+        <div class="h5-detail-bottom__summary" aria-live="polite">
           <div>
-            <span>{{ t(detailPrice.label) }}</span>
-            <strong>{{ detailPrice.amount === null ? (productDetail ? t('client.serviceList.card.priceConsult') : '—') : formatAed(detailPrice.amount) }}</strong>
-            <small v-if="detailPrice.hint">{{ detailPrice.hint }}</small>
+            <span v-if="selectedSpecSummary" class="h5-detail-selection" :title="selectedSpecSummary">{{ selectedSpecSummary }}</span>
+            <span v-else>{{ t(detailPrice.label) }}</span>
+            <small v-if="skuQuoteLoading">{{ t("client.home.packages.priceLoading") }}</small>
+            <strong v-else-if="quoteFailed || (skuAvailabilityReady && !skuOffered)">
+              {{ displayStartingPrice === null ? t("client.serviceList.card.priceConsult") : "—" }}
+            </strong>
+            <strong v-else :aria-label="detailPrice.amount === null ? undefined : `${t(detailPrice.label)} ${formatAed(detailPrice.amount)}`">
+              {{ detailPrice.amount === null ? (productDetail ? t("client.serviceList.card.priceConsult") : "—") : formatAed(detailPrice.amount) }}
+            </strong>
+            <small v-if="!skuQuoteLoading && !quoteFailed && (detailPrice.hint || savedAmount !== null)">
+              {{ detailPrice.hint }}<b v-if="savedAmount !== null">{{ detailPrice.hint ? " · " : "" }}{{ t("client.home.packages.save", { price: savedAmount.toFixed(2) }) }}</b>
+            </small>
           </div>
         </div>
         <div class="h5-detail-bottom__actions">
           <button
             class="h5-detail-bottom__cart"
             type="button"
-            aria-haspopup="dialog"
-            :disabled="isLoading || !productDetail"
-            @click="openBookingOptions('cart')"
+            :disabled="!canStartBooking"
+            @click="startBooking('cart')"
           >
             <van-icon name="cart-o" aria-hidden="true" />
             <span>{{ t("client.productDetail.booking.addToCart") }}</span>
@@ -197,150 +315,14 @@
           <button
             class="h5-detail-bottom__submit"
             type="button"
-            aria-haspopup="dialog"
-            :disabled="isLoading || !productDetail"
-            @click="openBookingOptions('book')"
+            :disabled="!canStartBooking"
+            @click="startBooking('book')"
           >
-            {{ t("h5.serviceList.bookNow") }}
+            {{ optionsSubmitting ? t("client.profile.actions.submitting") : t("h5.serviceList.bookNow") }}
           </button>
         </div>
       </div>
     </footer>
-
-    <BookingOptionsSheet
-      v-model:show="bookingOptionsOpen"
-      :title="t('h5.productDetail.bookingOptions')"
-      :subtitle="displayTitle"
-      :image="productDetail?.imageUrls?.[0]"
-      :busy="optionsSubmitting"
-    >
-      <div
-        v-if="bookingSpecGroups.length || bookingAttachGroups.length"
-        class="h5-booking-groups"
-      >
-        <div
-          v-for="group in visibleSpecGroups"
-          :key="group.typeId"
-          class="h5-booking-group"
-        >
-          <p class="h5-booking-group__label">{{ group.label }}</p>
-          <div v-if="group.options.length === 1 && selectedSpecValues[group.typeId] === group.options[0]?.id" class="h5-booking-fixed-option">
-            <van-icon name="checked" aria-hidden="true" />
-            <div>
-              <span v-if="group.options[0]">{{ bookingOptionLabel(group.options[0]) }}</span>
-              <small v-if="group.options[0]?.remark" class="h5-booking-option__remark">{{ group.options[0].remark }}</small>
-            </div>
-          </div>
-          <div v-else class="h5-booking-group__options" role="group" :aria-label="group.label">
-            <button
-              v-for="option in group.options"
-              :key="`${group.typeId}-${option.id}`"
-              class="h5-booking-option"
-              :class="{
-                'h5-booking-option--active':
-                  selectedSpecValues[group.typeId] === option.id,
-              }"
-              type="button"
-              :aria-pressed="selectedSpecValues[group.typeId] === option.id"
-              @click="selectSpecValue(group.typeId, option.id)"
-            >
-              <span class="h5-booking-option__name">{{ bookingOptionLabel(option) }}</span>
-              <small v-if="option.remark" class="h5-booking-option__remark">
-                {{ option.remark }}
-              </small>
-            </button>
-          </div>
-        </div>
-
-        <details v-if="bookingAttachGroups.length" class="h5-booking-addons" open>
-          <summary>
-            <span>
-              <strong>{{ attachModuleTitle || t("client.productDetail.booking.addOnsTitle") }}</strong>
-              <small>{{ attachModuleDesc || t("client.productDetail.booking.addOnsHint") }}</small>
-            </span>
-            <van-icon name="arrow-down" />
-          </summary>
-          <div
-            v-for="group in bookingAttachGroups"
-            :key="group.typeId"
-            class="h5-booking-group"
-          >
-            <p class="h5-booking-group__label">{{ group.label }}</p>
-            <div class="h5-attach-list">
-              <div
-                v-for="option in group.options"
-                :key="`${group.typeId}-${option.id}`"
-                class="h5-attach-item"
-              >
-                <div class="h5-attach-item__meta">
-                  <strong>{{ option.label }}</strong>
-                  <span>
-                    {{
-                      t("client.productDetail.booking.attachUnitPrice", {
-                        price: option.price.toFixed(2),
-                        unit:
-                          option.unit ||
-                          t("client.productDetail.booking.attachUnitFallback"),
-                      })
-                    }}
-                  </span>
-                </div>
-                <div class="h5-attach-item__stepper">
-                  <button
-                    type="button"
-                    :aria-label="t('h5.productDetail.decreaseAddOn', { name: option.label })"
-                    :disabled="!(attachQuantities[option.id] || 0)"
-                    @click="decreaseAttachQty(option.id)"
-                  >
-                    -
-                  </button>
-                  <span>{{ attachQuantities[option.id] || 0 }}</span>
-                  <button
-                    type="button"
-                    :aria-label="t('h5.productDetail.increaseAddOn', { name: option.label })"
-                    @click="increaseAttachQty(option.id)"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </details>
-      </div>
-      <p v-else-if="productDetail && (!skuAvailabilityReady || skuOffered)" class="h5-detail-card__empty">
-        {{ t("h5.productDetail.noBookingOptions") }}
-      </p>
-      <p v-if="skuAvailabilityReady && !skuOffered" class="h5-detail-card__empty" role="status">
-        {{ t("client.productDetail.booking.skuUnavailable") }}
-      </p>
-
-      <template #footer>
-        <div class="h5-booking-quote" aria-live="polite">
-          <div class="h5-booking-quote__price">
-            <span>{{ t(detailPrice.label) }}</span>
-            <strong>{{ detailPrice.amount === null ? '—' : formatAed(detailPrice.amount) }}</strong>
-          </div>
-          <span v-if="skuQuoteLoading">{{ t("client.home.packages.priceLoading") }}</span>
-          <span v-else-if="!skuPrice && skuRequestPayload">{{ t("h5.productDetail.bookingPriceFailed") }}</span>
-          <span v-else-if="detailPrice.hint">{{ detailPrice.hint }}</span>
-        </div>
-        <p v-if="bookingOptionsError" class="h5-booking-error" role="alert">{{ bookingOptionsError }}</p>
-        <button
-          class="h5-booking-confirm"
-          type="button"
-          :disabled="optionsSubmitting || skuQuoteLoading || !skuRequestPayload"
-          @click="submitBookingOptions"
-        >
-          {{
-            optionsSubmitting ? t("client.profile.actions.submitting")
-              : !skuPrice && !skuQuoteLoading && skuRequestPayload ? t("client.home.packages.retryPrice")
-              : bookingMode === "cart" ? t("h5.productDetail.continueWithOptions")
-              : t("h5.productDetail.continueBooking")
-          }}
-        </button>
-      </template>
-    </BookingOptionsSheet>
   </div>
 </template>
 
@@ -352,7 +334,6 @@ import { trackViewContent } from "@/modules/client/utils/metaPixel"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter } from "vue-router"
 import DetailContentTabs from '@/modules/h5/components/DetailContentTabs.vue'
-import BookingOptionsSheet from '@/modules/h5/components/BookingOptionsSheet.vue'
 import DetailGallery from '@/modules/h5/components/DetailGallery.vue'
 import {
   createOrder,
@@ -508,13 +489,12 @@ const isLoading = ref(false)
 let productDetailRequest = 0
 const reviewsExpanded = ref(false)
 type BookingMode = "book" | "cart"
-const bookingOptionsOpen = ref(false)
-const bookingMode = ref<BookingMode>("book")
 const optionsSubmitting = ref(false)
-const bookingOptionsError = ref("")
+const bookingError = ref("")
+const bookingSection = ref<HTMLElement | null>(null)
 const skuQuoteLoading = ref(false)
 const productDetail = ref<ProductDetailRecord | null>(null)
-const skuPrice = ref<ProductSkuRecord | null>(null)
+const quotedSku = ref<{ signature: string; price: ProductSkuRecord } | null>(null)
 const selectedImageIndex = ref(0)
 const selectedSpecValues = ref<Record<string, string>>({})
 const validSkuKeys = ref<Set<string> | null>(null)
@@ -530,7 +510,6 @@ const visibleSpecGroups = computed(() =>
           index,
           option.id,
           validSkuKeys.value,
-          selectedSpecValues.value,
         ),
       ),
     }))
@@ -988,6 +967,23 @@ const skuRequestSignature = computed(() => {
   const payload = skuRequestPayload.value
   return payload ? JSON.stringify(payload) : ""
 })
+const skuPrice = computed(() =>
+  quotedSku.value?.signature === skuRequestSignature.value ? quotedSku.value.price : null,
+)
+const taxInclusiveQuote = computed(() => {
+  const total = resolveOptionalNumber(skuPrice.value?.totalPriceWithTax)
+  if (total !== null) return total
+  const subtotal = resolveOptionalNumber(skuPrice.value?.totalPrice)
+  const tax = resolveOptionalNumber(skuPrice.value?.totalTaxPrice)
+  return subtotal !== null && tax !== null ? Math.round((subtotal + tax) * 100) / 100 : null
+})
+const canStartBooking = computed(() =>
+  !isLoading.value && !optionsSubmitting.value && !skuQuoteLoading.value &&
+  taxInclusiveQuote.value !== null,
+)
+const quoteFailed = computed(() =>
+  Boolean(skuRequestPayload.value) && !skuQuoteLoading.value && taxInclusiveQuote.value === null && !isLoading.value,
+)
 
 const subtotalPrice = computed(
   () => resolveOptionalNumber(skuPrice.value?.totalPrice) ?? basePrice.value,
@@ -1054,19 +1050,21 @@ const vatPrice = computed(() => {
   return 0
 })
 
-const totalPrice = computed(
-  () =>
-    resolveOptionalNumber(skuPrice.value?.totalPriceWithTax) ??
-    subtotalPrice.value,
-)
+const totalPrice = computed(() => taxInclusiveQuote.value ?? subtotalPrice.value)
 
 const displayStartingPrice = computed(() =>
   resolveOptionalNumber(productDetail.value?.minPrice ?? productDetail.value?.price)
     ?? resolveOptionalNumber(skuPrice.value?.price),
 )
+const startingPriceStrike = computed(() => {
+  const current = resolveOptionalNumber(skuPrice.value?.price)
+  const original = resolveOptionalNumber(skuPrice.value?.originalPrice)
+  return current !== null && current === displayStartingPrice.value &&
+    original !== null && original > current + 0.009 ? original : null
+})
 const detailPrice = computed(() => {
   const quote = skuQuoteLoading.value ? null : skuPrice.value
-  const total = resolveOptionalNumber(quote?.totalPriceWithTax)
+  const total = skuQuoteLoading.value ? null : taxInclusiveQuote.value
   const subtotal = resolveOptionalNumber(quote?.totalPrice)
   if (total !== null) {
     return {
@@ -1084,14 +1082,11 @@ const detailPrice = computed(() => {
   return { label: 'h5.productDetail.priceFrom', amount, hint: amount === null ? '' : t('h5.productDetail.exclVat') }
 })
 
-const catalogServicePrice = computed(() => resolveOptionalNumber(skuPrice.value?.originalPrice))
-const priceIsLower = (catalog: number | null, current: number | null) => (
-  catalog !== null && current !== null && catalog > current + 0.009
-)
-const showServiceStrike = computed(() => priceIsLower(
-  catalogServicePrice.value,
-  displayStartingPrice.value,
-))
+const savedAmount = computed(() => {
+  const original = resolveOptionalNumber(skuPrice.value?.totalOriginalPriceWithTax)
+  const total = taxInclusiveQuote.value
+  return original !== null && total !== null && original > total + 0.009 ? original - total : null
+})
 const normalizeRating = (value: unknown): number => {
   const rating = Number(value)
   if (!Number.isFinite(rating)) return 0
@@ -1173,7 +1168,8 @@ const loadProductDetail = async () => {
   const request = ++productDetailRequest
   productDetail.value = null
   selectedImageIndex.value = 0
-  skuPrice.value = null
+  quotedSku.value = null
+  bookingError.value = ""
   isLoading.value = Boolean(id)
   if (!id) return
   try {
@@ -1199,23 +1195,36 @@ const loadProductDetail = async () => {
 }
 
 const loadSkuPrice = async (payload: ProductSkuPayload) => {
+  const signature = JSON.stringify(payload)
   const requestId = skuRequestSeq.value + 1
   skuRequestSeq.value = requestId
   skuQuoteLoading.value = true
-  skuPrice.value = null
+  quotedSku.value = null
   try {
     const result = await getProductSku(payload)
     if (requestId !== skuRequestSeq.value) return
     const record = result && typeof result === "object" ? (result as ProductSkuRecord) : null
-    skuPrice.value = isOfferedSku(record) ? record : null
+    if (record && isOfferedSku(record)) quotedSku.value = { signature, price: record }
   } catch (error) {
     if (requestId !== skuRequestSeq.value) return
     console.error("load product sku failed:", error)
-    skuPrice.value = null
   } finally {
     if (requestId === skuRequestSeq.value) skuQuoteLoading.value = false
   }
 }
+
+const retryQuote = () => {
+  const payload = skuRequestPayload.value
+  if (payload && quoteFailed.value) void loadSkuPrice(payload)
+}
+
+watch(
+  [bookingSection, () => getRouteQueryText("bookingOptions")],
+  ([section, mode]) => {
+    if (section && (mode === "book" || mode === "cart")) section.scrollIntoView({ block: "start" })
+  },
+  { flush: "post" },
+)
 
 watch(
   () => spuId.value,
@@ -1294,11 +1303,12 @@ watch(
 watch(
   () => skuRequestSignature.value,
   () => {
+    bookingError.value = ""
     const payload = skuRequestPayload.value
     if (!payload) {
       skuRequestSeq.value += 1
       skuQuoteLoading.value = false
-      skuPrice.value = null
+      quotedSku.value = null
       return
     }
     void loadSkuPrice(payload)
@@ -1349,7 +1359,7 @@ watch(
       options: group.options.map((option) => ({ id: option.id })),
     }))
     validSkuKeys.value = null
-    if (!id) return
+    if (!id || !groups.length) return
     const keys = await loadValidSkuKeys(id, groups, getProductSku)
     if (seq !== availabilitySeq.value) return
     validSkuKeys.value = keys
@@ -1388,21 +1398,6 @@ const handleBack = () => {
   router.push({ name: "h5-home" })
 }
 
-const openBookingOptions = (mode: BookingMode) => {
-  bookingMode.value = mode
-  bookingOptionsError.value = ""
-  bookingOptionsOpen.value = true
-}
-
-watch(
-  [spuId, () => getRouteQueryText("bookingOptions")],
-  ([, mode]) => {
-    if (mode === "book" || mode === "cart") openBookingOptions(mode)
-    else bookingOptionsOpen.value = false
-  },
-  { immediate: true },
-)
-
 async function requestBookingLogin(mode: BookingMode) {
   const redirect = router.resolve({
     path: route.path,
@@ -1434,19 +1429,10 @@ const bookingDetailsForCheckout = () => ({
   subtotal: subtotalPrice.value.toFixed(2),
 })
 
-const submitBookingOptions = async () => {
-  if (optionsSubmitting.value || skuQuoteLoading.value) return
+const startBooking = async (mode: BookingMode) => {
   const payload = skuRequestPayload.value
-  if (!payload) return
-  bookingOptionsError.value = ""
-
-  // A failed quote can be retried from the sheet before starting checkout.
-  if (!skuPrice.value) {
-    await loadSkuPrice(payload)
-    return
-  }
-
-  const mode = bookingMode.value
+  if (!canStartBooking.value || !payload) return
+  bookingError.value = ""
   const detailPath = route.fullPath
   optionsSubmitting.value = true
   try {
@@ -1478,7 +1464,7 @@ const submitBookingOptions = async () => {
     if (route.fullPath !== detailPath) return
     const orderIdText = String(orderId ?? "").trim()
     if (!orderIdText) {
-      bookingOptionsError.value = t("client.productDetail.booking.createOrderFailed")
+      bookingError.value = t("client.productDetail.booking.createOrderFailed")
       return
     }
     await router.push({
@@ -1492,7 +1478,7 @@ const submitBookingOptions = async () => {
     })
   } catch (error: unknown) {
     if (route.fullPath === detailPath) {
-      bookingOptionsError.value = error instanceof Error && error.message
+      bookingError.value = error instanceof Error && error.message
         ? error.message
         : t("client.productDetail.booking.createOrderFailed")
     }

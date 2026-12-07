@@ -199,7 +199,7 @@ watch(home, (value) => {
 </script>
 
 <style scoped>
-.website-promos { width: min(1200px, calc(100% - 48px)); margin: 28px auto 0; display: grid; gap: 28px; }
+.website-promos { width: min(1200px, calc(100% - 48px)); margin: 64px auto 0; display: grid; gap: 28px; }
 .website-promos.website-promos--compact { width: calc(100% - 2rem); margin-top: 1.5rem; }
 .website-promos__section { min-width: 0; }
 .website-promos__section header p { margin: 0; color: #0a7a6a; font-size: 12px; font-weight: 700; letter-spacing: .14em; }

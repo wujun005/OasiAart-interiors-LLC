@@ -118,7 +118,6 @@
 
     <main class="h5-home-main">
       <HomeHero compact @select="selectHomeBanner" />
-      <WebsitePromotions />
 
       <section id="services" class="h5-section">
         <header class="h5-home-intro">
@@ -167,6 +166,8 @@
           <span class="h5-service-toggle__chevron" aria-hidden="true" />
         </button>
       </section>
+
+      <WebsitePromotions />
 
       <PackageShowcase platform="h5" />
 

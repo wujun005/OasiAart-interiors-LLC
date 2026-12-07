@@ -33,7 +33,7 @@
     </section>
 
     <section class="product-detail-body">
-      <div class="product-detail-container product-detail-layout">
+      <div class="product-detail-container product-detail-layout product-detail-layout--service">
         <div class="product-main">
           <section class="product-gallery">
             <div class="product-gallery__hero">
@@ -97,180 +97,6 @@
             </div>
           </div>
 
-          <section class="product-detail-tabs">
-            <div
-              class="product-detail-tabs__nav"
-              role="tablist"
-              :aria-label="t('client.productDetail.pageTitle')"
-            >
-              <button
-                v-for="tab in detailTabs"
-                :id="`product-detail-tab-${tab.key}`"
-                :key="tab.key"
-                class="product-detail-tabs__tab"
-                :class="{
-                  'product-detail-tabs__tab--active':
-                    activeDetailTab === tab.key,
-                }"
-                type="button"
-                role="tab"
-                :aria-selected="activeDetailTab === tab.key"
-                aria-controls="product-detail-panel"
-                :tabindex="activeDetailTab === tab.key ? 0 : -1"
-                @click="activeDetailTab = tab.key"
-                @keydown="handleDetailTabKeydown($event, tab.key)"
-              >
-                <span>{{ tab.label }}</span>
-                <small v-if="tab.key === 'reviews' && reviewCount">
-                  {{ reviewCount }}
-                </small>
-              </button>
-            </div>
-
-            <div
-              id="product-detail-panel"
-              class="product-detail-tabs__panel"
-              role="tabpanel"
-              :aria-labelledby="`product-detail-tab-${activeDetailTab}`"
-              tabindex="0"
-            >
-              <section
-                v-if="activeDetailTab === 'description'"
-                class="product-detail-tabs__section"
-              >
-                <div class="product-section-heading">
-                  <span class="product-section-heading__icon">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M5 19h14M7 16V8l5-4 5 4v8M10 16v-4h4v4" />
-                    </svg>
-                  </span>
-                  <div>
-                    <span>{{ t("client.productDetail.pageTitle") }}</span>
-                    <h2>{{ t("client.productDetail.serviceDescription") }}</h2>
-                  </div>
-                </div>
-                <div class="product-card__desc">
-                  <p v-if="isLoading">{{ t("client.productDetail.loading") }}</p>
-                  <div
-                    v-else-if="serviceDescriptionHtml"
-                    class="product-rich-text"
-                    v-html="serviceDescriptionHtml"
-                  />
-                  <p v-else class="product-card__empty">
-                    {{ t("client.productDetail.emptyDesc") }}
-                  </p>
-                </div>
-              </section>
-
-              <section
-                v-else-if="activeDetailTab === 'includes'"
-                class="product-detail-tabs__section"
-              >
-                <div class="product-section-heading">
-                  <span class="product-section-heading__icon">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="m5 12 4 4L19 6" />
-                    </svg>
-                  </span>
-                  <h2>{{ t("client.productDetail.includesTitle") }}</h2>
-                </div>
-                <div
-                  v-if="serviceContentHtml"
-                  class="product-rich-text"
-                  v-html="serviceContentHtml"
-                />
-                <p v-else class="product-card__empty">
-                  {{ t("client.productDetail.emptyDesc") }}
-                </p>
-              </section>
-
-              <section
-                v-else-if="activeDetailTab === 'notice'"
-                class="product-detail-tabs__section"
-              >
-                <div class="product-section-heading">
-                  <span class="product-section-heading__icon">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <circle cx="12" cy="12" r="9" />
-                      <path d="M12 11v5M12 8h.01" />
-                    </svg>
-                  </span>
-                  <h2>{{ t("client.productDetail.noticeTitle") }}</h2>
-                </div>
-                <div
-                  v-if="bookingNoticeHtml"
-                  class="product-rich-text"
-                  v-html="bookingNoticeHtml"
-                />
-                <p v-else class="product-card__empty">
-                  {{ t("client.productDetail.emptyDesc") }}
-                </p>
-              </section>
-
-              <section v-else class="product-detail-tabs__section">
-                <div class="product-reviews-heading">
-                  <div class="product-section-heading">
-                    <span class="product-section-heading__icon">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z" />
-                      </svg>
-                    </span>
-                    <h2>{{ t("client.productDetail.reviewsTitle") }}</h2>
-                  </div>
-                  <div
-                    v-if="reviewCount"
-                    class="product-reviews-heading__score"
-                  >
-                    <strong>{{ averageRating.toFixed(1) }}</strong>
-                    <span>{{
-                      t("client.productDetail.reviewCount", {
-                        count: reviewCount,
-                      })
-                    }}</span>
-                  </div>
-                </div>
-                <div v-if="reviewItems.length" class="product-review-list">
-                  <article
-                    v-for="(item, index) in reviewItems"
-                    :key="`${item.commenter}-${item.commentTime}-${index}`"
-                    class="product-review"
-                  >
-                    <div class="product-review__avatar">
-                      <img
-                        v-if="item.avatarUrl"
-                        :src="item.avatarUrl"
-                        :alt="item.commenter"
-                      />
-                      <span v-else>{{ item.avatarText }}</span>
-                    </div>
-                    <div class="product-review__content">
-                      <div class="product-review__head">
-                        <strong>{{ item.commenter }}</strong>
-                        <el-rate
-                          class="product-review__rating"
-                          :model-value="item.rating"
-                          :max="5"
-                          disabled
-                          show-score
-                          score-template="{value}/5"
-                        />
-                      </div>
-                      <p>{{ item.content }}</p>
-                      <span
-                        v-if="item.commentTime"
-                        class="product-review__time"
-                        >{{ item.commentTime }}</span
-                      >
-                    </div>
-                  </article>
-                </div>
-                <p v-else class="product-card__empty">
-                  <strong>{{ t("client.productDetail.emptyReviews") }}</strong><br />
-                  {{ t("client.productDetail.emptyReviewsHint") }}
-                </p>
-              </section>
-            </div>
-          </section>
         </div>
 
         <aside class="booking-side">
@@ -303,7 +129,7 @@
                 <span>{{ t("client.productDetail.booking.selectedService") }}</span>
                 <strong v-if="!(skuAvailabilityReady && !skuOffered)">
                   <s v-if="showServiceStrike">{{ formatAed(catalogServicePrice || 0) }}</s>
-                  {{ formatAed(selectedServicePrice) }}
+                  {{ canQuoteAmount ? formatAed(selectedServicePrice) : "—" }}
                 </strong>
                 <strong v-else class="is-unavailable">{{ t("client.productDetail.booking.skuUnavailable") }}</strong>
               </div>
@@ -323,7 +149,7 @@
                   class="booking-field"
                 >
                   <p>{{ group.label }}</p>
-                  <div class="booking-options">
+                  <div class="booking-options" role="group" :aria-label="group.label">
                     <button
                       v-for="option in group.options"
                       :key="`${group.typeId}-${option.id}`"
@@ -334,6 +160,7 @@
                       }"
                       type="button"
                       :aria-pressed="selectedSpecValues[group.typeId] === option.id"
+                      :disabled="isCreatingOrder"
                       @click="selectSpecValue(group.typeId, option.id)"
                     >
                       <span class="booking-option__topline">
@@ -397,6 +224,7 @@
                         <button
                           class="booking-option booking-option--step"
                           type="button"
+                          :disabled="isCreatingOrder || !(attachQuantities[option.id] || 0)"
                           @click="decreaseAttachQty(option.id)"
                         >
                           -
@@ -411,6 +239,7 @@
                         <button
                           class="booking-option booking-option--step"
                           type="button"
+                          :disabled="isCreatingOrder"
                           @click="increaseAttachQty(option.id)"
                         >
                           +
@@ -445,7 +274,7 @@
                   </span>
                   <strong>
                     <s v-if="showServiceStrike">{{ formatAed(catalogServicePrice || 0) }}</s>
-                    {{ formatAed(selectedServicePrice) }}
+                    {{ canQuoteAmount ? formatAed(selectedServicePrice) : "—" }}
                   </strong>
                 </div>
                 <div
@@ -469,17 +298,23 @@
                 </div>
                 <div class="booking-summary__row booking-summary__row--total">
                   <span>{{ t("client.productDetail.booking.total") }}</span>
-                  <strong>{{ formatAed(totalPrice) }}</strong>
+                  <strong aria-live="polite">
+                    {{ canQuoteAmount ? formatAed(totalPrice) : skuQuoteLoading ? t("client.home.packages.priceLoading") : "—" }}
+                  </strong>
                 </div>
               </div>
             </div>
 
             <div class="booking-card__footer">
+              <p v-if="quoteFailed" class="booking-card__quote-message" role="status">
+                {{ t("h5.productDetail.bookingPriceFailed") }}
+                <button type="button" @click="retryQuote">{{ t("client.home.packages.retryPrice") }}</button>
+              </p>
               <div class="booking-actions">
                 <button
                   class="booking-add-cart"
                   type="button"
-                  :disabled="skuAvailabilityReady && !skuOffered"
+                  :disabled="!canStartBooking"
                   @click="handleAddToCart"
                 >
                   <svg
@@ -499,7 +334,7 @@
                 <button
                   class="booking-submit"
                   type="button"
-                  :disabled="isCreatingOrder || (skuAvailabilityReady && !skuOffered)"
+                  :disabled="!canStartBooking"
                   @click="goOrderConfirm"
                 >
                   {{ t("client.productDetail.booking.bookNow") }}
@@ -518,6 +353,182 @@
             </div>
           </section>
         </aside>
+
+        <section class="product-detail-tabs">
+          <div
+            class="product-detail-tabs__nav"
+            role="tablist"
+            :aria-label="t('client.productDetail.pageTitle')"
+          >
+            <button
+              v-for="tab in detailTabs"
+              :id="`product-detail-tab-${tab.key}`"
+              :key="tab.key"
+              class="product-detail-tabs__tab"
+              :class="{
+                'product-detail-tabs__tab--active':
+                  activeDetailTab === tab.key,
+              }"
+              type="button"
+              role="tab"
+              :aria-selected="activeDetailTab === tab.key"
+              aria-controls="product-detail-panel"
+              :tabindex="activeDetailTab === tab.key ? 0 : -1"
+              @click="activeDetailTab = tab.key"
+              @keydown="handleDetailTabKeydown($event, tab.key)"
+            >
+              <span>{{ tab.label }}</span>
+              <small v-if="tab.key === 'reviews' && reviewCount">
+                {{ reviewCount }}
+              </small>
+            </button>
+          </div>
+
+          <div
+            id="product-detail-panel"
+            class="product-detail-tabs__panel"
+            role="tabpanel"
+            :aria-labelledby="`product-detail-tab-${activeDetailTab}`"
+            tabindex="0"
+          >
+            <section
+              v-if="activeDetailTab === 'description'"
+              class="product-detail-tabs__section"
+            >
+              <div class="product-section-heading">
+                <span class="product-section-heading__icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 19h14M7 16V8l5-4 5 4v8M10 16v-4h4v4" />
+                  </svg>
+                </span>
+                <div>
+                  <span>{{ t("client.productDetail.pageTitle") }}</span>
+                  <h2>{{ t("client.productDetail.serviceDescription") }}</h2>
+                </div>
+              </div>
+              <div class="product-card__desc">
+                <p v-if="isLoading">{{ t("client.productDetail.loading") }}</p>
+                <div
+                  v-else-if="serviceDescriptionHtml"
+                  class="product-rich-text"
+                  v-html="serviceDescriptionHtml"
+                />
+                <p v-else class="product-card__empty">
+                  {{ t("client.productDetail.emptyDesc") }}
+                </p>
+              </div>
+            </section>
+
+            <section
+              v-else-if="activeDetailTab === 'includes'"
+              class="product-detail-tabs__section"
+            >
+              <div class="product-section-heading">
+                <span class="product-section-heading__icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m5 12 4 4L19 6" />
+                  </svg>
+                </span>
+                <h2>{{ t("client.productDetail.includesTitle") }}</h2>
+              </div>
+              <div
+                v-if="serviceContentHtml"
+                class="product-rich-text"
+                v-html="serviceContentHtml"
+              />
+              <p v-else class="product-card__empty">
+                {{ t("client.productDetail.emptyDesc") }}
+              </p>
+            </section>
+
+            <section
+              v-else-if="activeDetailTab === 'notice'"
+              class="product-detail-tabs__section"
+            >
+              <div class="product-section-heading">
+                <span class="product-section-heading__icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 11v5M12 8h.01" />
+                  </svg>
+                </span>
+                <h2>{{ t("client.productDetail.noticeTitle") }}</h2>
+              </div>
+              <div
+                v-if="bookingNoticeHtml"
+                class="product-rich-text"
+                v-html="bookingNoticeHtml"
+              />
+              <p v-else class="product-card__empty">
+                {{ t("client.productDetail.emptyDesc") }}
+              </p>
+            </section>
+
+            <section v-else class="product-detail-tabs__section">
+              <div class="product-reviews-heading">
+                <div class="product-section-heading">
+                  <span class="product-section-heading__icon">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z" />
+                    </svg>
+                  </span>
+                  <h2>{{ t("client.productDetail.reviewsTitle") }}</h2>
+                </div>
+                <div
+                  v-if="reviewCount"
+                  class="product-reviews-heading__score"
+                >
+                  <strong>{{ averageRating.toFixed(1) }}</strong>
+                  <span>{{
+                    t("client.productDetail.reviewCount", {
+                      count: reviewCount,
+                    })
+                  }}</span>
+                </div>
+              </div>
+              <div v-if="reviewItems.length" class="product-review-list">
+                <article
+                  v-for="(item, index) in reviewItems"
+                  :key="`${item.commenter}-${item.commentTime}-${index}`"
+                  class="product-review"
+                >
+                  <div class="product-review__avatar">
+                    <img
+                      v-if="item.avatarUrl"
+                      :src="item.avatarUrl"
+                      :alt="item.commenter"
+                    />
+                    <span v-else>{{ item.avatarText }}</span>
+                  </div>
+                  <div class="product-review__content">
+                    <div class="product-review__head">
+                      <strong>{{ item.commenter }}</strong>
+                      <el-rate
+                        class="product-review__rating"
+                        :model-value="item.rating"
+                        :max="5"
+                        disabled
+                        show-score
+                        score-template="{value}/5"
+                      />
+                    </div>
+                    <p>{{ item.content }}</p>
+                    <span
+                      v-if="item.commentTime"
+                      class="product-review__time"
+                      >{{ item.commentTime }}</span
+                    >
+                  </div>
+                </article>
+              </div>
+              <p v-else class="product-card__empty">
+                <strong>{{ t("client.productDetail.emptyReviews") }}</strong><br />
+                {{ t("client.productDetail.emptyReviewsHint") }}
+              </p>
+            </section>
+          </div>
+        </section>
+
       </div>
     </section>
   </div>
@@ -622,6 +633,7 @@ type ProductSkuPayload = {
 }
 
 type ProductSkuRecord = {
+  valid?: unknown
   skuId?: number | string
   skuCode?: string
   originalPrice?: number | string
@@ -670,8 +682,10 @@ const router = useRouter()
 const { t, locale } = useI18n({ useScope: "global" })
 
 const isLoading = ref(false)
+let productDetailRequest = 0
 const productDetail = ref<ProductDetailRecord | null>(null)
-const skuPrice = ref<ProductSkuRecord | null>(null)
+const quotedSku = ref<{ signature: string; price: ProductSkuRecord } | null>(null)
+const skuQuoteLoading = ref(false)
 const selectedImageIndex = ref(0)
 const activeDetailTab = ref<DetailTabKey>("description")
 const selectedSpecValues = ref<Record<string, string>>({})
@@ -688,7 +702,6 @@ const visibleSpecGroups = computed(() =>
           index,
           option.id,
           validSkuKeys.value,
-          selectedSpecValues.value,
         ),
       ),
     }))
@@ -1022,6 +1035,23 @@ const skuRequestSignature = computed(() => {
   const payload = skuRequestPayload.value
   return payload ? JSON.stringify(payload) : ""
 })
+const skuPrice = computed(() =>
+  quotedSku.value?.signature === skuRequestSignature.value ? quotedSku.value.price : null,
+)
+const taxInclusiveQuote = computed(() => {
+  const total = resolveOptionalNumber(skuPrice.value?.totalPriceWithTax)
+  if (total !== null) return total
+  const subtotal = resolveOptionalNumber(skuPrice.value?.totalPrice)
+  const tax = resolveOptionalNumber(skuPrice.value?.totalTaxPrice)
+  return subtotal !== null && tax !== null ? Math.round((subtotal + tax) * 100) / 100 : null
+})
+const canQuoteAmount = computed(() => taxInclusiveQuote.value !== null)
+const canStartBooking = computed(() =>
+  !isLoading.value && !isCreatingOrder.value && !skuQuoteLoading.value && canQuoteAmount.value,
+)
+const quoteFailed = computed(() =>
+  Boolean(skuRequestPayload.value) && !skuQuoteLoading.value && !canQuoteAmount.value && !isLoading.value,
+)
 
 const subtotalPrice = computed(() => {
   const skuSubtotal = resolveOptionalNumber(skuPrice.value?.totalPrice)
@@ -1071,13 +1101,7 @@ const vatPrice = computed(() => {
   return 0
 })
 
-const totalPrice = computed(() => {
-  const skuTotal = resolveOptionalNumber(skuPrice.value?.totalPriceWithTax)
-  if (skuTotal !== null) {
-    return skuTotal
-  }
-  return subtotalPrice.value
-})
+const totalPrice = computed(() => taxInclusiveQuote.value ?? subtotalPrice.value)
 
 const catalogServicePrice = computed(() => resolveOptionalNumber(skuPrice.value?.originalPrice))
 const priceIsLower = (catalog: number | null, current: number | null) => (
@@ -1464,15 +1488,15 @@ const selectedAttachTotal = computed(() =>
 )
 
 const loadProductDetail = async () => {
-  if (!spuId.value) {
-    productDetail.value = null
-    skuPrice.value = null
-    return
-  }
-  isLoading.value = true
-  skuPrice.value = null
+  const id = spuId.value
+  const request = ++productDetailRequest
+  productDetail.value = null
+  quotedSku.value = null
+  isLoading.value = Boolean(id)
+  if (!id) return
   try {
-    const payload = await getProductDetail(spuId.value)
+    const payload = await getProductDetail(id)
+    if (request !== productDetailRequest || spuId.value !== id) return
     productDetail.value =
       payload && typeof payload === "object"
         ? (payload as ProductDetailRecord)
@@ -1484,30 +1508,40 @@ const loadProductDetail = async () => {
       })
     }
   } catch (error) {
+    if (request !== productDetailRequest || spuId.value !== id) return
     console.error("load product detail failed:", error)
     productDetail.value = null
   } finally {
-    isLoading.value = false
+    if (request === productDetailRequest) isLoading.value = false
   }
 }
 
 const loadSkuPrice = async (payload: ProductSkuPayload) => {
+  const signature = JSON.stringify(payload)
   const requestId = skuRequestSeq.value + 1
   skuRequestSeq.value = requestId
+  quotedSku.value = null
+  skuQuoteLoading.value = true
   try {
     const result = await getProductSku(payload)
     if (requestId !== skuRequestSeq.value) {
       return
     }
     const record = result && typeof result === "object" ? (result as ProductSkuRecord) : null
-    skuPrice.value = isOfferedSku(record) ? record : null
+    if (record && isOfferedSku(record)) quotedSku.value = { signature, price: record }
   } catch (error) {
     if (requestId !== skuRequestSeq.value) {
       return
     }
     console.error("load product sku failed:", error)
-    skuPrice.value = null
+  } finally {
+    if (requestId === skuRequestSeq.value) skuQuoteLoading.value = false
   }
+}
+
+const retryQuote = () => {
+  const payload = skuRequestPayload.value
+  if (payload && quoteFailed.value) void loadSkuPrice(payload)
 }
 
 const CONTEXT_QUERY_KEYS = ["level1", "breadcrumb", "name", "categoryId", "keyword"]
@@ -1619,7 +1653,9 @@ watch(
   () => {
     const payload = skuRequestPayload.value
     if (!payload) {
-      skuPrice.value = null
+      skuRequestSeq.value += 1
+      quotedSku.value = null
+      skuQuoteLoading.value = false
       return
     }
     void loadSkuPrice(payload)
@@ -1664,7 +1700,7 @@ watch(
       options: group.options.map((option) => ({ id: option.id })),
     }))
     validSkuKeys.value = null
-    if (!id) return
+    if (!id || !groups.length) return
     const keys = await loadValidSkuKeys(id, groups, getProductSku)
     if (seq !== availabilitySeq.value) return
     validSkuKeys.value = keys
@@ -1701,41 +1737,38 @@ const attachCheckoutQuery = () => {
   }
 }
 
-const handleAddToCart = async () => {
-  const payload = skuRequestPayload.value
-  if (!payload) {
-    ElMessage.warning(t("client.productDetail.booking.createOrderInvalid"))
-    return
-  }
-  const authSnapshot = getStoredAuthSnapshot()
-  if (authSnapshot.isExpired) clearStoredAuthState()
-  if (!authSnapshot.isLoggedIn) {
-    await router.push({ name: "login", query: { redirect: route.fullPath } })
-    return
-  }
-  await router.push({
-    name: "order-confirm",
+const checkoutDetails = () => ({
+  spuId: spuId.value,
+  skuId: skuPrice.value?.skuId ? String(skuPrice.value.skuId) : "",
+  title: displayTitle.value,
+  titleI18n: JSON.stringify(productDetail.value?.nameI18n || {}),
+  specSummary: selectedSpecSummary.value,
+  selectedSpecValueIds: JSON.stringify(selectedSpecValueIds.value.map((id) => String(id))),
+  specValueNameI18n: JSON.stringify(productDetail.value?.specValueNameI18n || {}),
+  ...attachCheckoutQuery(),
+  subtotal: subtotalPrice.value.toFixed(2),
+  tax: vatPrice.value.toFixed(2),
+  total: totalPrice.value.toFixed(2),
+})
+
+const requestBookingLogin = async () => {
+  const redirect = router.resolve({
+    path: route.path,
+    hash: route.hash,
     query: {
-      mode: "cart",
-      cartSkuDetail: JSON.stringify(payload),
-      spuId: spuId.value,
-      skuId: skuPrice.value?.skuId ? String(skuPrice.value.skuId) : "",
-      title: displayTitle.value,
-      titleI18n: JSON.stringify(productDetail.value?.nameI18n || {}),
-      specSummary: selectedSpecSummary.value,
-      selectedSpecValueIds: JSON.stringify(
-        selectedSpecValueIds.value.map((id) => String(id)),
+      ...route.query,
+      specSelections: JSON.stringify(
+        Object.entries(selectedSpecValues.value).map(([specTypeId, specValueId]) => ({ specTypeId, specValueId })),
       ),
-      specValueNameI18n: JSON.stringify(
-        productDetail.value?.specValueNameI18n || {},
+      attachSelections: JSON.stringify(
+        attachItemsForSku.value.filter((item) => item.quantity > 0),
       ),
-      ...attachCheckoutQuery(),
-      subtotal: subtotalPrice.value.toFixed(2),
-      tax: vatPrice.value.toFixed(2),
-      total: totalPrice.value.toFixed(2),
     },
-  })
+  }).fullPath
+  await router.push({ name: "login", query: { redirect } })
 }
+
+const handleAddToCart = () => startBooking("cart")
 
 const goServicesHome = () => {
   router.push({ path: "/", hash: "#services" })
@@ -1753,62 +1786,46 @@ const goServiceList = () => {
   })
 }
 
-const goOrderConfirm = async () => {
-  if (isCreatingOrder.value) {
-    return
-  }
+const goOrderConfirm = () => startBooking("book")
 
-  const authSnapshot = getStoredAuthSnapshot()
-  if (authSnapshot.isExpired) {
-    clearStoredAuthState()
-  }
-  if (!authSnapshot.isLoggedIn) {
-    await router.push({
-      name: "login",
-      query: { redirect: route.fullPath },
-    })
-    return
-  }
-
+const startBooking = async (mode: "book" | "cart") => {
   const payload = skuRequestPayload.value
-  if (!payload) {
-    ElMessage.warning(t("client.productDetail.booking.createOrderInvalid"))
-    return
-  }
+  if (!canStartBooking.value || !payload) return
+  const detailPath = route.fullPath
   isCreatingOrder.value = true
   try {
-    const createdOrderId = await createOrder(payload)
-    const orderIdText = String(createdOrderId ?? "").trim()
+    const authSnapshot = getStoredAuthSnapshot()
+    if (authSnapshot.isExpired) clearStoredAuthState()
+    if (!authSnapshot.isLoggedIn) {
+      await requestBookingLogin()
+      return
+    }
+
+    const detail = checkoutDetails()
+    if (mode === "cart") {
+      await router.push({
+        name: "order-confirm",
+        query: { ...detail, mode, cartSkuDetail: JSON.stringify(payload) },
+      })
+      return
+    }
+
+    const orderId = await createOrder(payload)
+    if (route.fullPath !== detailPath) return
+    const orderIdText = String(orderId ?? "").trim()
     if (!orderIdText) {
       ElMessage.error(t("client.productDetail.booking.createOrderFailed"))
       return
     }
-
-    router.push({
-      name: "order-confirm",
-      query: {
-        orderId: orderIdText,
-        spuId: spuId.value,
-        skuId: skuPrice.value?.skuId ? String(skuPrice.value.skuId) : "",
-        title: displayTitle.value,
-        titleI18n: JSON.stringify(productDetail.value?.nameI18n || {}),
-        specSummary: selectedSpecSummary.value,
-        selectedSpecValueIds: JSON.stringify(
-          selectedSpecValueIds.value.map((id) => String(id)),
-        ),
-        specValueNameI18n: JSON.stringify(
-          productDetail.value?.specValueNameI18n || {},
-        ),
-        ...attachCheckoutQuery(),
-        subtotal: subtotalPrice.value.toFixed(2),
-        tax: vatPrice.value.toFixed(2),
-        total: totalPrice.value.toFixed(2),
-      },
-    })
-  } catch (error: any) {
-    ElMessage.error(
-      error?.message || t("client.productDetail.booking.createOrderFailed"),
-    )
+    await router.push({ name: "order-confirm", query: { ...detail, orderId: orderIdText } })
+  } catch (error: unknown) {
+    if (route.fullPath === detailPath) {
+      ElMessage.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t("client.productDetail.booking.createOrderFailed"),
+      )
+    }
   } finally {
     isCreatingOrder.value = false
   }

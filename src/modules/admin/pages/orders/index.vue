@@ -2122,7 +2122,7 @@
         </div>
         <el-select
           v-model="assignForm.supplierId"
-          @change="assignRequiresSupplierChoice = false"
+          @change="assignRequiresSupplierChoice = false; assignFailure = ''"
           filterable
           clearable
           remote
@@ -2145,6 +2145,7 @@
           <el-button link type="primary" @click="clearLegacySupplierAssignment">{{ t("admin.orders.form.clearExistingSuppliers") }}</el-button>
         </p>
         <p class="h5-assign__hint">{{ t("admin.orders.form.assignHint") }}</p>
+        <p v-if="assignFailure" class="h5-assign__error" role="alert">{{ assignFailure }}</p>
         <div class="h5-assign__footer">
           <button type="button" :disabled="assignSubmitting" @click="assignDialogVisible = false">
             {{ t("admin.orders.actions.cancel") }}
@@ -2202,7 +2203,7 @@
         <el-form-item :label="t('admin.orders.form.supplier')">
           <el-select
             v-model="assignForm.supplierId"
-            @change="assignRequiresSupplierChoice = false"
+            @change="assignRequiresSupplierChoice = false; assignFailure = ''"
             filterable
             remote
             clearable
@@ -2224,6 +2225,7 @@
             <el-button link type="primary" @click="clearLegacySupplierAssignment">{{ t("admin.orders.form.clearExistingSuppliers") }}</el-button>
           </p>
           <p class="assign-hint">{{ t("admin.orders.form.assignHint") }}</p>
+          <p v-if="assignFailure" class="assign-hint assign-hint--error" role="alert">{{ assignFailure }}</p>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -2331,6 +2333,7 @@
       <p v-if="!recommendLoading && !recommendSuppliers.length" class="recommend-empty">
         {{ t("admin.orders.dialog.recommendEmpty") }}
       </p>
+      <p v-if="assignFailure" class="assign-hint assign-hint--error" role="alert">{{ assignFailure }}</p>
       <template #footer>
         <el-button :disabled="recommendSubmitting" @click="recommendVisible = false">
           {{ t("admin.orders.actions.cancel") }}
@@ -2358,7 +2361,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { ElMessage, ElMessageBox } from "element-plus"
 import { useI18n } from "vue-i18n"
-import { useRoute } from "vue-router"
+import { useRoute, useRouter } from "vue-router"
 import {
   detail as getOrderDetail,
   edit as editOrder,
@@ -2746,6 +2749,7 @@ const paymentStatusNameMap: Record<string, number> = {
 
 const { t, locale } = useI18n({ useScope: "global" })
 const route = useRoute()
+const router = useRouter()
 const isOrdersH5 = computed(() => route.name === "admin-orders-h5")
 
 const orderStatusOptions = computed(() => [
@@ -2958,6 +2962,7 @@ watch(assignDialogVisible, (visible) => {
   supplierLoading.value = false
 }, { flush: "sync" })
 const assignSupplierPreview = ref({ supplierName: "", contactInfo: "" })
+const assignFailure = ref("")
 
 const formatDateTime = (value?: string) => {
   const text = String(value || "").trim()
@@ -5866,6 +5871,7 @@ const openRecommendDialog = async (row: OrderRow) => {
       ? "all"
       : null
   recommendSuppliers.value = []
+  assignFailure.value = ""
   recommendVisible.value = true
   const requestId = ++recommendRequest
   recommendLoading.value = true
@@ -5880,6 +5886,38 @@ const openRecommendDialog = async (row: OrderRow) => {
   } finally {
     if (requestId === recommendRequest) recommendLoading.value = false
   }
+}
+
+const serverFailureText = (error: unknown) => {
+  if (!error || typeof error !== "object") return ""
+  const row = error as { message?: unknown; data?: unknown }
+  const data = row.data && typeof row.data === "object"
+    ? row.data as { message?: unknown; msg?: unknown }
+    : null
+  const candidates = [data?.message, data?.msg, row.message]
+  for (const item of candidates) {
+    if (typeof item !== "string") continue
+    const text = item.trim()
+    if (!text) continue
+    if (/^Request failed with status code \d+$/i.test(text)) continue
+    if (text === "Network Error" || /^timeout of \d+ms exceeded$/i.test(text)) continue
+    return text
+  }
+  return ""
+}
+
+const showAssignFailure = async (error: unknown) => {
+  const text = serverFailureText(error)
+  assignFailure.value = text
+  if (!text) {
+    ElMessage.error(t("admin.orders.message.assignNetworkFailed"))
+    return
+  }
+  await ElMessageBox.alert(text, t("admin.orders.message.assignQuoteFailedTitle"), {
+    type: "warning",
+    confirmButtonText: t("admin.orders.message.assignQuoteFailedOk"),
+    customClass: "assign-quote-alert",
+  }).catch(() => undefined)
 }
 
 const submitRecommendSupplier = async () => {
@@ -5903,7 +5941,8 @@ const submitRecommendSupplier = async () => {
       supplierId,
       ...(fulfillmentId != null ? { fulfillmentId } : {}),
     })
-    ElMessage.success(t("admin.orders.message.recommendAssigned"))
+    assignFailure.value = ""
+    ElMessage.success(t("admin.orders.message.assignQuoteSuccess"))
     recommendVisible.value = false
     await fetchOrders()
     const current = detailRow.value
@@ -5911,8 +5950,8 @@ const submitRecommendSupplier = async () => {
       const fresh = orders.value.find((item) => item.orderId === orderId) || current
       await openOrderDetail(fresh)
     }
-  } catch (error: any) {
-    ElMessage.error(error?.message || t("admin.orders.message.recommendAssignFailed"))
+  } catch (error: unknown) {
+    await showAssignFailure(error)
   } finally {
     recommendSubmitting.value = false
   }
@@ -5944,6 +5983,7 @@ const openAssignDialog = async (row: OrderRow) => {
   assignRequiresSupplierChoice.value = suppliers.length > 1
   supplierOptions.value = suppliers.filter((supplier) => supplier.supplierName)
   assignForm.supplierId = suppliers.length === 1 ? suppliers[0]?.id ?? null : null
+  assignFailure.value = ""
   assignSupplierPreview.value = {
     supplierName: row.supplierName || "",
     contactInfo: "",
@@ -6053,9 +6093,17 @@ const submitSupplierAssignment = async () => {
       supplierName,
       suppliers: selectedSuppliers,
     })
+    const assignChosenSupplier = (orderId: number) =>
+      supplierIds.length
+        ? assignFulfillableSupplier({
+            orderId,
+            supplierId: supplierIds[0] as number,
+            supplierIds: supplierIds as number[],
+          })
+        : updateSupplier({ orderId, supplierIds })
     if (bulk) {
       const results = await Promise.allSettled(
-        targets.map((row) => updateSupplier({ orderId: row.orderId as number, supplierIds })),
+        targets.map((row) => assignChosenSupplier(row.orderId as number)),
       )
       if (!isCurrent()) return
       const failedIds = new Set(
@@ -6065,22 +6113,42 @@ const submitSupplierAssignment = async () => {
             : [],
         ),
       )
+      const reasons = [
+        ...new Set(
+          results.flatMap((result) =>
+            result.status === "rejected" ? [serverFailureText(result.reason)] : [],
+          ).filter(Boolean),
+        ),
+      ]
       const failed = failedIds.size
       const success = results.length - failed
       targets.forEach((row) => {
         if (row.orderId && !failedIds.has(row.orderId)) successfulOrderIds.add(row.orderId)
       })
+      assignFailure.value = reasons.join("\n\n")
+      if (reasons.length) {
+        await ElMessageBox.alert(reasons.join("\n\n"), t("admin.orders.message.assignQuoteFailedTitle"), {
+          type: "warning",
+          confirmButtonText: t("admin.orders.message.assignQuoteFailedOk"),
+          customClass: "assign-quote-alert",
+        }).catch(() => undefined)
+      } else if (failed > 0) {
+        ElMessage.error(t("admin.orders.message.assignNetworkFailed"))
+      }
+      if (!isCurrent()) return
       if (failed === 0) {
         ElMessage.success(
-          t("admin.orders.message.bulkAssignSuccess", { count: success }),
+          supplierIds.length
+            ? t("admin.orders.message.assignQuoteSuccess")
+            : t("admin.orders.message.bulkAssignSuccess", { count: success }),
         )
       } else if (success > 0) {
         ElMessage.warning(
           t("admin.orders.message.bulkAssignPartial", { success, failed }),
         )
-      } else {
-        ElMessage.error(t("admin.orders.message.assignFailed"))
       }
+      if (success === 0) return
+      assignFailure.value = ""
       assignDialogVisible.value = false
       await fetchOrders()
       orders.value = orders.value.map((row) =>
@@ -6090,13 +6158,14 @@ const submitSupplierAssignment = async () => {
           : row,
       )
     } else {
-      await updateSupplier({ orderId: targetOrderId as number, supplierIds })
+      await assignChosenSupplier(targetOrderId as number)
       if (!isCurrent()) return
       successfulOrderIds.add(targetOrderId as number)
+      assignFailure.value = ""
       ElMessage.success(
         t(
           supplierIds.length
-            ? "admin.orders.message.assignSuccess"
+            ? "admin.orders.message.assignQuoteSuccess"
             : "admin.orders.message.unassignSuccess",
         ),
       )
@@ -6116,9 +6185,9 @@ const submitSupplierAssignment = async () => {
       const fresh = orders.value.find((row) => row.orderId === current.orderId) || applySelection(current)
       await openOrderDetail(fresh)
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (!isCurrent()) return
-    ElMessage.error(error?.message || t("admin.orders.message.assignFailed"))
+    await showAssignFailure(error)
   } finally {
     assignSubmitting.value = false
   }
@@ -6484,6 +6553,23 @@ watch(
   },
 )
 
+const openAttentionFromRoute = () => {
+  const orderId = Number(route.query.attentionOrderId)
+  if (!Number.isFinite(orderId) || orderId <= 0) return
+  openAttention({
+    orderId,
+    orderNo: String(route.query.attentionOrderNo || ""),
+    kind: String(route.query.attentionKind || ""),
+  })
+  const nextQuery = { ...route.query }
+  delete nextQuery.attentionOrderId
+  delete nextQuery.attentionOrderNo
+  delete nextQuery.attentionKind
+  void router.replace({ query: nextQuery })
+}
+
+watch(() => route.query.attentionOrderId, openAttentionFromRoute)
+
 onMounted(() => {
   window.addEventListener("beforeprint", handleBeforePrint)
   window.addEventListener("afterprint", handleAfterPrint)
@@ -6491,6 +6577,7 @@ onMounted(() => {
   void loadServiceTimeRanges()
   void loadServiceOptions()
   void fetchOrders()
+  openAttentionFromRoute()
 })
 
 onBeforeUnmount(() => {
@@ -7237,6 +7324,14 @@ onBeforeUnmount(() => {
   color: #7a7166;
   font-size: 12px;
   line-height: 1.5;
+}
+.assign-hint--error,
+.h5-assign__error {
+  color: #9f1239;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .recommend-hint {
   margin-top: 0;
@@ -8543,10 +8638,18 @@ onBeforeUnmount(() => {
 
 .h5-assign__order,
 .h5-assign__current,
-.h5-assign__hint {
+.h5-assign__hint,
+.h5-assign__error {
   margin: 0 0 10px;
   color: #5d6e82;
   font-size: 13px;
+}
+.h5-assign__error {
+  color: #9f1239;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .h5-assign__current {
@@ -8768,5 +8871,21 @@ onBeforeUnmount(() => {
     break-after: avoid;
     page-break-after: avoid;
   }
+}
+</style>
+
+<style>
+.assign-quote-alert {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.assign-quote-alert .el-message-box__message {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+  text-align: start;
+}
+.el-overlay:has(.assign-quote-alert) {
+  z-index: 6400 !important;
 }
 </style>

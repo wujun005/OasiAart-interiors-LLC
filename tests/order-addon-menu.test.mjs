@@ -17,9 +17,11 @@ const load = (source, require = name => { throw new Error(`Unexpected dependency
   return exports
 }
 const supportedLocales = load(read('src/modules/client/locales/supported.ts'))
+const fulfillment = load(read('src/modules/client/utils/customer-fulfillment.ts'))
 const accountDeletion = load(read('src/modules/client/locales/account-deletion.ts'))
 const helpers = Object.fromEntries(['order-addons', 'order-localization', 'order-date-time'].map(name => [
   `@/modules/client/utils/${name}`, load(read(`src/modules/client/utils/${name}.ts`), dependency => {
+    if (dependency === '@/modules/client/utils/customer-fulfillment') return fulfillment
     assert.equal(dependency, '@/modules/client/locales/supported')
     return supportedLocales
   }),

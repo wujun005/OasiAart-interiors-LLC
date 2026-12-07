@@ -331,6 +331,7 @@
       :show-close="false"
     >
       <CancellationModalContent
+        :allow-reschedule="refundForm.item?.canReschedule"
         :locale="locale"
         :reasons="cancelReasonOptions"
         :reason="refundForm.reason"
@@ -353,7 +354,9 @@
 
     <el-dialog
       v-model="rescheduleDialogVisible"
-      :title="locale.startsWith('ar') ? 'إعادة جدولة الحجز' : locale.startsWith('zh') ? '管理预订' : 'Reschedule Booking'"
+      :title="locale.startsWith('zh') ? '管理预订' : rescheduleForm.item?.canReschedule
+        ? (locale.startsWith('ar') ? 'إعادة جدولة الحجز' : 'Reschedule Booking')
+        : (locale.startsWith('ar') ? 'إدارة الحجز' : 'Manage Booking')"
       class="order-reschedule-dialog"
       width="min(560px, calc(100vw - 32px))"
       :close-on-click-modal="false"
@@ -367,7 +370,7 @@
           }}</small>
           <strong>{{ rescheduleForm.currentSchedule }}</strong>
         </div>
-        <div class="order-reschedule-form__grid">
+        <div v-if="rescheduleForm.item?.canReschedule" class="order-reschedule-form__grid">
           <label>
             <span>{{
               locale.startsWith('ar') ? "تاريخ الخدمة الجديد" : locale.startsWith("zh") ? "新的服务日期" : "New Service Date"
@@ -423,7 +426,7 @@
             </select>
           </label>
         </div>
-        <p>
+        <p v-if="rescheduleForm.item?.canReschedule">
           {{
             locale.startsWith('ar') ? "يتم التحقق من التوفر والحد الأدنى لوقت الحجز المسبق عند الإرسال." : locale.startsWith("zh")
               ? "提交后系统会检查时段容量及服务开始前的时间限制。"
@@ -442,6 +445,7 @@
             {{ locale.startsWith('ar') ? "إلغاء الحجز" : locale.startsWith("zh") ? "取消预订" : "Cancel Booking" }}
           </button>
           <button
+            v-if="rescheduleForm.item?.canReschedule"
             class="order-card__btn order-card__btn--primary"
             type="button"
             :disabled="isRescheduleSubmitting || isRescheduleTimeLoading"
@@ -471,6 +475,7 @@ import elLocaleAr from "element-plus/es/locale/lang/ar"
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import { pickContentText } from "@/modules/client/locales/supported"
+import { customerOrderServiceProgress, customerPackageExpired, serviceHasStarted } from "@/modules/client/utils/customer-fulfillment"
 import { useRoute, useRouter } from "vue-router"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
@@ -481,6 +486,7 @@ import {
   formatServiceSchedule,
 } from "@/modules/client/utils/order-date-time"
 import {
+  customerCancellationReasonOptions,
   customerOrderStatus,
   formatOrderAddOns,
   formatOrderSpecs,
@@ -556,6 +562,7 @@ type OrderCardView = {
   canContinue: boolean
   canBookVisit: boolean
   canManage: boolean
+  canReschedule: boolean
   canManagePackage: boolean
   canAddAddons: boolean
   canReview: boolean
@@ -841,56 +848,8 @@ const toggleReviewTag = (tag: string) => {
   else reviewForm.tags.push(tag)
 }
 
-const fallbackRefundReasons: RefundReasonRecord[] = [
-  {
-    code: "PLANS_CHANGED",
-    nameI18n: {
-      zh: "计划有变 / 不再需要",
-      en: "Change of plans / no longer needed",
-    },
-    remarkRequired: false,
-  },
-  {
-    code: "CHANGE_DATE_OR_TIME",
-    nameI18n: {
-      zh: "预约了错误的日期或时间",
-      en: "Booked the wrong date or time",
-    },
-    remarkRequired: false,
-  },
-  {
-    code: "SERVICE_PROVIDER_CONCERN",
-    nameI18n: { zh: "已选择其他服务商", en: "Found another provider" },
-    remarkRequired: false,
-  },
-  {
-    code: "PRICE_CONCERN",
-    nameI18n: { zh: "价格高于预期", en: "Price is higher than expected" },
-    remarkRequired: false,
-  },
-  {
-    code: "SERVICE_TIME_NO_LONGER_WORKS",
-    nameI18n: {
-      zh: "所选时间不再合适",
-      en: "Selected time no longer works",
-    },
-    remarkRequired: false,
-  },
-  {
-    code: "OTHER",
-    nameI18n: { zh: "其他", en: "Other" },
-    remarkRequired: true,
-  },
-]
 const cancelReasonOptions = computed(() =>
-  (refundReasonRecords.value.length
-    ? refundReasonRecords.value
-    : fallbackRefundReasons
-  ).map((item) => ({
-    value: item.code,
-    label: pickI18nValue(item.nameI18n, item.code),
-    remarkRequired: item.remarkRequired,
-  })),
+  customerCancellationReasonOptions(refundReasonRecords.value, locale.value),
 )
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 let pendingActionHandled = false
@@ -921,13 +880,6 @@ const formatAmount = (value?: number | string | null, fallback = "AED 0") => {
   const text = Number.isInteger(numeric) ? String(numeric) : numeric.toFixed(2)
   return `AED ${text}`
 }
-
-// 仅用于界面展示：跟随当前语言
-const normalizeStatusText = (record: OrderListRecord) =>
-  pickI18nValue(
-    record.statusNameI18n,
-    record.statusName || t("client.orderList.statusUnknown"),
-  )
 
 // 仅用于状态分类：固定以英文文案/后端原始枚举为准，不受界面语言影响，
 // 否则同一条订单在中英文下会被判定成不同状态，导致各 tab 数量不一致。
@@ -1057,13 +1009,6 @@ const packageHasRemainingVisit = (item: OrderListRecord) => {
   }
   return remainingOf(item.remainingTimes, item.redeemTimes, item.occupiedTimes)
 }
-const packageStillValid = (item: OrderListRecord) => {
-  const raw = String(item.validUntil || "").trim()
-  if (!raw) return true
-  const end = new Date(`${raw.slice(0, 10)}T23:59:59`)
-  return Number.isNaN(end.getTime()) || end.getTime() >= Date.now()
-}
-
 const packageVisitLabels = {
   total: "client.orderList.visitTotal",
   completed: "client.orderList.visitCompleted",
@@ -1077,7 +1022,7 @@ const orderCards = computed<OrderCardView[]>(() =>
       const statusCode = getStatusCode(item)
       const orderStatus = getRawOrderStatus(item)
       const statusText = customerOrderStatus(item, orderStatus, locale.value)?.label
-        ?? normalizeStatusText(item)
+        ?? t("client.orderList.statusUnknown")
       const isPackage =
         item.packageOrder === true ||
         Number(item.orderType) === 2 ||
@@ -1194,9 +1139,11 @@ const orderCards = computed<OrderCardView[]>(() =>
         canBookVisit:
           isPackage &&
           orderStatus === 1 &&
-          packageStillValid(item) &&
+          item.canFulfill !== false &&
+          !customerPackageExpired(item.validUntil) &&
           packageHasRemainingVisit(item),
         canManage: orderStatus === 1 && !isPackage,
+        canReschedule: orderStatus === 1 && !isPackage && !serviceHasStarted(customerOrderServiceProgress(item)),
         canManagePackage: orderStatus === 1 && isPackage,
         canReview: orderStatus === 2 || orderStatus === 3,
         canRebook: !isPackage && [2, 3, 4, 5].includes(orderStatus ?? -1),
@@ -1467,7 +1414,7 @@ const requestReschedule = (item: OrderCardView) => {
   rescheduleAvailableTimeRecords.value = []
   lastLoadedRescheduleKey.value = ""
   rescheduleDialogVisible.value = true
-  void fetchRescheduleAvailableTimes(true)
+  if (item.canReschedule) void fetchRescheduleAvailableTimes(true)
 }
 
 const cancelFromManage = () => {
@@ -1477,7 +1424,7 @@ const cancelFromManage = () => {
 }
 
 const submitReschedule = async () => {
-  if (isRescheduleSubmitting.value) return
+  if (isRescheduleSubmitting.value || !rescheduleForm.item?.canReschedule) return
   if (!rescheduleForm.serviceTime) {
     ElMessage.warning(
       locale.value.startsWith('ar') ? "اختر تاريخ خدمة جديد" : locale.value.startsWith("zh")

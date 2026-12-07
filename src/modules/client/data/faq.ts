@@ -70,7 +70,7 @@ const chineseFaqGroups: FaqGroup[] = [
       {
         question: "预约被取消后可以退款吗？",
         answer: [
-          text("取决于申请时间：下单后、服务开始前 3 小时时段内取消，不收平台取消费，退还实付金额并扣除 3.9% + AED 1 的支付处理费；服务开始前 2 小时内不支持取消退款；服务开始后不可取消、不退款。若因服务商或 HourX 无法提供服务而取消，全额退还实付金额，处理费由 HourX 承担。2 小时与 3 小时时段重叠时，以 2 小时规则为准。确认取消前会展示处理费和预计退款金额。详见"),
+          text("取决于申请时间：下单后、服务开始前 3 小时时段内取消，不收平台取消费，退还实付金额并扣除 3.9% + AED 1 的支付处理费；服务开始前 2 小时内不支持取消退款；服务开始后不可取消、不退款。若我们无法按约提供服务，而您选择取消，HourX 将全额退还实付金额并承担处理费。2 小时与 3 小时时段重叠时，以 2 小时规则为准。确认取消前会展示处理费和预计退款金额。详见"),
           terms("《条款与条件》"),
           text("。"),
         ],
@@ -161,7 +161,7 @@ const englishFaqGroups: FaqGroup[] = [
       {
         question: "Do I get a refund if my booking is cancelled?",
         answer: [
-          text("It depends on when HourX receives your request. After booking and within the three-hour window before the service starts, there is no platform cancellation fee: you receive the amount actually paid, minus the 3.9% + AED 1 processing fee. Within two hours of the start time, cancellation refunds are unavailable. After the service has started, it cannot be cancelled or refunded. If HourX or the provider cannot deliver the service and you cancel, you receive a full refund and HourX bears the processing fee. Where the windows overlap, the two-hour rule applies. The fee and estimated refund are shown before you confirm. See our "),
+          text("It depends on when HourX receives your request. After booking and within the three-hour window before the service starts, there is no platform cancellation fee: you receive the amount actually paid, minus the 3.9% + AED 1 processing fee. Within two hours of the start time, cancellation refunds are unavailable. After the service has started, it cannot be cancelled or refunded. If we cannot provide the service as booked and you choose to cancel, you receive a full refund and HourX covers the processing fee. Where the windows overlap, the two-hour rule applies. The fee and estimated refund are shown before you confirm. See our "),
           terms(),
           text(" for the full calculation."),
         ],
@@ -181,7 +181,7 @@ const englishFaqGroups: FaqGroup[] = [
     items: [
       { question: "What services do you offer?", answer: [text("Cleaning, AC repair, home maintenance, and at-home wellness services.")] },
       { question: "Do I need to provide supplies or tools?", answer: [text("No. Our professional brings everything needed.")] },
-      { question: "Are your service providers checked/verified?", answer: [text("Yes, all professionals are verified before joining.")] },
+      { question: "Are service professionals verified?", answer: [text("Yes, all professionals are verified before joining.")] },
       { question: "Can I request the same professional again?", answer: [text("Sometimes, depending on their availability. Ask support to try.")] },
     ],
   },
@@ -252,7 +252,7 @@ const arabicFaqGroups: FaqGroup[] = [
       {
         question: "هل أحصل على استرداد إذا أُلغي حجزي؟",
         answer: [
-          text("يعتمد ذلك على وقت استلام HourX لطلبك. بعد الحجز وضمن نافذة الثلاث ساعات قبل بدء الخدمة لا توجد رسوم إلغاء من المنصة: تسترد المبلغ المدفوع فعلياً بعد خصم رسوم المعالجة 3.9% + 1 د.إ. خلال الساعتين الأخيرتين قبل وقت البدء لا يتاح استرداد الإلغاء. بعد بدء الخدمة لا يمكن إلغاؤها أو استردادها. إذا تعذر على HourX أو مقدم الخدمة تنفيذ الخدمة واخترت الإلغاء، تسترد المبلغ كاملاً وتتحمل HourX رسوم المعالجة. عند تداخل النوافذ تُطبق قاعدة الساعتين. تظهر الرسوم ومبلغ الاسترداد التقديري قبل التأكيد. راجع "),
+          text("يعتمد ذلك على وقت استلام HourX لطلبك. بعد الحجز وضمن نافذة الثلاث ساعات قبل بدء الخدمة لا توجد رسوم إلغاء من المنصة: تسترد المبلغ المدفوع فعلياً بعد خصم رسوم المعالجة 3.9% + 1 د.إ. خلال الساعتين الأخيرتين قبل وقت البدء لا يتاح استرداد الإلغاء. بعد بدء الخدمة لا يمكن إلغاؤها أو استردادها. إذا تعذر علينا تقديم الخدمة كما حُجزت واخترت الإلغاء، تسترد المبلغ كاملاً وتتحمل HourX رسوم المعالجة. عند تداخل النوافذ تُطبق قاعدة الساعتين. تظهر الرسوم ومبلغ الاسترداد التقديري قبل التأكيد. راجع "),
           terms("الشروط والأحكام"),
           text(" لطريقة الحساب الكاملة."),
         ],
@@ -272,7 +272,7 @@ const arabicFaqGroups: FaqGroup[] = [
     items: [
       { question: "ما الخدمات التي تقدمونها؟", answer: [text("التنظيف، وإصلاح المكيفات، والصيانة المنزلية، وخدمات العناية في المنزل.")] },
       { question: "هل أحتاج إلى توفير المواد أو الأدوات؟", answer: [text("لا. يحضر المختص كل ما يلزم.")] },
-      { question: "هل يتم التحقق من مقدمي الخدمة؟", answer: [text("نعم، يتم التحقق من كل المختصين قبل الانضمام.")] },
+      { question: "هل يتم التحقق من المختصين الذين ينفذون الخدمة؟", answer: [text("نعم، يتم التحقق من كل المختصين قبل الانضمام.")] },
       { question: "هل يمكنني طلب المختص نفسه مرة أخرى؟", answer: [text("أحياناً، حسب توافره. اطلب من الدعم المحاولة.")] },
     ],
   },

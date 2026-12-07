@@ -395,6 +395,74 @@
   line-height: 1.5;
 }
 
+.auth-note--action {
+  display: grid;
+  gap: .5rem;
+  border-color: #e9dec8;
+  background: #f8f2e8;
+  color: var(--hourx-client-text);
+}
+
+.auth-note--action p {
+  margin: 0;
+}
+
+.auth-note--action strong {
+  font-size: 1rem;
+}
+
+.auth-note__action {
+  min-height: 2.75rem;
+}
+
+.auth-method-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .125rem;
+  padding: .1875rem;
+  border: 1px solid var(--hourx-client-border);
+  border-radius: .75rem;
+  background: #f6f3ee;
+}
+
+.auth-method-tabs button {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  border: 0;
+  border-radius: .5625rem;
+  padding: .375rem .25rem;
+  background: transparent;
+  color: var(--hourx-client-text);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.auth-method-tabs button[aria-pressed="true"] {
+  background: var(--hourx-client-text);
+  color: #fff;
+}
+
+.auth-method-tabs img {
+  width: 1.125rem;
+  height: 1.125rem;
+  object-fit: contain;
+}
+
+.auth-method-tabs button[aria-pressed="true"] img {
+  filter: brightness(0) invert(1);
+}
+
+.auth-alternate-methods {
+  display: grid;
+  gap: .5rem;
+}
+
 .auth-agreement button {
   font-size: inherit;
   text-decoration: underline;

@@ -24,11 +24,31 @@
         </div>
 
         <form class="auth-form" @submit.prevent="submitRegister">
+          <div class="auth-field">
+            <label for="register-email">{{ t('client.login.register.emailLabel') }}</label>
+            <div class="auth-input">
+              <van-icon name="envelop-o" />
+              <input
+                id="register-email"
+                ref="emailInput"
+                v-model.trim="form.email"
+                type="email"
+                autocomplete="email"
+                :placeholder="t('client.login.register.emailPlaceholder')"
+              />
+            </div>
+            <EmailDomainSuggestions :value="form.email" @select="selectEmailSuggestion" />
+          </div>
+
           <label class="auth-field">
-            <span>{{ t('client.login.register.phoneLabel') }}</span>
+            <span>{{ t('client.login.verification.optionalPhone') }}</span>
             <div class="auth-account">
               <div class="auth-prefix">
-                <select v-model="form.countryCode" autocomplete="tel-country-code">
+                <select
+                  v-model="form.countryCode"
+                  autocomplete="tel-country-code"
+                  :aria-label="t('client.login.password.countryCodeLabel')"
+                >
                   <option v-for="item in countryCodeOptions" :key="item.value" :value="item.value">
                     {{ item.label }}
                   </option>
@@ -38,26 +58,24 @@
                 <van-icon name="phone-o" />
                 <input
                   v-model.trim="form.phone"
-                  type="text"
+                  type="tel"
                   autocomplete="tel-national"
                   :placeholder="t('client.login.register.phoneNumberPlaceholder')"
                 />
               </div>
             </div>
+            <small class="auth-note">{{ t('client.login.verification.phoneCodeRequirement') }}</small>
           </label>
 
-          <label class="auth-field">
-            <span>{{ t('client.login.register.emailLabel') }}</span>
-            <div class="auth-input">
-              <van-icon name="envelop-o" />
-              <input
-                v-model.trim="form.email"
-                type="email"
-                autocomplete="email"
-                :placeholder="t('client.login.register.emailPlaceholder')"
-              />
-            </div>
-          </label>
+          <div v-if="activeFallback" class="auth-note auth-note--action">
+            <p role="status">
+              {{ activeFallback.message || t('client.login.password.preferEmail') }}
+              <template v-if="emailCodeSent">{{ t('client.login.verification.registerEmailCodeSent') }}</template>
+            </p>
+            <button v-if="!emailCodeSent" class="auth-link" type="button" @click="emailInput?.focus()">
+              {{ t('client.login.verification.useEmailCode') }}
+            </button>
+          </div>
 
           <label class="auth-field">
             <span>{{ t('client.login.register.passwordLabel') }}</span>
@@ -73,14 +91,15 @@
           </label>
 
           <label class="auth-field">
-            <span>{{ t('client.login.register.codeLabel') }}</span>
+            <span>{{ t('client.login.verification.emailCodeLabel') }}</span>
             <div class="auth-code-row">
               <div class="auth-input">
                 <van-icon name="chat-o" />
                 <input
-                  v-model.trim="form.smsCode"
+                  v-model.trim="form.code"
                   type="text"
                   inputmode="numeric"
+                  autocomplete="one-time-code"
                   maxlength="6"
                   :placeholder="t('client.login.register.codePlaceholder')"
                 />
@@ -89,11 +108,14 @@
                 class="auth-code-btn"
                 type="button"
                 :disabled="sendingCode || codeCooldown > 0"
-                @click="requestSmsCode"
+                @click="requestRegistrationCode"
               >
                 {{ codeBtnText }}
               </button>
             </div>
+            <small v-if="emailCodeSent && !activeFallback" class="auth-note" role="status">
+              {{ t('client.login.verification.registerEmailCodeSent') }}
+            </small>
           </label>
 
           <button class="auth-submit" type="submit" :disabled="submitting">
@@ -113,22 +135,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
-import { showFailToast, showSuccessToast, showToast } from 'vant';
-import { preferEmailHint, wantsEmailChannel } from '@/modules/client/utils/verificationChannel';
-import { register as sendRegisterCode, registerByEmailPhone } from '@/modules/client/api/login';
+import { showFailToast, showSuccessToast } from 'vant';
+import { emailVerificationFallback, knownEmailVerificationFallback } from '@/modules/client/utils/verificationChannel';
+import { sendRegisterCode, registerByEmailPhone } from '@/modules/client/api/login';
+import EmailDomainSuggestions from '@/modules/client/components/EmailDomainSuggestions.vue';
 import { trackCompleteRegistration } from '@/modules/client/utils/metaPixel';
 import { localeShortLabel, nextClientLocale, setClientLocale } from '@/modules/client/locales';
 import {
-  buildFullPhone,
   DEFAULT_H5_COUNTRY_CODE,
   H5_COUNTRY_CODE_OPTIONS,
-  normalizePhoneNumber,
   openClientLegalPage,
   saveClientToken,
 } from '@/modules/h5/utils/auth';
+import { resolveLoginAccount } from '@/utils/login-account';
 
 const languageIconUrl = new URL('@/assets/images/client/language-Icon.png', import.meta.url).href;
 
@@ -141,14 +163,26 @@ const form = reactive({
   phone: '',
   email: '',
   password: '',
-  smsCode: '',
+  code: '',
 });
 
+const emailInput = ref<HTMLInputElement | null>(null);
+const fallbackNotice = ref<{ phone: string; message: string } | null>(null);
+const codeEmail = ref('');
 const sendingCode = ref(false);
 const codeCooldown = ref(0);
 const submitting = ref(false);
 let codeTimer: number | null = null;
+let codeRequest = 0;
 
+const email = computed(() => form.email.trim());
+const phone = computed(() => resolveLoginAccount(form.phone, form.countryCode));
+const activeFallback = computed(() => {
+  const notice = fallbackNotice.value;
+  return knownEmailVerificationFallback(phone.value, String(locale.value))
+    ?? (notice?.phone === phone.value ? notice : null);
+});
+const emailCodeSent = computed(() => !!codeEmail.value && codeEmail.value === email.value);
 const localeButtonText = computed(() => {
   if (locale.value === 'zh') return t('client.header.languageZh');
   if (locale.value === 'ar') return t('client.header.languageAr');
@@ -181,78 +215,102 @@ const goBackOrLogin = () => {
     router.back();
     return;
   }
-  router.push({ name: 'h5-login' });
+  goLogin();
 };
 
 const goLogin = () => {
-  router.push({ name: 'h5-login' });
+  router.push({ name: 'h5-login', query: { redirect: route.query.redirect } });
 };
 
 const openTerms = () => openClientLegalPage('/terms');
 const openPrivacy = () => openClientLegalPage('/privacy');
 
+const selectEmailSuggestion = (address: string) => {
+  form.email = address;
+  void nextTick(() => emailInput.value?.focus());
+};
+
+const stopCodeCountdown = () => {
+  if (codeTimer !== null) window.clearInterval(codeTimer);
+  codeTimer = null;
+  codeCooldown.value = 0;
+};
+
+watch(email, () => {
+  codeRequest++;
+  sendingCode.value = false;
+  stopCodeCountdown();
+  codeEmail.value = '';
+  form.code = '';
+}, { flush: 'sync' });
+
 const startCodeCountdown = () => {
-  if (codeTimer) {
-    window.clearInterval(codeTimer);
-  }
+  stopCodeCountdown();
   codeCooldown.value = 60;
   codeTimer = window.setInterval(() => {
     if (codeCooldown.value <= 1) {
-      codeCooldown.value = 0;
-      if (codeTimer) {
-        window.clearInterval(codeTimer);
-        codeTimer = null;
-      }
+      stopCodeCountdown();
       return;
     }
     codeCooldown.value -= 1;
   }, 1000);
 };
 
-const requestSmsCode = async () => {
-  if (!normalizePhoneNumber(form.phone)) {
-    showFailToast(t('client.login.register.phoneRequired'));
-    return;
+const validateDestination = () => {
+  if (!email.value) {
+    showFailToast(t('client.login.register.emailRequired'));
+    return false;
   }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) {
+    showFailToast(t('client.login.register.emailInvalid'));
+    return false;
+  }
+  if (phone.value && !/^\+[1-9]\d{7,14}$/.test(phone.value)) {
+    showFailToast(t('client.login.password.accountInvalid'));
+    return false;
+  }
+  return true;
+};
+
+const requestRegistrationCode = async () => {
+  if (sendingCode.value || codeCooldown.value > 0 || !validateDestination()) return;
+  const destination = email.value;
+  const phoneValue = phone.value;
+  const request = ++codeRequest;
+  const requestLocale = String(locale.value);
+  const isCurrentRequest = () => request === codeRequest;
+  const showEmailFallback = (result: unknown) => {
+    const fallback = emailVerificationFallback(result, requestLocale, phoneValue);
+    if (!fallback) return false;
+    if (isCurrentRequest()) fallbackNotice.value = { phone: phoneValue, message: fallback.message };
+    return true;
+  };
   sendingCode.value = true;
   try {
     const result = await sendRegisterCode({
-      phone: buildFullPhone(form.countryCode, form.phone),
-      email: form.email.trim() || undefined,
+      email: destination,
+      phone: phoneValue && !activeFallback.value ? phoneValue : undefined,
     });
-    const guidance = preferEmailHint(result, String(locale.value))
-      || (wantsEmailChannel(result) ? t('client.login.register.preferEmail') : '');
-    if (guidance) {
-      showToast({ message: guidance, duration: 4500 });
-    } else {
-      showSuccessToast(t('client.login.register.codeSent'));
-    }
+    showEmailFallback(result);
+    if (!isCurrentRequest()) return;
+    codeEmail.value = destination;
     startCodeCountdown();
   } catch (error: any) {
-    showFailToast(error?.message || t('client.login.register.codeSendFailed'));
+    if (!showEmailFallback(error) && isCurrentRequest()) {
+      showFailToast(error?.message || t('client.login.register.codeSendFailed'));
+    }
   } finally {
-    sendingCode.value = false;
+    if (isCurrentRequest()) sendingCode.value = false;
   }
 };
 
 const validateForm = () => {
-  if (!normalizePhoneNumber(form.phone)) {
-    showFailToast(t('client.login.register.phoneRequired'));
-    return false;
-  }
-  if (!form.email.trim()) {
-    showFailToast(t('client.login.register.emailRequired'));
-    return false;
-  }
-  if (!/.+@.+\..+/.test(form.email.trim())) {
-    showFailToast(t('client.login.register.emailInvalid'));
-    return false;
-  }
+  if (!validateDestination()) return false;
   if (!form.password || form.password.length < 6) {
     showFailToast(t('client.login.register.passwordInvalid'));
     return false;
   }
-  if (!/^\d{6}$/.test(form.smsCode.trim())) {
+  if (!/^\d{6}$/.test(form.code.trim())) {
     showFailToast(t('client.login.register.codeInvalid'));
     return false;
   }
@@ -274,17 +332,17 @@ const submitRegister = async () => {
   }
 
   submitting.value = true;
-  const fullPhone = buildFullPhone(form.countryCode, form.phone);
+  const fullPhone = phone.value;
+  const emailValue = email.value;
+  const code = form.code.trim();
   try {
     const result = await registerByEmailPhone({
-      phone: fullPhone,
-      email: form.email.trim(),
+      phone: fullPhone || undefined,
+      email: emailValue,
       password: form.password,
-      code: form.smsCode.trim(),
-      smsCode: form.smsCode.trim(),
-      verifyCode: form.smsCode.trim(),
+      verifyCode: code,
     });
-    if (!saveClientToken(result, form.email.trim() || fullPhone, { email: form.email.trim(), phone: fullPhone })) {
+    if (!saveClientToken(result, emailValue, { email: emailValue, phone: fullPhone || undefined })) {
       throw new Error(t('client.login.register.failed'));
     }
     trackCompleteRegistration();
@@ -298,10 +356,8 @@ const submitRegister = async () => {
 };
 
 onBeforeUnmount(() => {
-  if (codeTimer) {
-    window.clearInterval(codeTimer);
-    codeTimer = null;
-  }
+  codeRequest++;
+  stopCodeCountdown();
 });
 </script>
 

@@ -169,6 +169,13 @@
             >
               {{ item.scheduleVisitLabel }}
             </button>
+            <p v-else-if="item.packageVisitBlocked" class="h5-order-card__note">
+              {{ locale.startsWith("zh")
+                ? "上一次预约完成后，才能预约下一次。"
+                : locale.startsWith("ar")
+                  ? "أكمل الزيارة الحالية قبل حجز الزيارة التالية."
+                  : "Finish the current visit before booking the next one." }}
+            </p>
             <button
               v-if="item.canManage"
               type="button"
@@ -331,6 +338,7 @@
       :style="{ maxHeight: 'calc(100dvh - 16px)' }"
     >
       <CancellationModalContent
+        :allow-reschedule="refundForm.item?.canReschedule"
         :locale="locale"
         :reasons="cancelReasonOptions"
         :reason="refundForm.reason"
@@ -361,6 +369,7 @@
       :loading="isRescheduleTimeLoading"
       :failed="rescheduleTimeFailed"
       :submitting="isRescheduleSubmitting"
+      :allow-reschedule="manageBookingItem?.canReschedule"
       @close="closeBookingSheet"
       @open-reschedule="rescheduleFromManage"
       @open-refund="cancelFromManage"
@@ -376,6 +385,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import { pickContentText } from "@/modules/client/locales/supported"
+import { customerOrderServiceProgress, customerPackageExpired, serviceHasStarted } from "@/modules/client/utils/customer-fulfillment"
 import { useRoute, useRouter } from "vue-router"
 import { showFailToast, showSuccessToast } from "vant"
 import {
@@ -404,6 +414,7 @@ import {
   formatServiceSchedule,
 } from "@/modules/client/utils/order-date-time"
 import {
+  customerCancellationReasonOptions,
   customerOrderStatus,
   formatOrderAddOns,
   formatOrderSpecs,
@@ -460,8 +471,10 @@ type OrderCardView = {
   reviewed: boolean
   canContinue: boolean
   canBookVisit: boolean
+  packageVisitBlocked: boolean
   scheduleVisitLabel: string
   canManage: boolean
+  canReschedule: boolean
   canAddAddons: boolean
   canReview: boolean
   canRebook: boolean
@@ -671,56 +684,8 @@ const toggleReviewTag = (tag: string) => {
   if (index >= 0) reviewForm.value.tags.splice(index, 1)
   else reviewForm.value.tags.push(tag)
 }
-const fallbackRefundReasons: RefundReasonRecord[] = [
-  {
-    code: "PLANS_CHANGED",
-    nameI18n: {
-      zh: "计划有变 / 不再需要",
-      en: "Change of plans / no longer needed",
-    },
-    remarkRequired: false,
-  },
-  {
-    code: "CHANGE_DATE_OR_TIME",
-    nameI18n: {
-      zh: "预约了错误的日期或时间",
-      en: "Booked the wrong date or time",
-    },
-    remarkRequired: false,
-  },
-  {
-    code: "SERVICE_PROVIDER_CONCERN",
-    nameI18n: { zh: "已选择其他服务商", en: "Found another provider" },
-    remarkRequired: false,
-  },
-  {
-    code: "PRICE_CONCERN",
-    nameI18n: { zh: "价格高于预期", en: "Price is higher than expected" },
-    remarkRequired: false,
-  },
-  {
-    code: "SERVICE_TIME_NO_LONGER_WORKS",
-    nameI18n: {
-      zh: "所选时间不再合适",
-      en: "Selected time no longer works",
-    },
-    remarkRequired: false,
-  },
-  {
-    code: "OTHER",
-    nameI18n: { zh: "其他", en: "Other" },
-    remarkRequired: true,
-  },
-]
 const cancelReasonOptions = computed(() =>
-  (refundReasonRecords.value.length
-    ? refundReasonRecords.value
-    : fallbackRefundReasons
-  ).map((item) => ({
-    value: item.code,
-    label: pickI18nValue(item.nameI18n, item.code),
-    remarkRequired: item.remarkRequired,
-  })),
+  customerCancellationReasonOptions(refundReasonRecords.value, locale.value),
 )
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 let pendingActionHandled = false
@@ -751,13 +716,6 @@ const formatAmount = (value?: number | string | null, fallback = "AED 0") => {
   const text = Number.isInteger(numeric) ? String(numeric) : numeric.toFixed(2)
   return `AED ${text}`
 }
-
-// 仅用于界面展示：跟随当前语言
-const normalizeStatusText = (record: OrderListRecord) =>
-  pickI18nValue(
-    record.statusNameI18n,
-    record.statusName || t("client.orderList.statusUnknown"),
-  )
 
 // 仅用于状态分类：固定以英文文案/后端原始枚举为准，不受界面语言影响，
 // 否则同一条订单在中英文下会被判定成不同状态，导致各 tab 数量不一致。
@@ -902,13 +860,6 @@ const packageHasRemainingVisit = (item: OrderListRecord) => {
   }
   return remainingOf(item.remainingTimes, item.redeemTimes, item.occupiedTimes)
 }
-const packageStillValid = (item: OrderListRecord) => {
-  const raw = String(item.validUntil || "").trim()
-  if (!raw) return true
-  const end = new Date(`${raw.slice(0, 10)}T23:59:59`)
-  return Number.isNaN(end.getTime()) || end.getTime() >= Date.now()
-}
-
 const packageVisitLabels = {
   total: "client.orderList.visitTotal",
   completed: "client.orderList.visitCompleted",
@@ -922,7 +873,7 @@ const orderCards = computed<OrderCardView[]>(() =>
       const statusCode = getStatusCode(item)
       const orderStatus = getRawOrderStatus(item)
       const statusText = customerOrderStatus(item, orderStatus, locale.value)?.label
-        ?? normalizeStatusText(item)
+        ?? t("client.orderList.statusUnknown")
       const specSelections = Array.isArray(item.specSelections)
         ? item.specSelections
             .map((selection) => ({
@@ -962,7 +913,11 @@ const orderCards = computed<OrderCardView[]>(() =>
             ),
           }))
         : []
-      const canBookVisit = isPackage && orderStatus === 1 && packageStillValid(item) && packageHasRemainingVisit(item)
+      const canFulfill = item.canFulfill ?? item.packageView?.canFulfill
+      const packageVisitBlocked = isPackage && orderStatus === 1 && canFulfill === false
+        && !customerPackageExpired(item.validUntil) && packageHasRemainingVisit(item)
+      const canBookVisit = isPackage && orderStatus === 1 && canFulfill !== false
+        && !customerPackageExpired(item.validUntil) && packageHasRemainingVisit(item)
       const nextVisit = canBookVisit ? buildPackageVisitProgress(item.packageItems, item.fulfillmentList, true).next : null
       const scheduleVisitLabel = locale.value.startsWith("zh")
         ? nextVisit === null ? "预约上门" : `预约第 ${nextVisit} 次`
@@ -1035,8 +990,10 @@ const orderCards = computed<OrderCardView[]>(() =>
         canAddAddons: canAddPaidOrderAddons(item, orderStatus, item.serviceDateTime, "list"),
         canContinue: orderStatus === 0,
         canBookVisit,
+        packageVisitBlocked,
         scheduleVisitLabel,
         canManage: orderStatus === 1 && !isPackage,
+        canReschedule: orderStatus === 1 && !isPackage && !serviceHasStarted(customerOrderServiceProgress(item)),
         canReview: orderStatus === 2 || orderStatus === 3,
         canRebook: !isPackage && [2, 3, 4, 5].includes(orderStatus ?? -1),
         specSelections,
@@ -1288,6 +1245,7 @@ const goBookVisit = (item: OrderCardView) => {
 }
 
 const requestReschedule = (item: OrderCardView) => {
+  if (!item.canReschedule) return
   const rawSchedule = String(item.record.serviceDateTime || "").trim()
   const dateMatch = /\d{4}-\d{2}-\d{2}/.exec(rawSchedule)
   const timeMatch = /(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})/.exec(rawSchedule)
@@ -2041,6 +1999,13 @@ onBeforeUnmount(() => {
   color: rgba(15, 23, 42, 0.6);
 }
 
+.h5-order-card__note {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #7a4b12;
+  font-size: 13px;
+  line-height: 1.45;
+}
 .h5-order-card__btn--primary {
   border: 0;
   background: var(--hourx-brand);

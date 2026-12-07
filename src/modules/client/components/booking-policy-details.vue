@@ -129,9 +129,9 @@ const rules = computed(() => isAr.value ? [
     ] as PolicyStatus[],
   },
   {
-    key: 'provider-unable',
+    key: 'service-unavailable',
     icon: 'refresh',
-    label: 'تعذر على مقدم الخدمة أو HourX التنفيذ',
+    label: 'لا يمكننا تقديم الخدمة كما حُجزت',
     statuses: [{ text: 'استرداد كامل', tone: 'success' }] as PolicyStatus[],
   },
   {
@@ -160,9 +160,9 @@ const rules = computed(() => isAr.value ? [
     ] as PolicyStatus[],
   },
   {
-    key: 'provider-unable',
+    key: 'service-unavailable',
     icon: 'refresh',
-    label: '服务商或 HourX 无法提供',
+    label: '我们无法按约提供服务',
     statuses: [{ text: '全额退款', tone: 'success' }] as PolicyStatus[],
   },
   {
@@ -191,9 +191,9 @@ const rules = computed(() => isAr.value ? [
     ] as PolicyStatus[],
   },
   {
-    key: 'provider-unable',
+    key: 'service-unavailable',
     icon: 'refresh',
-    label: 'Provider or HourX cannot deliver',
+    label: 'We cannot provide the service as booked',
     statuses: [{ text: 'Full refund', tone: 'success' }] as PolicyStatus[],
   },
   {

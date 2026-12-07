@@ -25,15 +25,16 @@ const script = compileScript(descriptor, { id: 'package-followup-booking' });
 const code = transpile(script.content);
 const dates = load(read('src/modules/client/utils/order-date-time.ts'));
 const locales = load(read('src/modules/client/locales/supported.ts'));
+const fulfillment = load(read('src/modules/client/utils/customer-fulfillment.ts'));
 const requireLocale = (name) => {
   assert.equal(name, '@/modules/client/locales/supported');
   return locales;
 };
-const localization = load(read('src/modules/client/utils/order-localization.ts'), requireLocale);
+const localization = load(read('src/modules/client/utils/order-localization.ts'), (name) =>
+  name === '@/modules/client/utils/customer-fulfillment' ? fulfillment : requireLocale(name));
 const addons = load(read('src/modules/client/utils/order-addons.ts'), requireLocale);
 const orderListPage = load(read('src/modules/client/utils/order-list-page.ts'));
 const visitProgress = load(read('src/modules/client/utils/package-visit-progress.ts'));
-const fulfillment = load(read('src/modules/client/utils/customer-fulfillment.ts'));
 const availabilityCode = read('src/modules/client/utils/package-booking-times.ts');
 const futureDate = '2099-01-01';
 const slots = [
@@ -133,7 +134,7 @@ async function harness(t, overrides = {}) {
       throw new Error(`Unexpected component dependency: ${name}`);
     },
   });
-  const app = renderer.createApp({ ...exports.default, render: () => null }, { mobile: true });
+  const app = renderer.createApp({ ...exports.default, render: () => null }, { mobile: overrides.mobile ?? true });
   const instance = app.mount({});
   t.after(() => app.unmount());
   await flush();
@@ -145,6 +146,78 @@ async function chooseDate(state, date = futureDate) {
   state.bookForm.serviceDate = date;
   await flush();
 }
+
+test('regular booking keeps localized arrival status without the arrival time', async (t) => {
+  for (const [mobile, language, label] of [
+    [false, 'zh-CN', '已到达'], [true, 'en', 'Arrived'], [true, 'ar-AE', 'تم الوصول'],
+  ]) {
+    const { state, locale } = await harness(t, { mobile, order: {
+      orderNo: 'PK-42', orderType: 1, orderStatus: 1, paymentStatus: 1,
+      supplierId: 98123, supplierName: 'Example Dispatch',
+      supplierServiceStatus: '1',
+      supplierServiceStatusI18n: { en: 'Example Dispatch arrived', zh: '供应商已到达', ar: 'وصل مقدم الخدمة' },
+      supplierDepartTime: '2099-01-01T09:01:00', supplierArriveTime: '2099-01-01T09:25:00',
+    } });
+    locale.value = language;
+    assert.equal(state.statusText, label);
+    assert.match(state.statusBoxTitle, new RegExp(label));
+    assert.equal(state.displayedProgressIndex, 3);
+    assert.equal(state.displayedProgressSteps[3].label, label);
+    assert.equal(state.displayedProgressSteps[3].time, '');
+    assert.equal(state.canRescheduleRegularOrder, false);
+  }
+  const { state } = await harness(t, { order: {
+    orderNo: 'PK-42', orderType: 1, orderStatus: 1, paymentStatus: 1,
+    supplierServiceStatus: 0, serviceStarted: true,
+  } });
+  assert.equal(state.canRescheduleRegularOrder, false);
+});
+
+test('package visits show completion time while keeping statuses and reschedule limits', async (t) => {
+  const order = packageOrder();
+  const arrival = '2099-01-01T09:25:00';
+  order.packageView = { fulfillmentList: [
+    { fulfillmentNo: 'PK-42-SPU7-N1', spuId: 7, scheduleStatus: 1, serviceStatus: 1,
+      supplierName: 'Example Dispatch', serviceStatusI18n: { en: 'Example Dispatch arrived' }, arriveTime: arrival,
+      suppliers: [
+        { supplierId: 98123, supplierName: 'Example Dispatch', serviceStatus: 1,
+          departTime: '2099-01-01T09:05:00', arriveTime: '2099-01-01T09:24:00' },
+        { supplierId: 98567, supplierName: 'Second Dispatch', serviceStatus: 1,
+          departTime: '2099-01-01T09:15:00', arriveTime: '2099-01-01T09:27:00' },
+      ] },
+    { fulfillmentNo: 'PK-42-SPU7-N2', spuId: 7, scheduleStatus: 1, serviceStatus: 0, serviceStarted: true },
+    { fulfillmentNo: 'PK-42-SPU7-N3', spuId: 7, scheduleStatus: 1, serviceStatus: 0,
+      suppliers: [{ supplierId: 98123, serviceStatus: 3, departTime: '2099-01-01T09:05:00' }] },
+    { fulfillmentNo: 'PK-42-SPU7-N4', spuId: 7, scheduleStatus: 2, serviceStatus: 1,
+      scheduleStatusI18n: { en: 'Example Dispatch cancelled' },
+      cancelTime: '2099-01-01T09:30:00', cancelReason: 'Example Dispatch request' },
+    { fulfillmentNo: 'PK-42-SPU7-N5', spuId: 7, scheduleStatus: 1, serviceStatus: 1,
+      suppliers: [{ serviceStatus: 1, arriveTime: arrival }, { serviceStatus: 1 }] },
+    { fulfillmentNo: 'PK-42-SPU7-N6', spuId: 7, scheduleStatus: 1, serviceStatus: 2,
+      serviceDateTime: '2099-01-01T09:00:00', departTime: '2099-01-01T08:55:00', arriveTime: arrival,
+      suppliers: [
+        { serviceStatus: 2, completeTime: '2099-01-01T10:30:00' },
+        { serviceStatus: 2, completeTime: '2099-01-01T10:40:00' },
+      ] },
+  ] };
+  const { state } = await harness(t, { order });
+  const [arrived, redacted, legacy, cancelled, missingTime, completed] = state.packageFulfillmentViews;
+  assert.equal(arrived.statusText, 'Arrived');
+  assert.equal(arrived.completedAtText, '');
+  assert.equal(redacted.statusText, 'Not started');
+  assert.equal(redacted.canReschedule, false);
+  assert.equal(legacy.canReschedule, false);
+  assert.equal(legacy.completedAtText, '');
+  assert.equal(cancelled.statusText, 'Cancelled');
+  assert.match(cancelled.cancelTimeText, /9:30/);
+  assert.equal(missingTime.completedAtText, '');
+  assert.equal(completed.statusText, 'Service completed');
+  assert.match(completed.scheduleText, /9:00 AM/);
+  assert.match(completed.completedAtText, /10:40 AM/);
+  assert.doesNotMatch(JSON.stringify(state.packageFulfillmentViews), /8:55|9:15|9:25|9:27/);
+  assert.doesNotMatch(JSON.stringify(state.packageFulfillmentViews), /Dispatch|98123|98567|supplier/i);
+  assert.doesNotMatch(descriptor.template.content, /visit\.supplier|Service providers/);
+});
 
 test('cancellation opens its confirmation with the quoted refund without submitting it', async (t) => {
   const calls = [];
@@ -202,6 +275,24 @@ test('SPU quotas with null sku IDs and fixed SKUs both book once; exhausted serv
   await state.submitBookVisit();
   assert.deepEqual(calls.bookings, [{ orderNo: 'PK-42', serviceDate: futureDate, timeRange: 7 }]);
   assert.equal(calls.savedAddresses, 0);
+});
+
+test('PC and H5 show a two-of-three package in progress and keep its next visit bookable', async (t) => {
+  const order = packageOrder();
+  order.packageItems = [{ ...order.packageItems[0], occupiedTimes: 2, remainingTimes: 1, completedTimes: 2 }];
+  order.fulfillmentList = [1, 2].map((sequence) => ({
+    fulfillmentNo: 'PK-42-SPU7-N' + sequence, spuId: 7, seqNo: sequence, scheduleStatus: 1, serviceStatus: 2,
+  }));
+  for (const mobile of [false, true]) {
+    const { state } = await harness(t, { order, mobile });
+    assert.equal(state.statusText, 'Package in progress');
+    assert.equal(state.displayedProgressIndex, 1);
+    assert.equal(state.packageVisitTotalText, '2 of 3 visits completed.');
+    assert.equal(state.packageFulfillmentViews[0].statusText, 'Service completed');
+    assert.equal(state.visitStepLabel(state.packageVisitPlan.rounds[2]), 'To be scheduled');
+    assert.equal(state.canBookPackageVisit, true);
+    assert.equal(state.scheduleVisitLabel, 'Schedule Visit 3');
+  }
 });
 
 test('H5 advances from Schedule Visit 2 to Visit 3 and hides the action after the last visit', async (t) => {

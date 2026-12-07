@@ -104,7 +104,7 @@ export type CancellationReasonOption = {
   remarkRequired: boolean
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   locale: string
   reasons: CancellationReasonOption[]
   reason: string
@@ -116,7 +116,8 @@ const props = defineProps<{
   mode: "refund" | "cancel"
   submitting: boolean
   confirmed: boolean
-}>()
+  allowReschedule?: boolean
+}>(), { allowReschedule: true })
 
 defineEmits<{
   close: []
@@ -134,7 +135,7 @@ const selectedReason = computed(() =>
   props.reasons.find((item) => item.value === props.reason),
 )
 const showReschedule = computed(() =>
-  ["CHANGE_DATE_OR_TIME", "SERVICE_TIME_NO_LONGER_WORKS"].includes(props.reason),
+  props.allowReschedule && ["CHANGE_DATE_OR_TIME", "SERVICE_TIME_NO_LONGER_WORKS"].includes(props.reason),
 )
 const titleText = computed(() => tx("Cancel This Booking?", "取消这个预订？", "إلغاء هذا الحجز؟"))
 const bookingSummary = computed(() =>

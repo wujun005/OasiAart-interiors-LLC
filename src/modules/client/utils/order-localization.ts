@@ -1,5 +1,6 @@
 import { pickContentText } from "@/modules/client/locales/supported"
-import type { OrderListRecord } from "@/modules/client/api"
+import type { OrderListRecord, RefundReasonRecord } from "@/modules/client/api"
+import { customerPackageState, customerServiceStageLabel, serviceStage } from "@/modules/client/utils/customer-fulfillment"
 
 const customerOrderCopy = {
   unpaid: {
@@ -28,9 +29,19 @@ const customerOrderCopy = {
     ar: ["تعذر تنفيذ الحجز", "تعذر علينا تنفيذ حجزك. سيتواصل معك فريق الدعم بشأن إعادة الجدولة أو استرداد المبلغ."],
   },
   package_active: {
-    en: ["Package active", "Your package is active. View Package Visits for individual booking updates."],
-    zh: ["套餐已生效", "您的套餐已生效。各次预约的进度可在套餐上门记录中查看。"],
-    ar: ["الباقة نشطة", "باقتك نشطة. راجع زيارات الباقة لمعرفة حالة كل حجز."],
+    en: ["Package in progress", "View your package visits for the latest progress."],
+    zh: ["套餐进行中", "可在下方查看每次上门的进度。"],
+    ar: ["الباقة قيد التنفيذ", "راجع زيارات الباقة لمعرفة آخر المستجدات."],
+  },
+  package_completed: {
+    en: ["Package completed", "All visits in this package are complete."],
+    zh: ["套餐已完成", "套餐内的所有上门服务均已完成。"],
+    ar: ["اكتملت الباقة", "اكتملت جميع زيارات هذه الباقة."],
+  },
+  package_expired: {
+    en: ["Package expired", "The booking period for this package has ended."],
+    zh: ["套餐已过期", "该套餐的预约有效期已结束。"],
+    ar: ["انتهت صلاحية الباقة", "انتهت فترة حجز زيارات هذه الباقة."],
   },
   completed: {
     en: ["Completed", "This service has been completed. Thank you for choosing HourX."],
@@ -70,6 +81,9 @@ const customerOrderCopy = {
 } as const
 
 type CustomerOrderStatus = keyof typeof customerOrderCopy
+const isPackageOrder = (order: OrderListRecord) =>
+  order.packageOrder === true || Number(order.orderType) === 2 || order.packageId != null
+  || order.packageView?.packageOrder === true || Number(order.packageView?.orderType) === 2 || order.packageView?.packageId != null
 
 export function customerOrderStatusCopy(state: CustomerOrderStatus, locale: string) {
   const lang = locale.startsWith("ar") ? "ar" : locale.startsWith("zh") ? "zh" : "en"
@@ -92,20 +106,19 @@ function customerOrderState(
     case 0: return "unpaid"
     case 1: {
       if (order.paymentStatus === 0 || order.paymentStatus === "0") return "unpaid"
-      if (order.packageOrder === true || Number(order.orderType) === 2 || order.packageId != null)
-        return "package_active"
+      if (isPackageOrder(order)) return customerPackageState(order, orderStatus)
       switch (order.bookingFulfilmentStatus) {
         case "arranging":
         case "awaiting_acceptance":
         case "confirmed":
         case "unable_to_fulfil": return order.bookingFulfilmentStatus
       }
-      const stage = String(order.supplierServiceStatus ?? "")
-      if (["1", "2", "3", "4"].includes(stage)) return "confirmed"
-      if (stage === "0" || order.supplierAssigned === true) return "awaiting_acceptance"
+      const stage = serviceStage(order.supplierServiceStatus)
+      if (stage !== undefined && stage !== 0) return "confirmed"
+      if (stage === 0 || order.supplierAssigned === true) return "awaiting_acceptance"
       return "arranging"
     }
-    case 2: return "completed"
+    case 2: return isPackageOrder(order) ? customerPackageState(order, orderStatus) : "completed"
     case 3: return "cancelled"
     case 4: return "refunding"
     case 5: return "refund_unknown"
@@ -120,7 +133,56 @@ export function customerOrderStatus(
   locale: string,
 ) {
   const state = customerOrderState(order, orderStatus)
-  return state ? customerOrderStatusCopy(state, locale) : null
+  if (!state) return null
+  const status = customerOrderStatusCopy(state, locale)
+  const hasServiceProgress = !isPackageOrder(order)
+    && ["arranging", "awaiting_acceptance", "confirmed", "completed"].includes(state)
+  const serviceStatus = hasServiceProgress ? serviceStage(order.supplierServiceStatus) : undefined
+  const stage = serviceStatus !== undefined && state === "completed" ? 2 : serviceStatus
+  return {
+    ...status,
+    stage,
+    label: stage === undefined || stage === 0 ? status.label : customerServiceStageLabel(stage, locale),
+  }
+}
+
+const otherArrangements = {
+  en: "Made other arrangements",
+  zh: "已另行安排",
+  ar: "تم ترتيب الخدمة بطريقة أخرى",
+}
+const fallbackRefundReasons: RefundReasonRecord[] = [
+  {
+    code: "PLANS_CHANGED",
+    nameI18n: { zh: "计划有变 / 不再需要", en: "Change of plans / no longer needed" },
+    remarkRequired: false,
+  },
+  {
+    code: "CHANGE_DATE_OR_TIME",
+    nameI18n: { zh: "预约了错误的日期或时间", en: "Booked the wrong date or time" },
+    remarkRequired: false,
+  },
+  { code: "SERVICE_PROVIDER_CONCERN", nameI18n: otherArrangements, remarkRequired: false },
+  {
+    code: "PRICE_CONCERN",
+    nameI18n: { zh: "价格高于预期", en: "Price is higher than expected" },
+    remarkRequired: false,
+  },
+  {
+    code: "SERVICE_TIME_NO_LONGER_WORKS",
+    nameI18n: { zh: "所选时间不再合适", en: "Selected time no longer works" },
+    remarkRequired: false,
+  },
+  { code: "OTHER", nameI18n: { zh: "其他", en: "Other" }, remarkRequired: true },
+]
+
+export function customerCancellationReasonOptions(reasons: RefundReasonRecord[], locale: string) {
+  const available = reasons.length ? reasons : fallbackRefundReasons
+  return available.map(({ code, nameI18n, remarkRequired }) => ({
+    value: code,
+    label: pickContentText(code === "SERVICE_PROVIDER_CONCERN" ? otherArrangements : nameI18n, locale, code),
+    remarkRequired,
+  }))
 }
 
 type LocalizedText = Record<string, string> | undefined
