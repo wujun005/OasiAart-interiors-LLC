@@ -33,7 +33,7 @@
     </section>
 
     <section class="product-detail-body">
-      <div class="product-detail-container product-detail-layout product-detail-layout--service">
+      <div class="product-detail-container product-detail-layout product-detail-layout--booking">
         <div class="product-main">
           <section class="product-gallery">
             <div class="product-gallery__hero">

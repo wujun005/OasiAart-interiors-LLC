@@ -199,13 +199,6 @@
                   </p>
                 </div>
                 <div v-if="packageVisitPlan.total" class="client-order-detail__visit-progress">
-                  <dl class="client-order-detail__visit-stats" aria-live="polite">
-                    <div v-for="stat in packageVisitStats" :key="stat.state" :class="`is-${stat.state}`">
-                      <van-icon v-if="mobile" :name="stat.icon" aria-hidden="true" />
-                      <dt>{{ stat.label }}</dt>
-                      <dd>{{ stat.count }}</dd>
-                    </div>
-                  </dl>
                   <ol
                     ref="packageVisitTrack"
                     class="client-order-detail__visit-track"
@@ -281,11 +274,14 @@
                 <article
                   v-for="visit in packageFulfillmentViews"
                   :key="visit.id"
+                  :id="highlightedVisit === visit.fulfillmentNo && visit.fulfillmentNo ? 'booking-schedule' : undefined"
+                  :tabindex="highlightedVisit === visit.fulfillmentNo && visit.fulfillmentNo ? -1 : undefined"
                   class="client-order-detail__fulfillment-card"
+                  :class="{ 'is-rescheduled-time': highlightedVisit === visit.fulfillmentNo && visit.fulfillmentNo }"
                 >
                   <header>
                     <div class="client-order-detail__fulfillment-badges">
-                      <span v-if="visit.statusTone !== 'cancelled'" class="client-order-detail__visit-number">
+                      <span v-if="visit.visitLabel" class="client-order-detail__visit-number">
                         {{ visit.visitLabel }}
                       </span>
                       <span
@@ -403,7 +399,12 @@
                     </dd>
                   </div>
                 </template>
-                <div v-if="!isPackageOrder || (mobile && order.serviceDateTime)">
+                <div
+                  v-if="!isPackageOrder || (mobile && order.serviceDateTime)"
+                  :id="!isPackageOrder ? 'booking-schedule' : undefined"
+                  :tabindex="!isPackageOrder ? -1 : undefined"
+                  :class="{ 'is-rescheduled-time': !isPackageOrder && highlightedVisit === '' }"
+                >
                   <dt>◷</dt>
                   <dd>
                     <small>{{
@@ -699,6 +700,13 @@
       </section>
     </div>
 
+    <RescheduleSuccessDialog
+      v-if="rescheduleConfirmationOpen && latestReschedule"
+      :appointment="latestReschedule"
+      :locale="locale"
+      @view="viewRescheduledBooking"
+      @dismiss="rescheduleConfirmationOpen = false"
+    />
     <H5BookingRescheduleSheet
       v-if="mobile"
       :view="rescheduleDialogVisible ? 'reschedule' : manageBookingVisible ? 'manage' : null"
@@ -1091,11 +1099,12 @@ import { ElMessage } from "element-plus"
 import elLocaleEn from "element-plus/es/locale/lang/en"
 import elLocaleZhCn from "element-plus/es/locale/lang/zh-cn"
 import elLocaleAr from "element-plus/es/locale/lang/ar"
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter } from "vue-router"
 import fallbackImage from "@/assets/images/client/kv.png"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
+import RescheduleSuccessDialog from "@/modules/client/components/RescheduleSuccessDialog.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
 import {
   cancelOrder,
@@ -1131,6 +1140,9 @@ import { canAddPaidOrderAddons } from "@/modules/client/utils/order-addons"
 import {
   formatCreatedAt,
   formatServiceSchedule,
+  confirmedRescheduleAppointment,
+  rescheduledSlotText,
+  type RescheduledAppointment,
 } from "@/modules/client/utils/order-date-time"
 import {
   customerCancellationReasonOptions,
@@ -1180,6 +1192,11 @@ const refundSummaryFallback = reactive({
 // Reschedule dialog state
 const rescheduleDialogVisible = ref(false)
 const manageBookingVisible = ref(false)
+const latestReschedule = ref<RescheduledAppointment | null>(null)
+const rescheduleConfirmationOpen = ref(false)
+const displayAcknowledgedReschedule = ref(false)
+const highlightedVisit = ref<string | null>(null)
+let rescheduleSubmission = 0
 const isRescheduleSubmitting = ref(false)
 const isRescheduleTimeLoading = ref(false)
 const rescheduleTimeFailed = ref(false)
@@ -1296,16 +1313,20 @@ const serviceCompletionTime = (progress: FulfillmentProgress, legacyProgress: Fu
 const packageFulfillmentViews = computed(() =>
   packageVisits.value.map((item, index) => {
     const sequence = Math.max(1, Number(item.seqNo) || index + 1)
-    const scheduleSource = `${item.serviceDateTime || ""} ${item.serviceTimeDisplay || ""}`
-    const serviceDate = String(item.serviceDate || "").trim().slice(0, 10)
-      || (/\d{4}-\d{2}-\d{2}/.exec(scheduleSource)?.[0] || "")
-    const timeMatch = /(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/.exec(scheduleSource)
+    const fulfillmentNo = String(item.fulfillmentNo || "").trim()
     const scheduleStatus = Number(item.scheduleStatus)
     const serviceStatus = serviceStage(item.serviceStatus)
+    const acknowledgedSchedule = displayAcknowledgedReschedule.value && scheduleStatus === 1 && serviceStatus !== 2
+      && latestReschedule.value?.fulfillmentNo === fulfillmentNo ? latestReschedule.value : null
     const rawSchedule =
+      (acknowledgedSchedule ? rescheduledSlotText(acknowledgedSchedule) : "") ||
       String(item.serviceDateTime || "").trim() ||
       String(item.serviceTimeDisplay || "").trim() ||
       String(item.serviceDate || "").trim()
+    const scheduleSource = acknowledgedSchedule ? rawSchedule : `${item.serviceDateTime || ""} ${item.serviceTimeDisplay || ""}`
+    const serviceDate = acknowledgedSchedule?.date || String(item.serviceDate || "").trim().slice(0, 10)
+      || (/\d{4}-\d{2}-\d{2}/.exec(scheduleSource)?.[0] || "")
+    const timeMatch = /\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?/.exec(scheduleSource)
     const addressText = [
       item.serviceAddress,
       item.building,
@@ -1330,7 +1351,6 @@ const packageFulfillmentViews = computed(() =>
     const legacyProgress = Array.isArray(item.suppliers) ? item.suppliers : []
     const cancelTime = cancelled ? recordedTime(item.cancelTime) : null
 
-    const fulfillmentNo = String(item.fulfillmentNo || "").trim()
     const visitNumber = packageVisitPlan.value.numberByFulfillment.get(index)
     const canChange = Boolean(fulfillmentNo) && scheduled && !completed && rawStatus.value === 1
     return {
@@ -1339,10 +1359,12 @@ const packageFulfillmentViews = computed(() =>
       sequence,
       spuId: String(item.spuId || "").trim(),
       serviceDate,
-      currentTimeText: timeMatch ? `${timeMatch[1]}-${timeMatch[2]}` : "",
+      currentTimeText: timeMatch?.[0] || "",
       canCancel: canChange,
       canReschedule: canChange && !packageVisitHasStarted(item),
-      visitLabel: visitNumber != null
+      visitLabel: cancelled && sequence > 0
+        ? packageVisitLabel(sequence)
+        : visitNumber != null
         ? packageVisitLabel(visitNumber)
         : locale.value.startsWith('ar') ? "زيارة باقة" : locale.value.startsWith("zh") ? "套餐上门" : "Package visit",
       serviceName: i18nText(
@@ -1489,14 +1511,6 @@ const packageVisitTotalText = computed(() => {
     `您的套餐包含 ${total} 次上门。`,
     total === 1 ? "تشمل باقتك زيارة واحدة." : `تشمل باقتك ${total} زيارات.`,
   )
-})
-const packageVisitStats = computed(() => {
-  const { completed, scheduled, available } = packageVisitPlan.value
-  return [
-    { state: "completed", icon: "passed", label: orderCopy("Completed", "已完成", "مكتمل"), count: completed },
-    { state: "scheduled", icon: "calendar-o", label: orderCopy("Scheduled", "已预约", "مجدول"), count: scheduled },
-    { state: "available", icon: "apps-o", label: orderCopy("Available", "可预约", "متاح"), count: available },
-  ]
 })
 const visitStepLabel = (visit: ReturnType<typeof buildPackageVisitProgress>["rounds"][number]) => {
   switch (visit.state) {
@@ -1969,9 +1983,15 @@ const openPaymentReceipt = async () => {
     receiptOpening.value = false
   }
 }
+const currentRegularSchedule = computed(() => {
+  const pending = latestReschedule.value
+  return displayAcknowledgedReschedule.value && pending && !pending.fulfillmentNo && rawStatus.value === 1
+    ? rescheduledSlotText(pending)
+    : order.value?.serviceDateTime
+})
 const formattedServiceSchedule = computed(() =>
   formatServiceSchedule(
-    order.value?.serviceDateTime,
+    currentRegularSchedule.value,
     locale.value,
     displayValue(),
   ),
@@ -2210,19 +2230,17 @@ const handleRescheduleTimeOpen = () => {
   void fetchRescheduleAvailableTimes()
 }
 const openReschedule = () => {
-  if (!canRescheduleRegularOrder.value) return
+  if (!canRescheduleRegularOrder.value || isRescheduleSubmitting.value) return
   manageBookingVisible.value = false
-  const rawSchedule = String(order.value?.serviceDateTime || "").trim()
+  const rawSchedule = String(currentRegularSchedule.value || "").trim()
   const dateMatch = /\d{4}-\d{2}-\d{2}/.exec(rawSchedule)
-  const timeMatch = /(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})/.exec(rawSchedule)
+  const timeMatch = /\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?/.exec(rawSchedule)
   rescheduleForm.fulfillmentNo = ""
   rescheduleForm.spuId = String(order.value?.spuId || "")
   rescheduleForm.visitLabel = ""
   rescheduleForm.summaryText = ""
   rescheduleForm.currentServiceDate = dateMatch?.[0] || ""
-  rescheduleForm.currentTimeText = timeMatch
-    ? `${timeMatch[1]}-${timeMatch[2]}`
-    : ""
+  rescheduleForm.currentTimeText = timeMatch?.[0] || ""
   rescheduleForm.serviceTime = rescheduleForm.currentServiceDate >= minRescheduleDate.value || !props.mobile
     ? rescheduleForm.currentServiceDate
     : minRescheduleDate.value
@@ -2234,7 +2252,7 @@ const openReschedule = () => {
 }
 const openVisitReschedule = ({ fulfillmentNo }: { fulfillmentNo: string }) => {
   const visit = packageFulfillmentViews.value.find((row) => row.fulfillmentNo === fulfillmentNo)
-  if (!visit?.canReschedule) return
+  if (!visit?.canReschedule || isRescheduleSubmitting.value) return
   rescheduleForm.fulfillmentNo = visit.fulfillmentNo
   rescheduleForm.spuId = visit.spuId
   rescheduleForm.visitLabel = visit.visitLabel
@@ -2316,7 +2334,7 @@ const loadOrderRecord = async (orderNo: string): Promise<OrderListRecord | null>
   }
 }
 const submitReschedule = async () => {
-  if (isRescheduleSubmitting.value) return
+  if (isRescheduleSubmitting.value || !rescheduleDialogVisible.value) return
   const orderNo = String(route.params.orderNo || "").trim()
   if (!orderNo || String(order.value?.orderNo || "").trim() !== orderNo) return
   const fulfillmentNo = rescheduleForm.fulfillmentNo
@@ -2359,51 +2377,106 @@ const submitReschedule = async () => {
     )
     return
   }
+  if (!selectedSlot?.available) {
+    ElMessage.warning(orderCopy("Select an available time slot", "请选择有效时段", "اختر وقتًا متاحًا"))
+    return
+  }
+
+  const appointment = {
+    orderNo, fulfillmentNo, visitLabel: rescheduleForm.visitLabel,
+    date: rescheduleForm.serviceTime, slot: selectedSlot.time,
+  }
+  const timeRange = rescheduleForm.timeRange
+  const request = ++rescheduleSubmission
+  const isCurrent = () => request === rescheduleSubmission && String(route.params.orderNo || "").trim() === orderNo
   isRescheduleSubmitting.value = true
+
+  let confirmed: RescheduledAppointment = appointment
   try {
     if (fulfillmentNo) {
-      const updated = await reschedulePackageFulfillment({
-        fulfillmentNo,
-        serviceDate: rescheduleForm.serviceTime,
-        timeRange: rescheduleForm.timeRange,
-      })
+      const updated = await reschedulePackageFulfillment({ fulfillmentNo, serviceDate: appointment.date, timeRange })
       if (updated === false) throw new Error()
     } else {
-      await rescheduleOrder({
-        orderNo,
-        serviceTime: rescheduleForm.serviceTime,
-        timeRange: rescheduleForm.timeRange,
-      })
-    }
-    if (String(route.params.orderNo || "").trim() !== orderNo) return
-    rescheduleDialogVisible.value = false
-    ElMessage.success(
-      locale.value.startsWith('ar') ? "تمت إعادة جدولة خدمتك" : locale.value.startsWith("zh")
-        ? "服务时间已更新"
-        : "Your service has been rescheduled",
-    )
-    // Reload order data
-    const refreshed = await loadOrderRecord(orderNo)
-    if (String(route.params.orderNo || "").trim() !== orderNo) return
-    if (String(refreshed?.orderNo || "").trim() === orderNo) order.value = refreshed
-    if (order.value && !orderEmail.value) {
-      try {
-        profileEmail.value = String((await getClientProfile())?.email || "").trim()
-      } catch (error) {
-        console.warn("load account email fallback failed:", error)
-      }
+      const saved = await rescheduleOrder({ orderNo, serviceTime: appointment.date, timeRange })
+      confirmed = confirmedRescheduleAppointment(appointment, saved)
     }
   } catch (error: any) {
-    ElMessage.error(
-      error?.message ||
-        (locale.value.startsWith('ar') ? "تعذرت إعادة الجدولة. يرجى اختيار وقت آخر." : locale.value.startsWith("zh")
-          ? "改期失败，请重新选择服务时间"
-          : "Unable to reschedule. Please choose another time."),
-    )
-  } finally {
-    isRescheduleSubmitting.value = false
+    if (isCurrent()) {
+      isRescheduleSubmitting.value = false
+      ElMessage.error(
+        error?.message ||
+          (locale.value.startsWith('ar') ? "تعذرت إعادة الجدولة. يرجى اختيار وقت آخر." : locale.value.startsWith("zh")
+            ? "改期失败，请重新选择服务时间"
+            : "Unable to reschedule. Please choose another time."),
+      )
+    }
+    return
+  }
+
+  if (!isCurrent()) return
+  latestReschedule.value = confirmed
+  rescheduleDialogVisible.value = false
+  manageBookingVisible.value = false
+  displayAcknowledgedReschedule.value = true
+  rescheduleConfirmationOpen.value = true
+  await refreshRescheduledBooking(confirmed, isCurrent)
+  if (isCurrent()) isRescheduleSubmitting.value = false
+}
+
+const refreshRescheduledBooking = async (appointment: RescheduledAppointment, isCurrent: () => boolean) => {
+  try {
+    const updated = await getClientOrderDetail(appointment.orderNo)
+    if (!isCurrent() || !updated || String(updated.orderNo || "").trim() !== appointment.orderNo) return
+    const visit = appointment.fulfillmentNo
+      ? customerPackageVisits(updated).find((item) => String(item.fulfillmentNo || "").trim() === appointment.fulfillmentNo)
+      : null
+    if (appointment.fulfillmentNo && !visit) return
+    order.value = updated
+
+    const schedule = visit ? visit.serviceDateTime || visit.serviceTimeDisplay : updated.serviceDateTime
+    const date = visit?.serviceDate || schedule
+    const matchingDate = String(date || "").includes(appointment.date)
+    const matchingTime = normalizeTimeSlot(schedule || "").includes(normalizeTimeSlot(appointment.slot))
+    if ((matchingDate && matchingTime) || rawStatus.value !== 1 || (visit && Number(visit.scheduleStatus) === 2)) {
+      displayAcknowledgedReschedule.value = false
+    }
+  } catch (error) {
+    if (isCurrent()) console.warn("refresh rescheduled booking failed:", error)
   }
 }
+
+const revealRescheduledSchedule = async (fulfillmentNo = "") => {
+  const request = rescheduleSubmission
+  highlightedVisit.value = fulfillmentNo
+  await nextTick()
+  if (request !== rescheduleSubmission || typeof document === "undefined") return
+  const target = document.getElementById("booking-schedule")
+  target?.scrollIntoView({ block: "center" })
+  target?.focus({ preventScroll: true })
+}
+
+const viewRescheduledBooking = () => {
+  const appointment = latestReschedule.value
+  rescheduleConfirmationOpen.value = false
+  if (appointment) void revealRescheduledSchedule(appointment.fulfillmentNo)
+}
+
+const clearRescheduleResult = () => {
+  rescheduleSubmission += 1
+  rescheduleTimeRequest += 1
+  isRescheduleSubmitting.value = false
+  isRescheduleTimeLoading.value = false
+  rescheduleTimeFailed.value = false
+  lastLoadedRescheduleKey.value = ""
+  rescheduleAvailableTimeRecords.value = []
+  rescheduleDialogVisible.value = false
+  manageBookingVisible.value = false
+  latestReschedule.value = null
+  rescheduleConfirmationOpen.value = false
+  displayAcknowledgedReschedule.value = false
+  highlightedVisit.value = null
+}
+
 const ensureRefundReasons = async () => {
   if (refundReasonRecords.value.length) return
   try {
@@ -2630,6 +2703,7 @@ watch(bookTimeContextKey, (key) => {
   if (key) void fetchBookAvailableTimes()
 }, { flush: "sync" })
 watch(() => route.params.orderNo, () => {
+  clearRescheduleResult()
   cancellationPreview += 1
   cancelDialogVisible.value = false
   bookVisitVisible.value = false
@@ -2637,7 +2711,10 @@ watch(() => route.params.orderNo, () => {
   clearBookAvailableTimes()
   clearBookContact()
 }, { flush: "sync" })
-onBeforeUnmount(clearBookAvailableTimes)
+onBeforeUnmount(() => {
+  clearBookAvailableTimes()
+  clearRescheduleResult()
+})
 const applySavedAddress = (event: Event) => {
   const id = Number((event.target as HTMLSelectElement | null)?.value)
   const item = savedAddresses.value.find((row) => row.id === id)
@@ -2889,6 +2966,7 @@ onMounted(async () => {
     void refreshCart()
   } finally {
     loading.value = false
+    if (route.hash === "#booking-schedule" && order.value) void revealRescheduledSchedule()
   }
 })
 </script>
@@ -2901,6 +2979,11 @@ onMounted(async () => {
   padding: 48px 24px 110px;
   background: var(--hourx-client-canvas);
   color: var(--hourx-client-text);
+}
+.is-rescheduled-time {
+  outline: 2px solid var(--hourx-client-accent-ink);
+  outline-offset: 2px;
+  border-radius: 0.625rem;
 }
 .client-order-detail__container {
   width: min(1152px, 100%);
@@ -3232,51 +3315,6 @@ onMounted(async () => {
   display: grid;
   gap: 18px;
   margin-top: 16px;
-}
-.client-order-detail__visit-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-.client-order-detail__visit-stats > div {
-  min-width: 0;
-  padding: 9px 10px;
-  border-radius: 10px;
-  background: #f8f3e9;
-  color: #7a5e2c;
-}
-.client-order-detail__visit-stats > .is-completed {
-  background: #eaf5ef;
-  color: #177151;
-}
-.client-order-detail__visit-stats > .is-scheduled {
-  background: #eef4fb;
-  color: #245c86;
-}
-.client-order-detail__visit-stats dt {
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.client-order-detail__visit-stats dd {
-  margin: 3px 0 0;
-  color: var(--hourx-client-text);
-  font-size: 1.25rem;
-  font-weight: 800;
-  line-height: 1.2;
-}
-.client-order-detail--mobile .client-order-detail__visit-stats > div {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  text-align: center;
-  padding-inline: 5px;
-}
-.client-order-detail--mobile .client-order-detail__visit-stats :deep(.van-icon) {
-  margin-bottom: 4px;
-  font-size: 1rem;
 }
 .client-order-detail__visit-track {
   position: relative;

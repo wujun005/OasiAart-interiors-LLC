@@ -2463,6 +2463,7 @@ type OrderAttentionEvent = {
   seqNo: number | null
   fulfillmentId: number | null
   createdAt: string
+  titleI18n: Record<string, string>
 }
 
 type SettlementMoney = {
@@ -2547,6 +2548,7 @@ type OrderRow = {
   attentionKind: string
   attentionSeq: number | null
   attentionPhase: string
+  attentionTitleI18n: Record<string, string>
   attentionEvents: OrderAttentionEvent[]
   urgent: boolean
   rescheduleChanges: RescheduleChangeItem[]
@@ -3136,11 +3138,17 @@ const hasUnreadPaidAddon = (row: OrderRow) =>
 const hasUnreadOrderAttention = (row: OrderRow) =>
   row.attentionUnread || hasUnreadReschedule(row)
 
+const attentionTitle = (value?: Record<string, string> | null) =>
+  pickI18nValue(value || undefined, "")
+
 const attentionLabel = (row: {
   attentionKind?: string
   attentionSeq?: number | null
   attentionPhase?: string | null
+  attentionTitleI18n?: Record<string, string> | null
 }) => {
+  const titled = attentionTitle(row.attentionTitleI18n)
+  if (titled) return titled
   const kind = String(row.attentionKind || "").trim()
   const seq = Number(row.attentionSeq)
   const visit = Number.isFinite(seq) && seq > 0 ? seq : null
@@ -3159,6 +3167,8 @@ const attentionLabel = (row: {
       : t("admin.orders.table.attentionCancelPlain")
     : kind === "supplier_reject"
       ? t("admin.orders.table.attentionSupplierReject")
+      : kind === "supplier_accept_timeout"
+        ? t("admin.orders.table.attentionAcceptTimeout")
       : kind === "package_rebook"
         ? t("admin.orders.table.attentionPackageRebook")
         : t("admin.orders.table.attentionReschedule")
@@ -3172,6 +3182,7 @@ const attentionEventLabel = (event: OrderAttentionEvent) =>
     attentionKind: event.kind,
     attentionSeq: event.seqNo,
     attentionPhase: event.phase,
+    attentionTitleI18n: event.titleI18n,
   })
 
 const attentionNoticeLabel = (item: {
@@ -4797,6 +4808,9 @@ const parseAttentionEvents = (value: unknown): OrderAttentionEvent[] => {
       seqNo: Number.isFinite(seq) && seq > 0 ? seq : null,
       fulfillmentId: normalizeOrderId(row.fulfillmentId),
       createdAt: String(row.createdAt || "").trim(),
+      titleI18n: row.titleI18n && typeof row.titleI18n === "object"
+        ? row.titleI18n as Record<string, string>
+        : {},
     }]
   })
 }
@@ -5232,6 +5246,7 @@ const parseOrderRow = (item: any): OrderRow => {
       ? Number(order.attentionSeq ?? item.attentionSeq)
       : null,
     attentionPhase: String(order.attentionPhase ?? item.attentionPhase ?? "").trim(),
+    attentionTitleI18n: (order.attentionTitleI18n ?? item.attentionTitleI18n ?? {}) as Record<string, string>,
     attentionEvents: parseAttentionEvents(order.attentionEvents ?? item.attentionEvents),
     urgent: normalizeBoolean(order.urgent ?? item.urgent),
     rescheduleChanges: parseRescheduleChanges(

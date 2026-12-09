@@ -148,3 +148,23 @@ export const formatCreatedAt = (
   const time = formatEnglishTime(hour, minute)
   return `${formatEnglishDate(year, month, day, true)} · ${time.text} ${time.period}`
 }
+
+export type RescheduledAppointment = {
+  orderNo: string
+  date: string
+  slot: string
+  fulfillmentNo?: string
+  visitLabel?: string
+}
+
+/** The regular response can normalize the chosen date or time label. */
+export const confirmedRescheduleAppointment = (
+  selected: RescheduledAppointment,
+  saved?: { serviceTime?: string; timeRangeLabel?: string } | null,
+): RescheduledAppointment => ({
+  ...selected,
+  date: saved?.serviceTime?.trim() || selected.date,
+  slot: saved?.timeRangeLabel?.trim() || selected.slot,
+})
+
+export const rescheduledSlotText = ({ date, slot }: RescheduledAppointment) => `${date} ${slot}`

@@ -10,7 +10,7 @@
       :price-loading="priceLoading"
       :price-error="priceError"
       :selection-locked="selectionLocked"
-      :resume-options="h5BookingResume"
+      :resume-options="bookingResume"
       :selected-image-index="selectedImageIndex"
       :cart-count="cartCount"
       :summary-vat="summaryVat"
@@ -46,7 +46,7 @@
         <RouterLink v-if="missing" :to="{ name: 'packages' }">{{ t('client.home.packages.viewAll') }}</RouterLink>
       </div>
 
-      <div v-else-if="view" class="product-detail-container product-detail-layout">
+      <div v-else-if="view" class="product-detail-container product-detail-layout product-detail-layout--booking">
         <div class="product-main">
           <section class="product-gallery">
             <div class="product-gallery__hero" :class="{ 'is-empty': !galleryImages.length }">
@@ -111,86 +111,6 @@
             </div>
           </div>
 
-          <section class="product-detail-tabs">
-            <div class="product-detail-tabs__nav" role="tablist" :aria-label="t('client.productDetail.pageTitle')">
-              <button
-                v-for="tab in detailTabs"
-                :id="`package-detail-tab-${tab.key}`"
-                :key="tab.key"
-                class="product-detail-tabs__tab"
-                :class="{ 'product-detail-tabs__tab--active': activeDetailTab === tab.key }"
-                type="button"
-                role="tab"
-                :aria-selected="activeDetailTab === tab.key"
-                aria-controls="package-detail-panel"
-                :tabindex="activeDetailTab === tab.key ? 0 : -1"
-                @click="activeDetailTab = tab.key"
-                @keydown="handleDetailTabKeydown($event, tab.key)"
-              >{{ tab.label }}</button>
-            </div>
-            <div id="package-detail-panel" class="product-detail-tabs__panel" role="tabpanel" :aria-labelledby="`package-detail-tab-${activeDetailTab}`" tabindex="0">
-              <section v-if="activeDetailTab === 'description'" class="product-detail-tabs__section">
-                <div class="product-section-heading">
-                  <span class="product-section-heading__icon">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14M7 16V8l5-4 5 4v8M10 16v-4h4v4" /></svg>
-                  </span>
-                  <h2>{{ t('client.productDetail.serviceDescription') }}</h2>
-                </div>
-                <div v-if="view.descHtml" class="product-rich-text" v-html="view.descHtml" />
-                <p v-else class="product-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
-              </section>
-              <section v-else-if="activeDetailTab === 'includes'" class="product-detail-tabs__section">
-              <div class="product-section-heading">
-                <span class="product-section-heading__icon">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
-                </span>
-                <h2>{{ t('client.productDetail.includesTitle') }}</h2>
-              </div>
-              <PackageContentPreview v-if="view.aboutHtml || view.items.length" key="includes">
-                <div v-if="view.aboutHtml" class="product-rich-text" v-html="view.aboutHtml" />
-                <ul v-if="view.items.length" class="package-includes">
-                  <li v-for="item in view.items" :key="item.id">
-                    <div>
-                      <strong>{{ item.name }}</strong>
-                      <small v-if="item.selectionSummary">{{ item.selectionSummary }}</small>
-                    </div>
-                    <em>{{ item.times }}</em>
-                  </li>
-                </ul>
-              </PackageContentPreview>
-              <p v-else class="product-card__empty">
-                {{ t('client.productDetail.emptyDesc') }}
-              </p>
-              </section>
-              <section v-else-if="activeDetailTab === 'notice'" class="product-detail-tabs__section">
-              <div class="product-section-heading">
-                <span class="product-section-heading__icon">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 11v5M12 8h.01" />
-                  </svg>
-                </span>
-                <h2>{{ t('client.home.packages.terms') }}</h2>
-              </div>
-              <PackageContentPreview v-if="view.noticeHtml" key="notice">
-                <div class="product-rich-text" v-html="view.noticeHtml" />
-              </PackageContentPreview>
-              <p v-else class="product-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
-              </section>
-              <section v-else class="product-detail-tabs__section">
-                <div class="product-section-heading">
-                  <span class="product-section-heading__icon">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.9Z" /></svg>
-                  </span>
-                  <h2>{{ t('client.productDetail.reviewsTitle') }}</h2>
-                </div>
-                <p class="product-card__empty">
-                  <strong>{{ t('client.productDetail.emptyReviews') }}</strong><br />
-                  {{ t('client.productDetail.emptyReviewsHint') }}
-                </p>
-              </section>
-            </div>
-          </section>
         </div>
 
         <aside class="booking-side">
@@ -266,7 +186,7 @@
                     <div v-if="item.groups.length" class="package-sku-groups">
                       <div v-for="group in item.groups" :key="group.id" class="package-sku-group">
                         <p class="package-sku-group__label">{{ group.label }}</p>
-                        <div class="package-sku-options" role="radiogroup" :aria-label="group.label">
+                        <div class="package-sku-options" role="group" :aria-label="group.label">
                           <button
                             v-for="option in group.options"
                             :key="option.id"
@@ -344,6 +264,87 @@
             </div>
           </section>
         </aside>
+
+        <section class="product-detail-tabs">
+          <div class="product-detail-tabs__nav" role="tablist" :aria-label="t('client.productDetail.pageTitle')">
+            <button
+              v-for="tab in detailTabs"
+              :id="`package-detail-tab-${tab.key}`"
+              :key="tab.key"
+              class="product-detail-tabs__tab"
+              :class="{ 'product-detail-tabs__tab--active': activeDetailTab === tab.key }"
+              type="button"
+              role="tab"
+              :aria-selected="activeDetailTab === tab.key"
+              aria-controls="package-detail-panel"
+              :tabindex="activeDetailTab === tab.key ? 0 : -1"
+              @click="activeDetailTab = tab.key"
+              @keydown="handleDetailTabKeydown($event, tab.key)"
+            >{{ tab.label }}</button>
+          </div>
+          <div id="package-detail-panel" class="product-detail-tabs__panel" role="tabpanel" :aria-labelledby="`package-detail-tab-${activeDetailTab}`" tabindex="0">
+            <section v-if="activeDetailTab === 'description'" class="product-detail-tabs__section">
+              <div class="product-section-heading">
+                <span class="product-section-heading__icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14M7 16V8l5-4 5 4v8M10 16v-4h4v4" /></svg>
+                </span>
+                <h2>{{ t('client.productDetail.serviceDescription') }}</h2>
+              </div>
+              <div v-if="view.descHtml" class="product-rich-text" v-html="view.descHtml" />
+              <p v-else class="product-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
+            </section>
+            <section v-else-if="activeDetailTab === 'includes'" class="product-detail-tabs__section">
+            <div class="product-section-heading">
+              <span class="product-section-heading__icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+              </span>
+              <h2>{{ t('client.productDetail.includesTitle') }}</h2>
+            </div>
+            <PackageContentPreview v-if="view.aboutHtml || view.items.length" key="includes">
+              <div v-if="view.aboutHtml" class="product-rich-text" v-html="view.aboutHtml" />
+              <ul v-if="view.items.length" class="package-includes">
+                <li v-for="item in view.items" :key="item.id">
+                  <div>
+                    <strong>{{ item.name }}</strong>
+                    <small v-if="item.selectionSummary">{{ item.selectionSummary }}</small>
+                  </div>
+                  <em>{{ item.times }}</em>
+                </li>
+              </ul>
+            </PackageContentPreview>
+            <p v-else class="product-card__empty">
+              {{ t('client.productDetail.emptyDesc') }}
+            </p>
+            </section>
+            <section v-else-if="activeDetailTab === 'notice'" class="product-detail-tabs__section">
+            <div class="product-section-heading">
+              <span class="product-section-heading__icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 11v5M12 8h.01" />
+                </svg>
+              </span>
+              <h2>{{ t('client.home.packages.terms') }}</h2>
+            </div>
+            <PackageContentPreview v-if="view.noticeHtml" key="notice">
+              <div class="product-rich-text" v-html="view.noticeHtml" />
+            </PackageContentPreview>
+            <p v-else class="product-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
+            </section>
+            <section v-else class="product-detail-tabs__section">
+              <div class="product-section-heading">
+                <span class="product-section-heading__icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.9Z" /></svg>
+                </span>
+                <h2>{{ t('client.productDetail.reviewsTitle') }}</h2>
+              </div>
+              <p class="product-card__empty">
+                <strong>{{ t('client.productDetail.emptyReviews') }}</strong><br />
+                {{ t('client.productDetail.emptyReviewsHint') }}
+              </p>
+            </section>
+          </div>
+        </section>
       </div>
     </section>
     </div>
@@ -445,8 +446,7 @@ const routeNames = computed(() => props.platform === 'h5'
       cart: 'cart',
       orderConfirm: 'order-confirm',
     })
-const h5BookingResume = computed<PackageBookingMode | undefined>(() => {
-  if (props.platform !== 'h5') return undefined
+const bookingResume = computed<PackageBookingMode | undefined>(() => {
   const mode = route.query.bookingOptions
   return mode === 'cart' || mode === 'checkout' ? mode : undefined
 })
@@ -775,19 +775,16 @@ const ensureLogin = async (mode: PackageBookingMode) => {
   const authSnapshot = getStoredAuthSnapshot()
   if (authSnapshot.isExpired) clearStoredAuthState()
   if (authSnapshot.isLoggedIn) return true
-  let redirect = route.fullPath
-  if (props.platform === 'h5') {
-    redirect = router.resolve({
-      path: route.path,
-      hash: route.hash,
-      query: {
-        ...route.query,
-        bookingOptions: mode,
-        bookingSkuIds: JSON.stringify(selectedSkuIds.value),
-        bookingSeparateSpecs: separateSpecs.value ? '1' : undefined,
-      },
-    }).fullPath
-  }
+  const redirect = router.resolve({
+    path: route.path,
+    hash: route.hash,
+    query: {
+      ...route.query,
+      bookingOptions: mode,
+      bookingSkuIds: JSON.stringify(selectedSkuIds.value),
+      bookingSeparateSpecs: separateSpecs.value ? '1' : undefined,
+    },
+  }).fullPath
   await router.push({ name: routeNames.value.login, query: { redirect } })
   return false
 }
@@ -929,8 +926,8 @@ const openCheckout = async () => {
 }
 
 watch(detail, (card) => {
-  separateSpecs.value = Boolean(h5BookingResume.value && route.query.bookingSeparateSpecs === '1')
-  const raw = h5BookingResume.value ? route.query.bookingSkuIds : undefined
+  separateSpecs.value = Boolean(bookingResume.value && route.query.bookingSeparateSpecs === '1')
+  const raw = bookingResume.value ? route.query.bookingSkuIds : undefined
   let restored: Record<string, unknown> = {}
   if (typeof raw === 'string') {
     try {

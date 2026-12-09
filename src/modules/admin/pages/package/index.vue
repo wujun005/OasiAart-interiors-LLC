@@ -271,13 +271,25 @@
           </div>
         </el-form-item>
 
-        <el-form-item :label="t('admin.packageList.form.name')">
-          <el-input
-            v-model="form.name"
-            maxlength="128"
-            :placeholder="t('admin.packageList.form.namePlaceholder')"
-            style="width: 420px"
-          />
+        <el-form-item :label="t('admin.packageList.form.name')" required>
+          <div class="i18n-list">
+            <div v-for="(item, idx) in nameRows" :key="`name-${idx}`" class="i18n-row">
+              <el-select v-model="item.lang" :placeholder="t('admin.packageList.form.languagePlaceholder')" style="width: 140px">
+                <el-option :label="t('admin.common.langEnCode')" value="en" />
+                <el-option :label="t('admin.common.langZhCn')" value="zh" />
+                <el-option :label="t('admin.common.langAr')" value="ar" />
+              </el-select>
+              <el-input
+                v-model="item.value"
+                maxlength="128"
+                :placeholder="t('admin.packageList.form.namePlaceholder')"
+              />
+              <el-button link type="danger" :disabled="nameRows.length === 1" @click="nameRows.splice(idx, 1)">
+                {{ t('admin.packageList.actions.removeLang') }}
+              </el-button>
+            </div>
+            <el-button link type="primary" @click="addLang(nameRows)">{{ t('admin.packageList.actions.addLang') }}</el-button>
+          </div>
         </el-form-item>
 
         <el-form-item v-for="field in textFields" :key="field.key" :label="field.label">
@@ -903,9 +915,8 @@ const form = reactive({
   displayTotalPrice: null as number | null,
   displaySalePrice: null as number | null,
   displaySavedPrice: null as number | null,
-  name: '',
 });
-const loadedNameI18n = ref<Record<string, string>>({});
+const nameRows = ref<LangRow[]>(defaultLangRows());
 const descRows = ref<LangRow[]>(defaultLangRows());
 const quoteDescRows = ref<LangRow[]>(defaultLangRows());
 const serviceRows = ref<LangRow[]>(defaultLangRows());
@@ -938,23 +949,6 @@ const formCategoryOptions = computed(() => {
   if (current && !enabled.some((item) => item.id === current.id)) return [current, ...enabled];
   return enabled;
 });
-const packageNamePayload = () => {
-  const name = form.name.trim();
-  if (!name) return {};
-  const original = loadedNameI18n.value || {};
-  if (name === packageNameText(original) && Object.keys(original).length) {
-    const next = { ...original };
-    if (!String(next.en || '').trim()) next.en = name;
-    return next;
-  }
-  return { en: name };
-};
-const packageNameText = (map?: Record<string, string>) => {
-  const rows = toLangRows(map);
-  const english = rows.find((row) => row.lang === LANG_EN && row.value);
-  const source = english || rows.find((row) => row.value);
-  return plainText(source?.value || '');
-};
 const textFields = computed(() => [
   { key: 'quoteDesc', label: t('admin.packageList.form.supplierQuoteDesc'), rows: quoteDescRows.value, rich: false, placeholder: t('admin.packageList.form.supplierQuoteDescPlaceholder') },
   { key: 'desc', label: t('admin.packageList.form.desc'), rows: descRows.value, rich: false, placeholder: t('admin.packageList.form.textPlaceholder') },
@@ -984,8 +978,7 @@ const resetForm = () => {
   form.displayTotalPrice = null;
   form.displaySalePrice = null;
   form.displaySavedPrice = null;
-  form.name = '';
-  loadedNameI18n.value = {};
+  nameRows.value = defaultLangRows();
   descRows.value = defaultLangRows();
   quoteDescRows.value = defaultLangRows();
   serviceRows.value = defaultLangRows();
@@ -1195,8 +1188,7 @@ const fillFromDetail = async (detail: any, isCurrent = () => true) => {
   form.displayTotalPrice = moneyNumber(detail.displayTotalPrice);
   form.displaySalePrice = moneyNumber(detail.displaySalePrice);
   form.displaySavedPrice = moneyNumber(detail.displaySavedPrice);
-  loadedNameI18n.value = { ...(detail.nameI18n || {}) };
-  form.name = packageNameText(detail.nameI18n);
+  nameRows.value = toLangRows(detail.nameI18n);
   descRows.value = toLangRows(detail.descI18n);
   quoteDescRows.value = toLangRows(detail.supplierQuoteDescI18n);
   serviceRows.value = toLangRows(detail.serviceContentTextI18n);
@@ -1411,7 +1403,13 @@ const save = async () => {
     ElMessage.warning(t('admin.packageList.validation.redeemTimes'));
     return;
   }
+  const nameI18n = rowsToMap(nameRows.value);
+  if (!Object.keys(nameI18n).length) {
+    ElMessage.warning(t('admin.packageList.validation.nameRequired'));
+    return;
+  }
   const texts = [
+    { rows: nameRows.value, rich: false },
     { rows: quoteDescRows.value, rich: false },
     { rows: descRows.value, rich: false },
     { rows: serviceRows.value, rich: true },
@@ -1432,7 +1430,7 @@ const save = async () => {
       categoryId: form.categoryId,
       validDays: form.validDays,
       discount: percentToDiscount(discountPercent),
-      nameI18n: packageNamePayload(),
+      nameI18n,
       descI18n: rowsToMap(descRows.value),
       supplierQuoteDescI18n: rowsToMap(quoteDescRows.value),
       serviceContentI18n: rowsToMap(serviceRows.value, true),

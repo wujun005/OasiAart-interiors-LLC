@@ -373,6 +373,11 @@ test('package reschedule uses the visit endpoint, reads back the new date, and r
   assert.deepEqual(calls, [['detail', 'HX11'], ['reschedule', { fulfillmentNo: latest.fulfillmentNo, serviceDate: '2099-06-03', timeRange: 9 }], ['detail', 'HX11']])
   assert.equal(state.packageFulfillmentViews[0].serviceDate, '2099-06-03')
   assert.equal(state.rescheduleDialogVisible, false)
+  assert.equal(state.rescheduleConfirmationOpen, true)
+  assert.equal(state.latestReschedule.fulfillmentNo, latest.fulfillmentNo)
+  state.viewRescheduledBooking()
+  assert.equal(state.rescheduleConfirmationOpen, false)
+  assert.equal(state.highlightedVisit, latest.fulfillmentNo)
 
   state.openVisitReschedule(state.packageFulfillmentViews[0])
   latest = { ...latest, suppliers: [{ supplierName: 'Just departed', serviceStatus: 3 }] }
@@ -381,6 +386,62 @@ test('package reschedule uses the visit endpoint, reads back the new date, and r
   await state.submitReschedule()
   assert.equal(state.rescheduleDialogVisible, false)
   assert.equal(calls.length, 3)
+})
+
+test('ordinary reschedule keeps a canonical saved slot and success after the detail refresh fails', async t => {
+  let attempts = 0
+  let writes = 0
+  const { state } = await detailHarness(t, true, {}, {
+    getClientOrderDetail: async () => {
+      if (++attempts > 1) throw new Error('read failed')
+      return { orderId: 11, orderNo: 'HX11', orderType: 1, orderStatus: 1, paymentStatus: 1, spuId: 8,
+        supplierServiceStatus: 4, serviceDateTime: '2099-06-01 09:00–10:00', email: 'customer@example.test' }
+    },
+    getAvailableSelectTime: async () => [{ time: '11:00–12:00', timeRange: 9, available: true }],
+    rescheduleOrder: async () => {
+      writes += 1
+      return { serviceTime: '2099-06-03', timeRangeLabel: '11:30–12:00' }
+    },
+  })
+  state.openReschedule()
+  state.changeMobileRescheduleDate('2099-06-03')
+  await flush()
+  state.rescheduleForm.timeRange = 9
+  await state.submitReschedule()
+  await state.submitReschedule()
+  assert.equal(writes, 1)
+  assert.equal(state.rescheduleConfirmationOpen, true)
+  assert.equal(state.rescheduleDialogVisible, false)
+  assert.equal(state.latestReschedule.slot, '11:30–12:00')
+  assert.match(state.formattedServiceSchedule, /3 Jun 2099 · 11:30 AM–12:00 PM Dubai time/)
+  assert.equal(state.statusText, 'Accepted')
+})
+
+test('leaving a booking while rescheduling ignores a late success without another detail request', async t => {
+  let finish
+  let reads = 0
+  const { state, route } = await detailHarness(t, true, {}, {
+    getClientOrderDetail: async () => {
+      reads += 1
+      return { orderId: 11, orderNo: 'HX11', orderType: 1, orderStatus: 1, paymentStatus: 1, spuId: 8,
+        serviceDateTime: '2099-06-01 09:00–10:00', email: 'customer@example.test' }
+    },
+    getAvailableSelectTime: async () => [{ time: '11:00–12:00', timeRange: 9, available: true }],
+    rescheduleOrder: () => new Promise(resolve => { finish = resolve }),
+  })
+  state.openReschedule()
+  state.changeMobileRescheduleDate('2099-06-03')
+  await flush()
+  state.rescheduleForm.timeRange = 9
+  const result = state.submitReschedule()
+  assert.equal(state.isRescheduleSubmitting, true)
+  route.params.orderNo = 'HX12'
+  finish({ serviceTime: '2099-06-03', timeRangeLabel: '11:00–12:00' })
+  await result
+  assert.equal(state.rescheduleConfirmationOpen, false)
+  assert.equal(state.latestReschedule, null)
+  assert.equal(state.rescheduleDialogVisible, false)
+  assert.equal(reads, 1)
 })
 
 for (const mobile of [false, true]) {

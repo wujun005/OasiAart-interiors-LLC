@@ -360,6 +360,7 @@
       class="order-reschedule-dialog"
       width="min(560px, calc(100vw - 32px))"
       :close-on-click-modal="false"
+      :close-on-press-escape="!isRescheduleSubmitting"
       :show-close="!isRescheduleSubmitting"
     >
       <div class="order-reschedule-form">
@@ -464,6 +465,13 @@
         </div>
       </template>
     </el-dialog>
+    <RescheduleSuccessDialog
+      v-if="rescheduleConfirmation"
+      :appointment="rescheduleConfirmation"
+      :locale="locale"
+      @view="viewRescheduledBooking"
+      @dismiss="rescheduleConfirmation = null"
+    />
   </div>
 </template>
 
@@ -478,12 +486,15 @@ import { pickContentText } from "@/modules/client/locales/supported"
 import { customerOrderServiceProgress, customerPackageExpired, serviceHasStarted } from "@/modules/client/utils/customer-fulfillment"
 import { useRoute, useRouter } from "vue-router"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
+import RescheduleSuccessDialog from "@/modules/client/components/RescheduleSuccessDialog.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
 import AccountBanner from "@/modules/client/components/AccountBanner.vue"
 import AccountMenu from "@/modules/client/components/AccountMenu.vue"
 import {
   formatCreatedAt,
   formatServiceSchedule,
+  confirmedRescheduleAppointment,
+  type RescheduledAppointment,
 } from "@/modules/client/utils/order-date-time"
 import {
   customerCancellationReasonOptions,
@@ -663,6 +674,8 @@ const refundDialogVisible = ref(false)
 const isRefundSubmitting = ref(false)
 let refundPreview = 0
 const rescheduleDialogVisible = ref(false)
+const rescheduleConfirmation = ref<RescheduledAppointment | null>(null)
+let rescheduleSubmission = 0
 const isRescheduleSubmitting = ref(false)
 const isManageResolving = ref(false)
 const cancelConfirmed = ref(false)
@@ -696,6 +709,7 @@ const rescheduleForm = reactive({
 })
 const rescheduleAvailableTimeRecords = ref<AvailableTimeRecord[]>([])
 const isRescheduleTimeLoading = ref(false)
+let rescheduleTimeRequest = 0
 const lastLoadedRescheduleKey = ref("")
 const normalizeTimeSlot = (value: string) =>
   String(value || "")
@@ -783,20 +797,23 @@ const fetchRescheduleAvailableTimes = async (force = false) => {
     rescheduleAvailableTimeRecords.value.length
   )
     return
+  const request = ++rescheduleTimeRequest
   isRescheduleTimeLoading.value = true
   try {
     const payload = await getAvailableSelectTime({
       spuId: Number.isFinite(Number(spuId)) ? Number(spuId) : spuId,
       serviceTime,
     })
+    if (request !== rescheduleTimeRequest) return
     rescheduleAvailableTimeRecords.value = Array.isArray(payload) ? payload : []
     lastLoadedRescheduleKey.value = cacheKey
   } catch (error) {
+    if (request !== rescheduleTimeRequest) return
     console.error("load reschedule available time failed:", error)
     rescheduleAvailableTimeRecords.value = []
     lastLoadedRescheduleKey.value = ""
   } finally {
-    isRescheduleTimeLoading.value = false
+    if (request === rescheduleTimeRequest) isRescheduleTimeLoading.value = false
   }
 }
 
@@ -1424,7 +1441,7 @@ const cancelFromManage = () => {
 }
 
 const submitReschedule = async () => {
-  if (isRescheduleSubmitting.value || !rescheduleForm.item?.canReschedule) return
+  if (isRescheduleSubmitting.value || !rescheduleDialogVisible.value || !rescheduleForm.item?.canReschedule || !rescheduleForm.orderNo) return
   if (!rescheduleForm.serviceTime) {
     ElMessage.warning(
       locale.value.startsWith('ar') ? "اختر تاريخ خدمة جديد" : locale.value.startsWith("zh")
@@ -1452,21 +1469,28 @@ const submitReschedule = async () => {
     )
     return
   }
+  if (!selectedSlot?.available) {
+    ElMessage.warning(locale.value.startsWith('zh') ? "请选择有效时段"
+      : locale.value.startsWith('ar') ? "اختر وقتًا متاحًا" : "Select an available time slot")
+    return
+  }
+  const payload = {
+    orderNo: rescheduleForm.orderNo,
+    serviceTime: rescheduleForm.serviceTime,
+    timeRange: rescheduleForm.timeRange,
+  }
+  const request = ++rescheduleSubmission
   isRescheduleSubmitting.value = true
   try {
-    await rescheduleOrder({
-      orderNo: rescheduleForm.orderNo,
-      serviceTime: rescheduleForm.serviceTime,
-      timeRange: rescheduleForm.timeRange,
-    })
+    const saved = await rescheduleOrder(payload)
+    if (request !== rescheduleSubmission) return
     rescheduleDialogVisible.value = false
-    ElMessage.success(
-      locale.value.startsWith('ar') ? "تمت إعادة جدولة خدمتك" : locale.value.startsWith("zh")
-        ? "服务时间已更新"
-        : "Your service has been rescheduled",
-    )
-    await loadOrders()
+    rescheduleConfirmation.value = confirmedRescheduleAppointment({
+      orderNo: payload.orderNo, date: payload.serviceTime, slot: selectedSlot.time,
+    }, saved)
+    void loadOrders()
   } catch (error: any) {
+    if (request !== rescheduleSubmission) return
     ElMessage.error(
       error?.message ||
         (locale.value.startsWith('ar') ? "تعذرت إعادة الجدولة. يرجى اختيار وقت آخر." : locale.value.startsWith("zh")
@@ -1474,9 +1498,32 @@ const submitReschedule = async () => {
           : "Unable to reschedule. Please choose another time."),
     )
   } finally {
-    isRescheduleSubmitting.value = false
+    if (request === rescheduleSubmission) isRescheduleSubmitting.value = false
   }
 }
+
+const viewRescheduledBooking = () => {
+  const appointment = rescheduleConfirmation.value
+  if (!appointment) return
+  rescheduleConfirmation.value = null
+  void router.push({
+    name: "order-detail",
+    params: { orderNo: appointment.orderNo },
+    hash: "#booking-schedule",
+  })
+}
+
+const clearRescheduleResult = () => {
+  rescheduleSubmission += 1
+  rescheduleTimeRequest += 1
+  isRescheduleSubmitting.value = false
+  isRescheduleTimeLoading.value = false
+  lastLoadedRescheduleKey.value = ""
+  rescheduleAvailableTimeRecords.value = []
+  rescheduleDialogVisible.value = false
+  rescheduleConfirmation.value = null
+}
+watch(() => route.fullPath, clearRescheduleResult, { flush: "sync" })
 
 const openReview = (item: OrderCardView) => {
   const normalizedOrderNo = String(item.orderNo || "").trim()
@@ -1652,6 +1699,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  clearRescheduleResult()
   if (searchTimer) {
     clearTimeout(searchTimer)
     searchTimer = null

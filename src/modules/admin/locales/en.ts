@@ -387,6 +387,7 @@ const en = {
         skuRequired: 'Select at least one service',
         redeemTimes: 'Redeem times must be at least 1',
         langRequired: 'Please select a language',
+        nameRequired: 'Enter the package name in at least one language',
       },
       message: {
         fetchFailed: 'Failed to fetch packages',
@@ -792,6 +793,7 @@ const en = {
         attentionRefundRejected: 'Refund declined',
         attentionRefundFailed: 'Refund failed',
         attentionSupplierReject: 'Supplier declined the order',
+        attentionAcceptTimeout: 'Supplier did not accept in time; assignment cancelled',
         attentionPackageRebook: 'Package booked another visit',
         attentionWithVisit: 'Visit {seq} · {label}',
         attentionAddonPaid: 'New add-on payment',

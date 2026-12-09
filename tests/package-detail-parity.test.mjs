@@ -226,6 +226,7 @@ test("PC package details compile with the ordinary product-detail stylesheet, ta
   assert.match(descriptor.template.content, /role="tabpanel"/)
   assert.match(descriptor.template.content, /class="booking-card__scroll"/)
   assert.match(descriptor.template.content, /class="booking-card__footer"/)
+  assert.ok(descriptor.template.content.indexOf('class="booking-side"') < descriptor.template.content.indexOf('class="product-detail-tabs"'))
   assert.match(product.template.content, /class="booking-card__price"[\s\S]*class="booking-card__scroll"/)
   assert.match(product.template.content, /formatAed\(totalPrice\)/)
   assert.match(descriptor.template.content, /<del>AED \{\{ view\.original \}\}<\/del>/)
@@ -284,15 +285,66 @@ test("H5 package details and their shared gallery compile with ordinary H5 detai
   assert.match(gallery, /<van-swipe\b/)
   assert.doesNotMatch(gallery, /autoplay/)
   assert.match(mobile.template.content, /<footer[^>]*class="h5-detail-bottom">/)
-  assert.match(mobile.template.content, /:disabled="!canOpenOptions"/)
+  assert.match(mobile.template.content, /:disabled="!canPurchase"/)
   assert.match(mobileScript.content, /emit\('add-to-cart'\)/)
   assert.match(mobileScript.content, /emit\('checkout'\)/)
   assert.match(mobile.template.content, /view\.original/)
   assert.match(mobile.template.content, /view\.save/)
   assert.match(mobile.template.content, /client\.home\.packages\.cardVisits[\s\S]*client\.home\.packages\.validDays/)
   assert.match(mobile.template.content, /class="h5-package-booking-note"[\s\S]*client\.home\.packages\.subtotal/)
-  assert.match(mobile.template.content, /<BookingOptionsSheet[\s\S]*<PackageSharedSpecs[\s\S]*h5-package-sheet__note/)
+  assert.match(mobile.template.content, /class="h5-detail-card h5-detail-card--booking"[\s\S]*<PackageSharedSpecs[\s\S]*<DetailContentTabs package-terms>/)
+  assert.doesNotMatch(mobile.template.content, /<BookingOptionsSheet|aria-haspopup="dialog"/)
   assert.doesNotMatch(mobileScript.content, /checkoutCart|addPackageToCart|useRouter/)
+})
+
+test("H5 package footer submits a current quote directly without a second options step", async (t) => {
+  const filename = "src/modules/h5/components/PackageDetailMobile.vue"
+  const mobile = compileScript(parse(read(filename), { filename }).descriptor, { id: "package-direct-actions-test" })
+  const exports = {}
+  runInNewContext(transpile(mobile.content), {
+    exports,
+    require(name) {
+      if (name === "vue") return Vue
+      if (name === "vue-i18n") return { useI18n: () => ({ t: (key) => key }) }
+      if (name.endsWith(".vue") || name === "vant") return {}
+      throw new Error(`Unexpected dependency: ${name}`)
+    },
+  })
+  const events = []
+  const props = Vue.reactive({
+    view: {
+      sharedGroups: [{ label: "Home size", selectedId: "studio", options: [{ id: "studio", label: "Studio" }] }],
+      items: [
+        { groups: [{ label: "Duration", selectedId: "2", options: [{ id: "2", label: "2 hours" }] }], selectionSummary: "Home size: Studio · Duration: 2 hours" },
+        { groups: [], selectionSummary: "Home size: Studio" },
+      ],
+    },
+    loading: false, missing: false, busy: false, selectedImageIndex: 0, cartCount: 0,
+    priceReady: false, priceLoading: true, priceError: "", selectionLocked: false, summaryVat: null, summaryTotal: null,
+    onAddToCart: () => events.push("cart"), onCheckout: () => events.push("checkout"),
+  })
+  const component = { ...exports.default, render: () => null }
+  const app = renderer.createApp({ setup: () => () => Vue.h(component, { ...props }) })
+  const root = app.mount({})
+  t.after(() => app.unmount())
+  const state = root.$.subTree.component.setupState
+
+  assert.equal(state.canPurchase, false)
+  assert.equal(state.selectionSummary, "Home size: Studio · Duration: 2 hours")
+  state.purchase("checkout")
+  assert.deepEqual(events, [])
+  props.priceLoading = false
+  props.priceReady = true
+  props.summaryTotal = 93.71
+  await Vue.nextTick()
+  state.purchase("cart")
+  state.purchase("checkout")
+  assert.deepEqual(events, ["cart", "checkout"])
+
+  props.busy = true
+  await Vue.nextTick()
+  state.purchase("checkout")
+  assert.deepEqual(events, ["cart", "checkout"])
 })
 
 test("package view uses server original price, savings and tax while preserving redemption details", async (t) => {
@@ -551,12 +603,8 @@ for (const [platform, loginName, cartName, confirmName] of [
     assert.equal(calls.push[0].name, loginName)
     const redirect = new URL(calls.push[0].query.redirect, "http://localhost")
     assert.equal(redirect.pathname, "/packages/2")
-    if (platform === "h5") {
-      assert.equal(redirect.searchParams.get("bookingOptions"), "cart")
-      assert.deepEqual(JSON.parse(redirect.searchParams.get("bookingSkuIds")), {})
-    } else {
-      assert.equal(redirect.search, "")
-    }
+    assert.equal(redirect.searchParams.get("bookingOptions"), "cart")
+    assert.deepEqual(JSON.parse(redirect.searchParams.get("bookingSkuIds")), {})
     assert.deepEqual(calls.addPackage, [])
     auth.isExpired = false
     await state.openCheckout()
@@ -731,6 +779,26 @@ const changedQuote = () => packageQuote({ originalPrice: 250, salePrice: 170, sa
 const latestQuote = () => packageQuote({ originalPrice: 300, salePrice: 190, savedPrice: 110, taxPrice: 10.5, totalPriceWithTax: 200.5, discount: 190 / 300 })
 
 for (const platform of ["client", "h5"]) {
+  test(`${platform} restores a chosen package option from login before requoting without booking`, async (t) => {
+    const { state, route, calls } = await harness(t, {
+      platform,
+      packageDetail: async (id) => selectablePackageCard(id),
+    })
+    state.selectSku("20", "203")
+    await flush()
+    await state.openCheckout()
+    const redirect = new URL(calls.push[0].query.redirect, "http://localhost")
+    assert.equal(redirect.searchParams.get("bookingOptions"), "checkout")
+    assert.deepEqual(JSON.parse(redirect.searchParams.get("bookingSkuIds")), { 20: "203" })
+
+    route.query = Object.fromEntries(redirect.searchParams)
+    await state.load("2")
+    await flush()
+    assert.equal(state.view.items[0].selectedSkuId, "203")
+    assert.deepEqual(calls.prices.at(-1).selections, [{ packageItemId: 20, spuId: 12, skuId: 203 }])
+    assert.deepEqual(calls.createOrder, [])
+  })
+
   test(`${platform} shows the current package campaign and keeps the quoted sale, VAT and total`, async (t) => {
     const stale = deferred()
     const fresh = deferred()

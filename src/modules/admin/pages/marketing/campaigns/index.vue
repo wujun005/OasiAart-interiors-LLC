@@ -79,9 +79,10 @@
     <el-drawer v-model="drawer" :title="form.id ? copy.editTitle : copy.create" size="760px" :close-on-click-modal="false">
       <el-form label-position="top">
         <div class="grid">
-          <el-form-item :label="copy.name"><el-input v-model="form.name" maxlength="128" /></el-form-item>
-          <el-form-item :label="copy.subtitleEn"><el-input v-model="form.subtitleEn" maxlength="128" /></el-form-item>
+          <el-form-item :label="copy.nameZh"><el-input v-model="form.nameZh" maxlength="128" /></el-form-item>
+          <el-form-item :label="copy.nameEn"><el-input v-model="form.nameEn" maxlength="128" /></el-form-item>
           <el-form-item :label="copy.subtitleZh"><el-input v-model="form.subtitleZh" maxlength="128" /></el-form-item>
+          <el-form-item :label="copy.subtitleEn"><el-input v-model="form.subtitleEn" maxlength="128" /></el-form-item>
         </div>
         <h3>{{ copy.offer }}</h3>
         <div class="grid three">
@@ -233,7 +234,7 @@ const copy = computed(() => (locale.value.startsWith('zh') ? {
   live: '进行中的活动', scheduled: '已安排', home: '首页 Limited-time Deals', usedQuota: '已占用名额',
   search: '搜索活动名称', allStatus: '全部状态', searchAction: '查询', empty: '没有活动',
   campaign: '活动', offer: '优惠', period: '时间（迪拜）', spots: '名额', status: '状态', actions: '操作',
-  edit: '编辑', editTitle: '编辑活动', end: '提前结束', name: '活动名称', liveChoice: '上线', offChoice: '关闭',
+  edit: '编辑', editTitle: '编辑活动', end: '提前结束', nameZh: '中文名称', nameEn: '英文名称', liveChoice: '上线', offChoice: '关闭',
   endedHint: '这个活动已经结束。选上线会重新打开，选关闭则保持结束。',
   subtitleEn: '英文副标题', subtitleZh: '中文副标题', scope: '适用范围', priceMode: '价格方式',
   price: '活动价 AED', percent: '折扣 %', start: '开始', endTime: '结束', categories: '服务分类',
@@ -250,7 +251,7 @@ const copy = computed(() => (locale.value.startsWith('zh') ? {
   coverNotImage: '当前内容不是图片，卡片上不会显示。请重新上传一张图片。',
   showHome: '出现在首页 Limited-time Deals', excludePackage: '套餐不参加活动',
   cancel: '取消', save: '保存', saved: '活动已保存', failed: '保存失败，请检查填写内容',
-  needName: '请填写活动名称', needTime: '请填写开始和结束时间', needHighlight: '首页活动需要指定一个用于预订的 SKU',
+  needName: '请填写中文或英文活动名称', needTime: '请填写开始和结束时间', needHighlight: '首页活动需要指定一个用于预订的 SKU',
   needPackage: '请选择套餐',
   endAsk: '结束后新的下单不再使用这个活动。', ended: '活动已结束',
   enable: '启用', resume: '恢复', pause: '暂停', unlimited: '不限',
@@ -259,7 +260,7 @@ const copy = computed(() => (locale.value.startsWith('zh') ? {
   live: 'Live campaigns', scheduled: 'Scheduled', home: 'Homepage Limited-time Deals', usedQuota: 'Spots taken',
   search: 'Search campaign name', allStatus: 'All statuses', searchAction: 'Search', empty: 'No campaigns',
   campaign: 'Campaign', offer: 'Offer', period: 'Period (Dubai)', spots: 'Spots', status: 'Status', actions: 'Actions',
-  edit: 'Edit', editTitle: 'Edit campaign', end: 'End early', name: 'Campaign name', liveChoice: 'Live', offChoice: 'Off',
+  edit: 'Edit', editTitle: 'Edit campaign', end: 'End early', nameZh: 'Name (中文)', nameEn: 'Name (English)', liveChoice: 'Live', offChoice: 'Off',
   endedHint: 'This campaign has ended. Live opens it again. Off leaves it ended.',
   subtitleEn: 'Subtitle (English)', subtitleZh: 'Subtitle (中文)', scope: 'Applies to', priceMode: 'Offer',
   price: 'Campaign price AED', percent: 'Discount %', start: 'Start', endTime: 'End', categories: 'Categories',
@@ -276,7 +277,7 @@ const copy = computed(() => (locale.value.startsWith('zh') ? {
   coverNotImage: 'This is not an image, so the card cannot show it. Upload an image.',
   showHome: 'Show on homepage Limited-time Deals', excludePackage: 'Packages are never in campaigns',
   cancel: 'Cancel', save: 'Save', saved: 'Campaign saved', failed: 'Could not save this campaign',
-  needName: 'Enter the campaign name', needTime: 'Enter the start and end time', needHighlight: 'A homepage deal needs a SKU for Book Now',
+  needName: 'Enter a Chinese or English campaign name', needTime: 'Enter the start and end time', needHighlight: 'A homepage deal needs a SKU for Book Now',
   needPackage: 'Select a package',
   endAsk: 'New orders will stop using this campaign.', ended: 'Campaign ended',
   enable: 'Enable', resume: 'Resume', pause: 'Pause', unlimited: 'Unlimited',
@@ -348,9 +349,21 @@ function names(en: string, zh: string) {
   if (zh.trim()) map.zh = zh.trim();
   return map;
 }
-function sameName(value: string) {
-  const name = value.trim();
-  return name ? { zh: name, en: name } : {};
+function campaignNames(detail: Record<string, any>) {
+  const names = detail.nameI18n || {};
+  const shared = String(detail.name || '').trim();
+  return {
+    nameZh: textOf(names, 'zh', 'zh-CN', 'zh_CN'),
+    nameEn: textOf(names, 'en', 'en-US', 'en_US') || shared,
+  };
+}
+function textOf(map: Record<string, unknown> | null | undefined, ...keys: string[]) {
+  const folded = new Map(Object.entries(map || {}).map(([key, value]) => [key.toLowerCase(), value]));
+  for (const key of keys) {
+    const value = folded.get(key.toLowerCase());
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
 }
 function optional(value: number | null | undefined) {
   return value == null || Number(value) <= 0 ? undefined : Number(value);
@@ -358,7 +371,7 @@ function optional(value: number | null | undefined) {
 function blankForm() {
   return {
     id: undefined as number | undefined,
-    name: '', subtitleEn: '', subtitleZh: '', badgeEn: '', badgeZh: '',
+    nameZh: '', nameEn: '', subtitleEn: '', subtitleZh: '', badgeEn: '', badgeZh: '',
     targetScope: 3, priceMode: 2, discountPercent: 15 as number | null, campaignPrice: null as number | null,
     live: true, status: 0, quota: null as number | null, perCustomerQuota: 1 as number | null, sortNo: 0,
     validStart: '', validEnd: '', coverImage: '', showOnHome: true, excludePackage: true,
@@ -664,9 +677,9 @@ async function openEdit(id: number) {
   const detail = body<Record<string, any>>(await campaignDetail(id));
   Object.assign(form, blankForm(), {
     id: detail.id,
-    name: detail.nameI18n?.zh || detail.nameI18n?.en || detail.name || '',
-    subtitleEn: detail.subtitleI18n?.en || '',
-    subtitleZh: detail.subtitleI18n?.zh || '',
+    ...campaignNames(detail),
+    subtitleEn: textOf(detail.subtitleI18n || {}, 'en', 'en-US'),
+    subtitleZh: textOf(detail.subtitleI18n || {}, 'zh', 'zh-CN', 'zh_CN'),
     badgeEn: detail.badgeI18n?.en || '',
     badgeZh: detail.badgeI18n?.zh || '',
     targetScope: Number(detail.targetScope || 1),
@@ -722,7 +735,7 @@ async function openEdit(id: number) {
   await loadCategories();
 }
 async function save() {
-  const nameI18n = sameName(form.name);
+  const nameI18n = names(form.nameEn, form.nameZh);
   if (!Object.keys(nameI18n).length) {
     ElMessage.warning(copy.value.needName);
     return;

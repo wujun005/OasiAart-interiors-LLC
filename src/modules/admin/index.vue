@@ -528,6 +528,7 @@ const attentionText = (item: OrderAttentionNotice) => {
   if (item.kind === 'reschedule') return t('admin.orders.table.attentionReschedule')
   if (item.kind === 'package_rebook') return t('admin.orders.table.attentionPackageRebook')
   if (item.kind === 'supplier_reject') return t('admin.orders.table.attentionSupplierReject')
+  if (item.kind === 'supplier_accept_timeout') return t('admin.orders.table.attentionAcceptTimeout')
   if (item.kind === 'addon_paid') return t('admin.orders.table.attentionAddonPaid')
   if (item.kind === 'refund') {
     if (item.phase === 'succeeded') return t('admin.orders.table.attentionRefundSucceeded')
@@ -542,7 +543,7 @@ const attentionText = (item: OrderAttentionNotice) => {
 const openAttentionOrder = (item: OrderAttentionNotice) => {
   if (!item.orderId) return
   router.push({
-    name: 'admin-orders',
+    name: route.name === 'admin-orders-h5' ? 'admin-orders-h5' : 'admin-orders',
     query: {
       attentionOrderId: String(item.orderId),
       attentionOrderNo: item.orderNo || '',

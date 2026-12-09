@@ -378,6 +378,13 @@
       @retry="fetchRescheduleAvailableTimes(true)"
       @submit="submitReschedule"
     />
+    <RescheduleSuccessDialog
+      v-if="rescheduleConfirmation"
+      :appointment="rescheduleConfirmation"
+      :locale="locale"
+      @view="viewRescheduledBooking"
+      @dismiss="rescheduleConfirmation = null"
+    />
   </div>
 </template>
 
@@ -407,11 +414,14 @@ import { useCart } from "@/modules/client/composables/useCart"
 import { buildPackageVisitProgress } from "@/modules/client/utils/package-visit-progress"
 import H5BookingRescheduleSheet from "../components/H5BookingRescheduleSheet.vue"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
+import RescheduleSuccessDialog from "@/modules/client/components/RescheduleSuccessDialog.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
 import AccountBanner from "@/modules/client/components/AccountBanner.vue"
 import {
   formatCreatedAt,
   formatServiceSchedule,
+  confirmedRescheduleAppointment,
+  type RescheduledAppointment,
 } from "@/modules/client/utils/order-date-time"
 import {
   customerCancellationReasonOptions,
@@ -543,6 +553,8 @@ const refundPopupVisible = ref(false)
 const isRefundSubmitting = ref(false)
 let refundPreview = 0
 const reschedulePopupVisible = ref(false)
+const rescheduleConfirmation = ref<RescheduledAppointment | null>(null)
+let rescheduleSubmission = 0
 const isRescheduleSubmitting = ref(false)
 const manageBookingItem = ref<OrderCardView | null>(null)
 const isManageResolving = ref(false)
@@ -1282,7 +1294,7 @@ const cancelFromManage = () => {
 }
 
 const submitReschedule = async () => {
-  if (isRescheduleSubmitting.value) return
+  if (isRescheduleSubmitting.value || !reschedulePopupVisible.value || !rescheduleForm.value.orderNo) return
   if (!rescheduleForm.value.serviceTime) {
     showFailToast(
       locale.value.startsWith('ar') ? "اختر تاريخ خدمة جديد" : locale.value.startsWith("zh")
@@ -1310,19 +1322,28 @@ const submitReschedule = async () => {
     )
     return
   }
+  if (!selectedSlot?.available) {
+    showFailToast(locale.value.startsWith('zh') ? "请选择有效时段"
+      : locale.value.startsWith('ar') ? "اختر وقتًا متاحًا" : "Select an available time slot")
+    return
+  }
+  const payload = {
+    orderNo: rescheduleForm.value.orderNo,
+    serviceTime: rescheduleForm.value.serviceTime,
+    timeRange: rescheduleForm.value.timeRange,
+  }
+  const request = ++rescheduleSubmission
   isRescheduleSubmitting.value = true
   try {
-    await rescheduleOrder({
-      orderNo: rescheduleForm.value.orderNo,
-      serviceTime: rescheduleForm.value.serviceTime,
-      timeRange: rescheduleForm.value.timeRange,
-    })
+    const saved = await rescheduleOrder(payload)
+    if (request !== rescheduleSubmission) return
     reschedulePopupVisible.value = false
-    showSuccessToast(
-      locale.value.startsWith('ar') ? "تمت إعادة جدولة الخدمة" : locale.value.startsWith("zh") ? "服务时间已更新" : "Service rescheduled",
-    )
-    await loadOrders()
+    rescheduleConfirmation.value = confirmedRescheduleAppointment({
+      orderNo: payload.orderNo, date: payload.serviceTime, slot: selectedSlot.time,
+    }, saved)
+    void loadOrders()
   } catch (error: any) {
+    if (request !== rescheduleSubmission) return
     showFailToast(
       error?.message ||
         (locale.value.startsWith('ar') ? "تعذرت إعادة الجدولة. يرجى اختيار وقت آخر." : locale.value.startsWith("zh")
@@ -1330,9 +1351,34 @@ const submitReschedule = async () => {
           : "Unable to reschedule. Please choose another time."),
     )
   } finally {
-    isRescheduleSubmitting.value = false
+    if (request === rescheduleSubmission) isRescheduleSubmitting.value = false
   }
 }
+
+const viewRescheduledBooking = () => {
+  const appointment = rescheduleConfirmation.value
+  if (!appointment) return
+  rescheduleConfirmation.value = null
+  void router.push({
+    name: "h5-order-detail",
+    params: { orderNo: appointment.orderNo },
+    hash: "#booking-schedule",
+  })
+}
+
+const clearRescheduleResult = () => {
+  rescheduleSubmission += 1
+  rescheduleTimeRequest += 1
+  isRescheduleSubmitting.value = false
+  isRescheduleTimeLoading.value = false
+  rescheduleTimeFailed.value = false
+  lastLoadedRescheduleKey.value = ""
+  rescheduleAvailableTimeRecords.value = []
+  manageBookingItem.value = null
+  reschedulePopupVisible.value = false
+  rescheduleConfirmation.value = null
+}
+watch(() => route.fullPath, clearRescheduleResult, { flush: "sync" })
 
 const openReview = (item: OrderCardView) => {
   const normalizedOrderNo = String(item.orderNo || "").trim()
@@ -1530,6 +1576,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  clearRescheduleResult()
   if (searchTimer) {
     clearTimeout(searchTimer)
     searchTimer = null

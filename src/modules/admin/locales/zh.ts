@@ -387,6 +387,7 @@ const zh = {
         skuRequired: '请至少选择一项服务',
         redeemTimes: '履约次数至少为 1',
         langRequired: '请先选择语言',
+        nameRequired: '请至少填写一种语言的套餐名称',
       },
       message: {
         fetchFailed: '获取套餐列表失败',
@@ -792,6 +793,7 @@ const zh = {
         attentionRefundRejected: '已拒绝',
         attentionRefundFailed: '退款失败',
         attentionSupplierReject: '供应商拒绝接单',
+        attentionAcceptTimeout: '供应商超时未接单，已取消分配',
         attentionPackageRebook: '套餐又预约了一次',
         attentionWithVisit: '第 {seq} 次 · {label}',
         attentionAddonPaid: '新增加购付款',

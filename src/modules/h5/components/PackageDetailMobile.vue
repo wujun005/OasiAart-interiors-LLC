@@ -73,6 +73,55 @@
             <span>{{ priceLoading ? t('client.home.packages.priceLoading') : priceError || t('client.home.packages.chooseSkuRequired') }}</span>
             <button v-if="priceError" type="button" @click="emit('retry-price')">{{ t('client.home.packages.retryPrice') }}</button>
           </div>
+        </section>
+
+        <section
+          v-if="view.hasSharedSpecs || configurableItems.length"
+          ref="bookingSection"
+          class="h5-detail-card h5-detail-card--booking"
+          aria-labelledby="h5-package-booking-heading"
+        >
+          <h2 id="h5-package-booking-heading">{{ t('client.productDetail.booking.chooseTitle') }}</h2>
+          <PackageSharedSpecs
+            v-if="view.hasSharedSpecs"
+            class="h5-package-specs__shared"
+            :groups="view.sharedGroups"
+            :separate="view.separateSpecs"
+            :disabled="selectionLocked"
+            @select="(typeKey, valueKey) => emit('select-shared-spec', typeKey, valueKey)"
+            @toggle-separate="emit('toggle-separate-specs')"
+          />
+          <div v-if="configurableItems.length" class="h5-package-specs__services">
+            <section v-for="item in configurableItems" :key="item.id" class="h5-package-specs__service">
+              <header class="h5-package-specs__service-header">
+                <h3>{{ item.name }}</h3>
+                <strong class="h5-package-service-times">{{ item.times }}</strong>
+              </header>
+              <p v-if="item.sharedSummary" class="h5-package-specs__selection">
+                {{ t('client.home.packages.sharedApplied', { specs: item.sharedSummary }) }}
+              </p>
+              <div class="package-sku-groups">
+                <div v-for="group in item.groups" :key="group.id">
+                  <p class="package-sku-group__label">{{ group.label }}</p>
+                  <div class="package-sku-options" role="group" :aria-label="group.label">
+                    <button
+                      v-for="option in group.options"
+                      :key="option.id"
+                      type="button"
+                      class="package-sku-option"
+                      :class="{ 'is-selected': group.selectedId === option.id }"
+                      :aria-pressed="group.selectedId === option.id"
+                      :disabled="selectionLocked || option.disabled"
+                      @click="emit('select-spec', item.id, group.id, option.id)"
+                    >{{ option.label }}</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section class="h5-detail-card h5-package-includes">
           <div class="h5-detail-card__heading">
             <h3>{{ t('client.productDetail.includesTitle') }}</h3>
           </div>
@@ -154,19 +203,19 @@
 
     <footer v-if="view && !loading" class="h5-detail-bottom">
       <div class="h5-detail-bottom__bar">
-        <div class="h5-detail-bottom__summary">
+        <div class="h5-detail-bottom__summary" aria-live="polite">
           <div>
+            <span v-if="selectionSummary" class="h5-detail-selection" :title="selectionSummary">{{ selectionSummary }}</span>
             <span>{{ t('client.productDetail.booking.total') }}</span>
-            <strong>{{ formatAed(summaryTotal) }}</strong>
+            <strong>{{ priceLoading ? t('client.home.packages.priceLoading') : formatAed(summaryTotal) }}</strong>
           </div>
         </div>
         <div class="h5-detail-bottom__actions">
           <button
             class="h5-detail-bottom__cart"
             type="button"
-            :disabled="!canOpenOptions"
-            aria-haspopup="dialog"
-            @click="openOptions('cart')"
+            :disabled="!canPurchase"
+            @click="purchase('cart')"
           >
             <van-icon name="cart-o" aria-hidden="true" />
             <span>{{ t('client.productDetail.booking.addToCart') }}</span>
@@ -174,81 +223,14 @@
           <button
             class="h5-detail-bottom__submit"
             type="button"
-            :disabled="!canOpenOptions"
-            aria-haspopup="dialog"
-            @click="openOptions('checkout')"
+            :disabled="!canPurchase"
+            @click="purchase('checkout')"
           >
             {{ t('client.serviceList.card.bookNow') }}
           </button>
         </div>
       </div>
     </footer>
-
-    <BookingOptionsSheet
-      v-if="view"
-      v-model:show="optionsOpen"
-      :title="t('h5.productDetail.bookingOptions')"
-      :subtitle="view.title"
-      :image="view.images[selectedImageIndex] || view.images[0]"
-    >
-      <PackageSharedSpecs
-        v-if="view.hasSharedSpecs"
-        class="h5-package-sheet__shared"
-        :groups="view.sharedGroups"
-        :separate="view.separateSpecs"
-        :disabled="selectionLocked"
-        @select="(typeKey, valueKey) => emit('select-shared-spec', typeKey, valueKey)"
-        @toggle-separate="emit('toggle-separate-specs')"
-      />
-      <div v-if="view.items.length" class="h5-package-sheet__services">
-        <section v-for="item in view.items" :key="item.id" class="h5-package-sheet__service">
-          <header class="h5-package-sheet__service-header">
-            <h3>{{ item.name }}</h3>
-            <strong class="h5-package-service-times">{{ item.times }}</strong>
-          </header>
-          <p v-if="item.sharedSummary" class="h5-package-sheet__selection">{{ t('client.home.packages.sharedApplied', { specs: item.sharedSummary }) }}</p>
-          <div v-else-if="!item.groups.length" class="h5-booking-fixed-option">
-            <van-icon name="checked" aria-hidden="true" />
-            <span>{{ item.spec || t('h5.productDetail.includedInPackage') }}</span>
-          </div>
-          <div v-if="item.groups.length" class="package-sku-groups">
-            <div v-for="group in item.groups" :key="group.id">
-              <p class="package-sku-group__label">{{ group.label }}</p>
-              <div class="package-sku-options" role="group" :aria-label="group.label">
-                <button
-                  v-for="option in group.options"
-                  :key="option.id"
-                  type="button"
-                  class="package-sku-option"
-                  :class="{ 'is-selected': group.selectedId === option.id }"
-                  :aria-pressed="group.selectedId === option.id"
-                  :disabled="selectionLocked || option.disabled"
-                  @click="emit('select-spec', item.id, group.id, option.id)"
-                >{{ option.label }}</button>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-      <p class="h5-package-sheet__note">
-        <van-icon name="calendar-o" aria-hidden="true" />
-        <span>{{ t('h5.productDetail.firstPackageVisit') }}</span>
-      </p>
-
-      <template #footer>
-        <div class="h5-package-sheet__total" aria-live="polite">
-          <span>{{ t('client.productDetail.booking.total') }}</span>
-          <strong>{{ formatAed(sheetAction === 'cart' ? view?.total ?? null : summaryTotal) }}</strong>
-        </div>
-        <div v-if="!priceReady" class="package-price-status h5-package-sheet__status" :class="{ 'is-error': !!priceError }" role="status">
-          <span>{{ priceLoading ? t('client.home.packages.priceLoading') : priceError || t('client.home.packages.chooseSkuRequired') }}</span>
-          <button v-if="priceError" type="button" @click="emit('retry-price')">{{ t('client.home.packages.retryPrice') }}</button>
-        </div>
-        <button class="h5-package-sheet__action" type="button" :disabled="!canSubmitOptions" @click="confirmOptions">
-          {{ t(sheetAction === 'cart' ? 'client.productDetail.booking.addToCart' : 'h5.productDetail.continueBooking') }}
-        </button>
-      </template>
-    </BookingOptionsSheet>
   </div>
 </template>
 
@@ -304,7 +286,6 @@ import { useI18n } from 'vue-i18n'
 import { Icon as VanIcon } from 'vant'
 import PackageContentPreview from '@/modules/client/components/PackageContentPreview.vue'
 import PackageSharedSpecs from '@/modules/client/components/PackageSharedSpecs.vue'
-import BookingOptionsSheet from './BookingOptionsSheet.vue'
 import DetailContentTabs from './DetailContentTabs.vue'
 import DetailGallery from './DetailGallery.vue'
 const props = defineProps<{
@@ -336,40 +317,30 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const optionsOpen = ref(false)
-const sheetAction = ref<PackageBookingMode>('checkout')
-let resumedOptions: PackageBookingMode | undefined
-const canOpenOptions = computed(() => !!props.view && !props.loading && !props.missing && !props.selectionLocked)
-const canSubmitOptions = computed(() =>
-  canOpenOptions.value && props.priceReady && !props.busy,
+const bookingSection = ref<HTMLElement | null>(null)
+const configurableItems = computed(() => (props.view?.items || []).filter((item) => item.groups.length))
+const selectionSummary = computed(() => {
+  const groups = [...(props.view?.sharedGroups || []), ...configurableItems.value.flatMap((item) => item.groups)]
+  return [...new Set(groups.flatMap((group) => {
+    const option = group.options.find((value) => value.id === group.selectedId)
+    return option ? [[group.label, option.label].filter(Boolean).join(': ')] : []
+  }))].join(' · ')
+})
+const canPurchase = computed(() =>
+  !!props.view && !props.loading && !props.missing && !props.selectionLocked &&
+  props.priceReady && props.summaryTotal !== null && !props.priceLoading && !props.busy,
 )
 const formatAed = (value: number | null) => value == null ? '—' : `AED ${value.toFixed(2)}`
 
-function openOptions(action: PackageBookingMode) {
-  if (!canOpenOptions.value) return
-  sheetAction.value = action
-  optionsOpen.value = true
-}
-
-function confirmOptions() {
-  if (!optionsOpen.value || !canSubmitOptions.value) return
-  optionsOpen.value = false
-  if (sheetAction.value === 'cart') emit('add-to-cart')
+function purchase(mode: PackageBookingMode) {
+  if (!canPurchase.value) return
+  if (mode === 'cart') emit('add-to-cart')
   else emit('checkout')
 }
 
-watch(() => props.loading, (loading) => {
-  if (!loading) return
-  resumedOptions = undefined
-  optionsOpen.value = false
-})
-watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
-  if (!action) resumedOptions = undefined
-  if (action && available && resumedOptions !== action) {
-    resumedOptions = action
-    openOptions(action)
-  }
-}, { immediate: true })
+watch([bookingSection, () => props.resumeOptions], ([section, mode]) => {
+  if (section && mode) section.scrollIntoView({ block: 'start' })
+}, { flush: 'post' })
 </script>
 
 <style scoped lang="scss" src="../styles/product-detail.scss"></style>
@@ -449,10 +420,14 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
   line-height: 1.6;
 }
 
-.h5-package-detail-page .h5-detail-card--summary > .h5-detail-card__heading {
+.h5-package-includes > .h5-detail-card__heading {
   margin-top: 1.125rem;
   padding-top: 0;
   border-top: 0;
+}
+
+.h5-package-includes > .h5-detail-card__heading:first-child {
+  margin-top: 0;
 }
 
 .h5-package-detail-page .h5-detail-card__heading h3 {
@@ -491,23 +466,27 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
   overflow-wrap: anywhere;
 }
 
-.h5-package-sheet__shared {
+.h5-package-specs__shared {
   margin-top: 0;
 }
 
-.h5-package-sheet__services {
+.h5-package-specs__services {
   display: grid;
   gap: 0.625rem;
 }
 
-.h5-package-sheet__service {
+.h5-package-specs__shared + .h5-package-specs__services {
+  margin-block-start: 0.875rem;
+}
+
+.h5-package-specs__service {
   min-width: 0;
   padding: 0.75rem;
   border: 1px solid var(--hourx-client-border);
   border-radius: 0.75rem;
 }
 
-.h5-package-sheet__service-header {
+.h5-package-specs__service-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -515,7 +494,7 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
   margin-bottom: 0.625rem;
 }
 
-.h5-package-sheet__service-header h3 {
+.h5-package-specs__service-header h3 {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -526,78 +505,13 @@ watch([() => props.resumeOptions, canOpenOptions], ([action, available]) => {
   overflow-wrap: anywhere;
 }
 
-.h5-package-sheet__selection {
+.h5-package-specs__selection {
   margin: 0 0 0.5rem;
   color: var(--hourx-client-muted);
   font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
 
-.h5-package-sheet__note {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.625rem;
-  margin: 0.875rem 0 0;
-  padding: 0.8125rem;
-  border-radius: 0.625rem;
-  background: #f1eee7;
-  color: var(--hourx-client-muted);
-  font-size: 0.75rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.h5-package-sheet__note :deep(.van-icon) {
-  flex: none;
-  color: var(--hourx-client-accent-ink);
-  font-size: 1.125rem;
-}
-
-.h5-package-sheet__voucher {
-  margin-top: 0.875rem;
-}
-
-.h5-package-sheet__total {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-  color: var(--hourx-client-muted);
-  font-size: 0.8125rem;
-}
-
-.h5-package-sheet__total strong {
-  color: var(--hourx-client-text);
-  font-size: 1.375rem;
-  font-weight: 750;
-  white-space: nowrap;
-}
-
-.h5-package-sheet__status {
-  margin: 0 0 0.5rem;
-}
-
-.h5-package-sheet__action {
-  width: 100%;
-  min-height: 3rem;
-  padding: 0.5rem 0.75rem;
-  border: 0;
-  border-radius: 0.75rem;
-  background: var(--hourx-client-text);
-  color: #fff;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.h5-package-sheet__action:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.h5-package-sheet__action:focus-visible,
 .package-sku-option:focus-visible {
   outline: 2px solid #086946;
   outline-offset: 2px;

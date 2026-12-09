@@ -69,22 +69,22 @@
   align-items: start;
 }
 
-.product-detail-layout--service {
+.product-detail-layout--booking {
   grid-template-areas:
     "gallery booking"
     "details booking";
   grid-template-rows: auto 1fr;
 }
 
-.product-detail-layout--service > .product-main {
+.product-detail-layout--booking > .product-main {
   grid-area: gallery;
 }
 
-.product-detail-layout--service > .booking-side {
+.product-detail-layout--booking > .booking-side {
   grid-area: booking;
 }
 
-.product-detail-layout--service > .product-detail-tabs {
+.product-detail-layout--booking > .product-detail-tabs {
   grid-area: details;
 }
 
@@ -1387,7 +1387,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .product-detail-layout--service {
+  .product-detail-layout--booking {
     grid-template-areas: "gallery" "booking" "details";
     grid-template-rows: auto;
   }
