@@ -37,7 +37,7 @@ for (const page of pages) {
     assert.deepEqual(result.errors, [])
     assert.ok(
       result.code.includes(
-        `${page.container}[data-v-rich-text-test] li[data-list="bullet"] {\n  list-style-type: disc;\n}`,
+        `${page.container}[data-v-rich-text-test] li[data-list="bullet"] {\n  display: list-item;\n  list-style-type: disc;\n}`,
       ),
     )
     assert.ok(

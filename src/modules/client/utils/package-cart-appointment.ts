@@ -86,6 +86,19 @@ export const resolveCartPackageServices = (card: PackageCatalogCard, row: Client
   return remaining.length ? null : services;
 };
 
+export const loadPackagePurchaseServices = async (
+  packageId: string,
+  selections: Array<{ packageItemId?: unknown; spuId?: unknown; skuId?: unknown }>,
+) => {
+  if (!positiveId(packageId) || !Array.isArray(selections)) return null;
+  const detail = await packageDetail(packageId);
+  if (!detail || (detail.id != null && positiveId(detail.id) !== packageId)) return null;
+  return resolveCartPackageServices(detail, {
+    packageId,
+    packageSelections: selections,
+  } as ClientCartItemRecord);
+};
+
 export const loadCartPackageAppointment = async (cartItemId: string, packageId: string) => {
   if (!cartItemId || !positiveId(packageId)) return null;
   const row = await getCartDetail(cartItemId);

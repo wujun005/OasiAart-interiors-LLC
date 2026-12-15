@@ -246,6 +246,11 @@ test('the real history API uses only supplier identity and distinguishes valid l
   let transportError
   const exports = {}
   runInNewContext(transpile(read('src/modules/admin/api/supplierWorkbench.ts')), { exports, require: (name) => {
+    if (name === '@/modules/admin/utils/supplierServiceCatalog') {
+      const catalog = {}
+      runInNewContext(transpile(read('src/modules/admin/utils/supplierServiceCatalog.ts')), { exports: catalog })
+      return catalog
+    }
     assert.equal(name, '@/modules/admin/utils/request')
     return { __esModule: true, default: { get: async (...args) => {
       calls.push(clone(args))

@@ -1,3 +1,4 @@
+import { tabbyUtilsExports } from './support/client-checkout.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -126,6 +127,7 @@ async function harness(t, overrides = {}) {
       if (name === '@/modules/client/utils/customer-fulfillment') return fulfillment;
       if (name === '@/modules/client/locales/supported') return locales;
       if (name === '@/modules/client/utils/order-date-time') return dates;
+      if (name === '@/modules/client/utils/tabby-checkout') return tabbyUtilsExports;
       if (name === '@/modules/client/utils/order-localization') return localization;
       if (name === '@/modules/client/utils/order-addons') return addons;
       if (name === '@/modules/client/utils/order-list-page') return orderListPage;
@@ -226,6 +228,8 @@ test('cancellation opens its confirmation with the quoted refund without submitt
     refundAmount: async (orderNo) => { calls.push(['quote', orderNo]); return { refundAmount: 93.50, handlingFee: 6.50 }; },
     requestRefund: async () => { calls.push(['submit']); },
   });
+  // The package detail checks rescheduling on load. Cancellation must recheck before quoting.
+  assert.deepEqual(calls.splice(0), [['check', 'PK-42']]);
   await state.cancelFromManage();
 
   assert.equal(state.cancelDialogVisible, true);
@@ -268,7 +272,8 @@ test('SPU quotas with null sku IDs and fixed SKUs both book once; exhausted serv
   assert.equal(state.packageBookableServices[0].spec, 'Home size: 2 bedrooms');
   await chooseDate(state);
   assert.deepEqual(calls.availability, [
-    { spuId: 7, serviceTime: futureDate }, { spuId: 8, serviceTime: futureDate },
+    { spuId: 7, serviceTime: futureDate, orderNo: 'PK-42', packageId: 12 },
+    { spuId: 8, serviceTime: futureDate, orderNo: 'PK-42', packageId: 12 },
   ]);
   assert.deepEqual(plain(state.bookTimeOptions), [slots[0]]);
   state.bookForm.timeRange = 7;
@@ -295,12 +300,123 @@ test('PC and H5 show a two-of-three package in progress and keep its next visit 
   }
 });
 
-test('H5 advances from Schedule Visit 2 to Visit 3 and hides the action after the last visit', async (t) => {
+test('PC and H5 cap the timeline at the snapshot count and consume cancelled visits before applying the 21h rule', async (t) => {
+  const order = packageOrder();
+  order.visitNumber = 6;
+  order.packageSnapshot.visitNumber = 3;
+  order.remainingTimes = 1;
+  order.packageItems = order.packageItems.slice(0, 2);
+  order.fulfillmentList = [
+    { fulfillmentNo: 'PK-42-SPU7-N1', spuId: 7, seqNo: 1, scheduleStatus: 2 },
+    { fulfillmentNo: 'PK-42-SPU7-N2', spuId: 7, seqNo: 2, scheduleStatus: 1, serviceStatus: 2 },
+    { fulfillmentNo: 'PK-42-SPU7-N4', spuId: 7, seqNo: 4, scheduleStatus: 2 },
+  ];
+  for (const mobile of [false, true]) {
+    const { state } = await harness(t, { order, mobile });
+    assert.equal(state.packageVisitPlan.total, 3);
+    assert.equal(state.packageVisitPlan.available, 1);
+    assert.equal(state.packageFulfillmentViews[2].visitLabel, 'Package visit');
+    assert.equal(state.packageFulfillmentViews[2].statusText, 'Cancelled');
+    assert.equal(state.scheduleVisitLabel, 'Schedule Visit 3');
+    assert.equal(state.bookLeadHours, 21);
+    assert.equal(state.canBookPackageVisit, true);
+    const closed = { ...order, orderStatus: 2, remainingTimes: 0, canFulfill: false };
+    const result = await harness(t, { order: closed, mobile });
+    assert.equal(result.state.statusText, 'Package completed');
+    assert.equal(result.state.packageVisitPlan.next, null);
+    assert.equal(result.state.canBookPackageVisit, false);
+  }
+});
+
+test('returned credits retain the original lead time and the cancellation prompt uses the visible visit number', async (t) => {
+  const order = packageOrder();
+  order.visitNumber = 3;
+  order.packageItems = [order.packageItems[0]];
+  order.remainingTimes = 3;
+  order.fulfillmentList = [{ fulfillmentNo: 'PK-42-SPU7-N1', spuId: 7, seqNo: 1, scheduleStatus: 2 }];
+  const { state } = await harness(t, { order });
+  assert.equal(state.packageVisitPlan.next, 1);
+  assert.equal(state.bookLeadHours, 21);
+  const followup = { ...order, remainingTimes: 0, fulfillmentList: [
+    ...order.fulfillmentList,
+    ...[2, 3, 4].map((seqNo) => ({
+      fulfillmentNo: 'PK-42-SPU7-N' + seqNo, spuId: 7, seqNo, scheduleStatus: 1, serviceStatus: seqNo < 4 ? 2 : 0,
+    })),
+  ] };
+  const { state: full } = await harness(t, { order: followup });
+  assert.equal(full.packageVisitPlan.total, 3);
+  assert.equal(full.packageVisitPlan.completed, 2);
+  assert.equal(full.packageVisitPlan.scheduled, 1);
+  assert.equal(full.packageFulfillmentViews[3].visitLabel, 'Visit 3');
+  full.cancelVisit(full.packageFulfillmentViews[3]);
+  assert.equal(full.cancelVisitCopy.title, 'Cancel Visit 3?');
+  assert.match(full.cancelVisitCopy.remaining, /counts as used/);
+  assert.equal(full.cancelVisitTarget.fulfillmentNo, 'PK-42-SPU7-N4');
+});
+
+test('PC and H5 show cancelled counts in all three languages and no phantom pending visits without a history', async (t) => {
+  for (const mobile of [false, true]) {
+    const order = { ...packageOrder(), orderStatus: 2, visitNumber: 3, cancelledTimes: 1, canFulfill: false };
+    order.packageItems = order.packageItems.slice(0, 2).map((item) => ({
+      ...item, completedTimes: 2, cancelledTimes: 1, remainingTimes: 0, occupiedTimes: 3, inProgressTimes: 0,
+    }));
+    const { state, locale } = await harness(t, { order, mobile });
+    assert.equal(state.statusText, 'Package completed');
+    assert.equal(state.packageVisitTotalText, '3 total · 2 completed · 1 cancelled');
+    assert.equal(state.showPackageVisitTrack, false);
+    assert.equal(state.canBookPackageVisit, false);
+    assert.equal(state.packagePreviousVisitOpen, false);
+    assert.match(state.packageServiceSummaries[0].timesText, /visitCancelled/);
+    locale.value = 'zh';
+    assert.equal(state.packageVisitTotalText, '共 3 次 · 已完成 2 次 · 已取消 1 次');
+    locale.value = 'ar';
+    assert.equal(state.packageVisitTotalText, 'الإجمالي 3 · المكتملة 2 · الملغاة 1');
+  }
+});
+
+test('sparse first-visit cancellations consume a credit and a missing open visit still blocks rebooking', async (t) => {
+  const order = packageOrder();
+  order.visitNumber = 3;
+  order.cancelledTimes = 1;
+  order.packageItems = [{
+    ...order.packageItems[0], remainingTimes: undefined, occupiedTimes: undefined,
+    completedTimes: 0, inProgressTimes: 0,
+  }];
+  const { state } = await harness(t, { order });
+  assert.equal(state.canBookPackageVisit, true);
+  assert.equal(state.scheduleVisitLabel, 'Schedule Visit 2');
+  assert.equal(state.bookLeadHours, 21);
+  assert.equal(state.showPackageVisitTrack, false);
+  state.order.packageItems[0].inProgressTimes = 1;
+  assert.equal(state.packagePreviousVisitOpen, true);
+  assert.equal(state.canBookPackageVisit, false);
+  state.order.packageItems[0].inProgressTimes = 0;
+  state.order.packageItems[0].completedTimes = 1;
+  assert.equal(state.scheduleVisitLabel, 'Schedule Visit 3');
+  assert.equal(state.canBookPackageVisit, true);
+});
+
+test('H5 retains the cancelled visit number and offers only the remaining third visit', async (t) => {
+  const order = packageOrder();
+  order.packageItems = [{ ...order.packageItems[0], occupiedTimes: 2, remainingTimes: 1 }];
+  order.packageView = { fulfillmentList: [
+    { fulfillmentNo: 'PK-42-SPU7-N1', spuId: 7, skuId: 201, seqNo: 1, scheduleStatus: 1, serviceStatus: 2 },
+    { fulfillmentNo: 'PK-42-SPU7-N2', spuId: 7, skuId: 201, seqNo: 2, scheduleStatus: 2, serviceStatus: 0 },
+  ] };
+  const { state } = await harness(t, { order });
+  assert.equal(state.showNextVisitInActions, true);
+  assert.equal(state.scheduleVisitLabel, 'Schedule Visit 3');
+  assert.equal(state.packageVisitPlan.available, 1);
+  assert.equal(state.visitStepLabel(state.packageVisitPlan.rounds[1]), 'Cancelled');
+  assert.equal(state.packageFulfillmentViews[1].visitLabel, 'Visit 2');
+  assert.equal(state.packageFulfillmentViews[1].canReschedule, false);
+});
+
+test('H5 advances from Schedule Visit 2 to Visit 3 after completion and hides the action after the last visit', async (t) => {
   const order = packageOrder();
   order.packageItems = [order.packageItems[0]];
   const history = [
     { fulfillmentNo: 'PK-42-SPU7-N1', spuId: 7, skuId: 201, seqNo: 1, scheduleStatus: 1, serviceStatus: 2 },
-    { fulfillmentNo: 'PK-42-SPU7-N2', spuId: 7, skuId: 201, seqNo: 2, scheduleStatus: 2, serviceStatus: 0 },
   ];
   order.packageView = { fulfillmentList: history };
   const { state, calls } = await harness(t, { order, fulfill: async ({ serviceDate }) => {
@@ -319,16 +435,31 @@ test('H5 advances from Schedule Visit 2 to Visit 3 and hides the action after th
   assert.match(descriptor.template.content, /v-if="showNextVisitInActions"[\s\S]*?\{\{ scheduleVisitLabel \}\}/);
   assert.equal(state.showNextVisitInActions, true);
   assert.equal(state.scheduleVisitLabel, 'Schedule Visit 2');
-  assert.deepEqual(plain(state.packageVisitStats.map(({ count }) => count)), [1, 0, 2]);
+  const counts = () => {
+    const { completed, scheduled, available } = state.packageVisitPlan;
+    return [completed, scheduled, available];
+  };
+  assert.deepEqual(counts(), [1, 0, 2]);
   assert.equal(state.visitStepLabel(state.packageVisitPlan.rounds[1]), 'To be scheduled');
 
   await chooseDate(state);
   state.bookForm.timeRange = 7;
   await state.submitBookVisit();
   assert.equal(state.bookVisitVisible, false);
+  assert.equal(state.canBookPackageVisit, false);
+  assert.equal(state.showNextVisitInActions, false);
+  assert.equal(state.packageVisitPlan.next, null);
+  assert.deepEqual(counts(), [1, 1, 0]);
+  assert.equal(state.packageFulfillmentViews.find((visit) => visit.fulfillmentNo.endsWith('-N2')).visitLabel, 'Visit 2');
+  await state.openBookVisit();
+  assert.equal(state.bookVisitVisible, false);
+  assert.equal(calls.bookings.length, 1);
+
+  history[1].serviceStatus = 2;
+  await state.reloadCurrentOrder();
+  assert.equal(state.showNextVisitInActions, true);
   assert.equal(state.scheduleVisitLabel, 'Schedule Visit 3');
-  assert.deepEqual(plain(state.packageVisitStats.map(({ count }) => count)), [1, 1, 1]);
-  assert.equal(state.packageFulfillmentViews.find((visit) => visit.fulfillmentNo.endsWith('-N3')).visitLabel, 'Visit 2');
+  assert.deepEqual(counts(), [2, 0, 1]);
 
   await chooseDate(state, '2099-01-02');
   state.bookForm.timeRange = 7;
@@ -336,9 +467,9 @@ test('H5 advances from Schedule Visit 2 to Visit 3 and hides the action after th
   assert.equal(state.canBookPackageVisit, false);
   assert.equal(state.showNextVisitInActions, false);
   assert.equal(state.packageVisitPlan.next, null);
-  assert.deepEqual(plain(state.packageVisitStats.map(({ count }) => count)), [1, 2, 0]);
-  assert.equal(state.packageFulfillmentViews.find((visit) => visit.fulfillmentNo.endsWith('-N4')).visitLabel, 'Visit 3');
-  assert.deepEqual(calls.detail, ['PK-42', 'PK-42', 'PK-42']);
+  assert.deepEqual(counts(), [2, 1, 0]);
+  assert.equal(state.packageFulfillmentViews.find((visit) => visit.fulfillmentNo.endsWith('-N3')).visitLabel, 'Visit 3');
+  assert.deepEqual(calls.detail, ['PK-42', 'PK-42', 'PK-42', 'PK-42']);
   assert.deepEqual(calls.bookings, [
     { orderNo: 'PK-42', serviceDate: futureDate, timeRange: 7 },
     { orderNo: 'PK-42', serviceDate: '2099-01-02', timeRange: 7 },
@@ -546,7 +677,7 @@ test('normal service rescheduling keeps its existing single-service availability
   await flush();
   assert.equal(state.isPackageOrder, false);
   assert.equal(state.rescheduleDialogVisible, true);
-  assert.deepEqual(calls.availability, [{ spuId: 7, serviceTime: futureDate }]);
+  assert.deepEqual(calls.availability, [{ spuId: 7, serviceTime: futureDate, orderNo: 'PK-42' }]);
   assert.equal(state.rescheduleAvailableTimeRecords.length, 2);
   assert.equal(state.bookVisitVisible, false);
 });

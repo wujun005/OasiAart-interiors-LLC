@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test:release": "python3 tests/release/run.py",
     "dev": "vite",
     "dev:test": "vite --mode test",
     "build": "vite build",
@@ -18,6 +19,7 @@
     "element-plus": "^2.12.0",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
+    "libphonenumber-js": "^1.13.18",
     "pinia": "^3.0.4",
     "sass": "^1.94.0",
     "vant": "^4.9.22",

@@ -156,7 +156,10 @@ async function harness(t, overrides = {}) {
       if (name === "vue-router") return {
         useRoute: () => route,
         useRouter: () => ({
-          push: async (to) => { calls.push.push(clone(to)) },
+          push: async (to) => {
+            calls.push.push(clone(to))
+            if (overrides.navigate) await overrides.navigate(to)
+          },
           back: () => { calls.back += 1 },
           resolve: ({ path, query, hash = "" }) => {
             const search = stringifyQuery(query)
@@ -393,6 +396,21 @@ test("package visit count uses the longest included service when a shorter servi
   assert.match(state.view.items[1].times, /"count":1/)
 })
 
+test("package detail uses the shared visit count for each included service", async (t) => {
+  const { state } = await harness(t, {
+    packageDetail: async (id) => packageCard(id, {
+      visitNumber: 3, redeemTimes: 5,
+      items: [
+        { packageItemId: 20, spuId: 12, bindType: 1, redeemTimes: 4, spuNameI18n: { en: "Cleaning" }, skuOptions: [] },
+        { packageItemId: 21, spuId: 13, bindType: 1, redeemTimes: 1, spuNameI18n: { en: "Maintenance" }, skuOptions: [] },
+      ],
+    }),
+  })
+  assert.equal(state.view.visitCount, 3)
+  assert.match(state.view.items[0].times, /"count":3/)
+  assert.match(state.view.items[1].times, /"count":3/)
+})
+
 test("package detail lists every service option and submits the chosen sku", async (t) => {
   const { state, calls } = await harness(t, {
     auth: { isLoggedIn: true },
@@ -422,7 +440,8 @@ test("package detail lists every service option and submits the chosen sku", asy
   await state.addToCart()
   await state.openCheckout()
   const selection = [{ packageItemId: 20, spuId: 12, skuId: 202 }]
-  assert.deepEqual(calls.packageSelections, [selection])
+  const cartVisit = calls.push.find((item) => item.query?.mode === "cart-package")
+  assert.deepEqual(JSON.parse(cartVisit.query.packageSelections), selection)
   assert.deepEqual(calls.orderSelections, [selection])
 })
 
@@ -612,11 +631,14 @@ for (const [platform, loginName, cartName, confirmName] of [
     assert.deepEqual(calls.checkout, [])
   })
 
-  test(`${platform} adds a package, never a SKU, and opens its own cart`, async (t) => {
+  test(`${platform} adds a package by opening the first-visit picker, never a SKU or the cart`, async (t) => {
     const { state, calls } = await harness(t, { platform, auth: { isLoggedIn: true } })
     await state.addToCart()
-    assert.deepEqual(calls.addPackage, ["2"])
-    assert.deepEqual(calls.push, [{ name: cartName }])
+    assert.deepEqual(calls.addPackage, [])
+    assert.equal(calls.push.at(-1).name, confirmName)
+    assert.equal(calls.push.at(-1).query.mode, "cart-package")
+    assert.equal(calls.push.at(-1).query.packageId, "2")
+    assert.ok(Array.isArray(JSON.parse(calls.push.at(-1).query.packageSelections)))
     assert.deepEqual(calls.checkout, [])
     assert.equal(state.adding, false)
   })
@@ -654,14 +676,15 @@ test("in-flight add and checkout failures restore actionable state and show the 
   const gate = deferred()
   const { state, calls, controls } = await harness(t, {
     auth: { isLoggedIn: true },
-    addPackage: () => gate.promise,
+    navigate: () => gate.promise,
   })
   const pending = state.addToCart()
   await flush()
   assert.equal(state.busy, true)
   await state.addToCart()
   await state.openCheckout()
-  assert.deepEqual(calls.addPackage, ["2"])
+  assert.equal(calls.push.filter((item) => item.query?.mode === "cart-package").length, 1)
+  assert.deepEqual(calls.createOrder, [])
   gate.reject(new Error("Cart service unavailable"))
   await pending
   assert.equal(state.busy, false)
@@ -675,12 +698,12 @@ test("in-flight add and checkout failures restore actionable state and show the 
 
 test("synchronous repeated add clicks cannot race the asynchronous login check", async (t) => {
   const gate = deferred()
-  const { state, calls } = await harness(t, { auth: { isLoggedIn: true }, addPackage: () => gate.promise })
+  const { state, calls } = await harness(t, { auth: { isLoggedIn: true }, navigate: () => gate.promise })
   const first = state.addToCart()
   const second = state.addToCart()
   await flush()
-  assert.deepEqual(calls.addPackage, ["2"])
-  gate.resolve({ cartItemId: "mock-cart-id" })
+  assert.equal(calls.push.filter((item) => item.query?.mode === "cart-package").length, 1)
+  gate.resolve()
   await Promise.all([first, second])
   assert.equal(calls.push.length, 1)
 })
@@ -959,7 +982,8 @@ test("requote loading and failures clear previous amounts and block purchases un
   assert.equal(state.priceError, "")
   assert.equal(state.view.total, 179.2)
   await state.addToCart()
-  assert.deepEqual(calls.packageSelections, [[{ packageItemId: 20, spuId: 12, skuId: 202 }]])
+  const cartVisit = calls.push.find((item) => item.query?.mode === "cart-package")
+  assert.deepEqual(JSON.parse(cartVisit.query.packageSelections), [{ packageItemId: 20, spuId: 12, skuId: 202 }])
 })
 
 test("the latest selected SKU quote wins when earlier selection prices arrive last", async (t) => {
@@ -1042,7 +1066,7 @@ test("selection stays locked throughout pending cart and order mutations and unl
     const { state, calls } = await harness(t, {
       auth: { isLoggedIn: true },
       packageDetail: async (id) => selectablePackageCard(id),
-      ...(operation === "addToCart" ? { addPackage: () => gate.promise } : { createOrder: () => gate.promise }),
+      ...(operation === "addToCart" ? { navigate: () => gate.promise } : { createOrder: () => gate.promise }),
     })
     const pending = state[operation]()
     await flush()
@@ -1053,7 +1077,9 @@ test("selection stays locked throughout pending cart and order mutations and unl
     await flush()
     assert.equal(state.view.items[0].selectedSkuId, "201")
     assert.equal(calls.prices.length, priceCalls)
-    const selections = operation === "addToCart" ? calls.packageSelections : calls.orderSelections
+    const selections = operation === "addToCart"
+      ? calls.push.filter((item) => item.query?.mode === "cart-package").map((item) => JSON.parse(item.query.packageSelections))
+      : calls.orderSelections
     assert.deepEqual(selections, [[{ packageItemId: 20, spuId: 12, skuId: 201 }]])
     gate.resolve(operation === "addToCart" ? { cartItemId: "mock-cart-id" } : "42")
     await pending

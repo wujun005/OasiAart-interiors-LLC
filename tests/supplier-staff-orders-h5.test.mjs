@@ -56,6 +56,7 @@ const i18n = loadModule("src/modules/admin/utils/i18n.ts")
 const supplierMap = loadModule("src/modules/admin/utils/supplierMap.ts", { URL })
 const serviceDay = loadModule("src/modules/admin/utils/serviceDay.ts")
 const completionEvidence = loadModule("src/modules/admin/utils/completion-evidence.ts")
+const plainText = loadModule("src/modules/client/utils/plain-text.ts")
 const messages = Object.fromEntries(
   ["en", "zh"].map((language) => [
     language,
@@ -200,10 +201,12 @@ async function harness(t, overrides = {}) {
       if (name === "@/modules/admin/utils/supplierMap") return supplierMap
       if (name === "@/modules/admin/utils/serviceDay") return serviceDay
       if (name === "@/modules/admin/utils/supplier-mine") return mineExports
-      if (name === "@/modules/admin/components/SupplierRescheduleNotice.vue") {
+      if (name === "@/modules/admin/components/SupplierRescheduleNotice.vue"
+        || name === "@/modules/admin/components/SupplierPackageVisitSummary.vue") {
         return { default: { render: () => null } }
       }
       if (name === "@/modules/admin/components/CompletionEvidenceGallery.vue") return { default: {} }
+      if (name === "@/modules/admin/components/PackageVisitCounts.vue") return { default: {} }
       if (name === "@/modules/admin/components/CompletionEvidenceEditor.vue") return { default: {} }
       if (name === "@/modules/admin/utils/completion-evidence") return completionEvidence
       throw new Error(`Unexpected dependency: ${name}`)
@@ -282,6 +285,17 @@ test("only the latest list and detail responses may update visible state", async
   assert.equal(state.detailFailed, false)
 })
 
+test("staff H5 hides customer digits on acceptance and after completion", async (t) => {
+  const { state, controls } = await harness(t)
+  for (const [serviceStatus, expected] of [[0, ""], [4, ""], [3, "0123"], [1, "0123"], [2, ""]]) {
+    const row = orderRow({ serviceStatus, supplierStage: undefined, customerPhoneTail: "0123", contactPhone: "+971500000123" })
+    controls.detail = async () => ({ data: row })
+    await state.openDetail(row)
+    assert.equal(state.customerPhoneTail, expected)
+    assert.equal(state.customerPhone, expected ? "+971500000123" : "")
+  }
+})
+
 test("a failed detail is non-actionable and retry is the only way back", async (t) => {
   const { state, calls, controls } = await harness(t)
   const row = orderRow({ orderId: 501, fulfillmentId: 51 })
@@ -347,6 +361,89 @@ test("a read reschedule uses the visit's updated slot and keeps acceptance", asy
   assert.equal(state.order.previousServiceTime, "19:30–20:30")
   assert.equal(state.canAct(state.order, 0), false)
   assert.equal(state.canAct(state.order, 4), true)
+})
+
+test("accepting an assigned package visit unlocks its scoped booking summary and read-only instructions", async (t) => {
+  let accepted = false
+  const visit = orderRow({
+    orderType: 2, packageOrder: true, seqNo: 2, totalTimes: 3, spuName: "Deep AC cleaning",
+    specs: [{ typeName: "Units", valueName: "2 units" }],
+    quantity: 2,
+    supplierFulfillRemark: "Indoor units and filters",
+    quotePrice: 123.45,
+    packageDetail: {
+      redeemTimes: 11,
+      packageSnapshot: {
+        bookingNoticeI18n: { en: "<p>Keep the indoor units clear.</p>" },
+        serviceContentI18n: { en: "<p>AC inspection and deep cleaning.</p>" },
+      },
+      fulfillmentList: [{ id: 202, supplierFulfillRemark: "Sibling order instructions" }],
+    },
+  })
+  const { state, calls } = await harness(t, {
+    detail: async () => ({ data: { ...visit, serviceStatus: accepted ? 4 : 0 } }),
+    accept: async () => { accepted = true; return { data: true } },
+  })
+  await state.openDetail(visit)
+  assert.equal(state.activePackageVisit, null)
+  let summaryRevealed = 0
+  state.packageVisitSummary = { reveal: () => { summaryRevealed += 1 } }
+  await state.accept(state.order)
+  assert.deepEqual(calls.accepts, [{ orderId: 101, fulfillmentId: 201 }])
+  assert.deepEqual(clone(state.activePackageVisit), { seq: 2, total: 3 })
+  assert.equal(state.canAct(state.order, 4), true)
+  assert.equal(summaryRevealed, 1)
+
+  const filename = "src/modules/admin/components/SupplierPackageVisitSummary.vue"
+  const summary = parse(read(filename), { filename }).descriptor
+  const compiled = compileScript(summary, { id: "supplier-package-visit-summary-test" })
+  assert.deepEqual(compileTemplate({
+    source: summary.template.content, filename, id: "supplier-package-visit-summary-test",
+    compilerOptions: { bindingMetadata: compiled.bindings },
+  }).errors, [])
+  assert.match(summary.template.content, /<details v-if="notice \|\| contents \|\| includedServices.length"/)
+  assert.doesNotMatch(summary.template.content, /v-html|quotePrice|settlementAmount/)
+  assert.match(read("src/modules/admin/pages/supplier-management/index.vue"), /<SupplierPackageVisitSummary v-if="activePackageVisit"/)
+  const exports = {}
+  runInNewContext(transpile(compiled.content), {
+    exports,
+    require(name) {
+      if (name === "vue") return Vue
+      if (name === "vue-i18n") return { useI18n: () => ({
+        locale: Vue.ref("en"),
+        t: (key, values) => messages.en.admin.supplierOrders[key.split(".").at(-1)]
+          .replace(/\{(\w+)\}/g, (_, name) => String(values?.[name] ?? "")),
+      }) }
+      if (name === "@/modules/admin/utils/i18n") return i18n
+      if (name === "@/modules/admin/utils/supplier-mine") return mineExports
+      if (name === "@/modules/client/utils/plain-text") return plainText
+      throw new Error(`Unexpected dependency: ${name}`)
+    },
+  })
+  const renderedVisit = Vue.reactive({ ...state.order })
+  const app = renderer.createApp({ ...exports.default, render: () => null }, { visit: renderedVisit })
+  const card = app.mount({}).$.setupState
+  t.after(() => app.unmount())
+  assert.equal(card.visitLabel, "Visit 2")
+  assert.equal(card.service, "Deep AC cleaning")
+  assert.equal(card.specs, "Units: 2 units")
+  assert.equal(card.quantity, 2)
+  assert.equal(card.scope, "Indoor units and filters")
+  assert.equal(card.notice, "Keep the indoor units clear.")
+  assert.equal(card.contents, "AC inspection and deep cleaning.")
+
+  renderedVisit.quantity = 1
+  renderedVisit.packageDetail = {
+    packageItems: [
+      { spuNameI18n: { en: "Deep AC cleaning" }, supplierName: "Another supplier" },
+      { spuNameI18n: { en: "Deep AC cleaning" } },
+      { spuNameI18n: {}, supplierName: "Unnamed item supplier" },
+    ],
+  }
+  assert.equal(card.quantity, null)
+  assert.equal(card.notice, "")
+  assert.equal(card.contents, "")
+  assert.deepEqual(clone(card.includedServices), ["Deep AC cleaning"])
 })
 
 test("cancellation wins over labels and all service states map deliberately", async (t) => {
@@ -433,17 +530,20 @@ test("initial and paid add-on group headings resolve at runtime with localized f
   assert.equal(state.groupTitle(localized), "加购服务")
 })
 
-test("H5 order list and detail show the supplier settlement instead of the quote", async (t) => {
-  const row = orderRow({ orderType: 1, supplierSettlementAmount: 70, settlementAmount: 70, quoteAmount: 120 })
+test("employee-only H5 list and detail have no price bindings even if the payload includes amounts", async (t) => {
+  const row = orderRow({ orderType: 1, supplierSettlementAmount: 70, settlementAmount: 70, quoteAmount: 120,
+    settlementItems: [{ name: "Home Size", amount: 70 }] })
   const { state } = await harness(t, {
     list: async () => ({ data: { list: [row], total: 1 } }),
     detail: async () => ({ data: row }),
   })
   await state.loadOrders()
-  assert.equal(state.money(state.orderEarning(state.orders[0])), "70.00")
+  assert.equal(state.orders[0].supplierSettlementAmount, 70)
   await state.openDetail(state.orders[0])
   assert.equal(state.detailReady, true)
-  assert.equal(state.money(state.orderEarning(state.order)), "70.00")
+  assert.equal(state.order.settlementItems[0].amount, 70)
+  assert.doesNotMatch(descriptor.template.content, /AED|Earning|quotePrice|quoteAmount|quotedAmount|settlement|supplierOrders\.price/i)
+  assert.match(read("src/modules/admin/pages/supplier-management/mobile/index.vue"), /<SupplierStaffOrders v-if="section === 'orders' && staffOrdersOnly"/)
 })
 
 test("only positive safe integer order and fulfilment ids reach APIs", async (t) => {

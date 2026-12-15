@@ -119,7 +119,6 @@
               </span>
             </button>
             <div class="staff-card__actions">
-              <span class="staff-card__price"><small>{{ t('admin.supplierOrders.price') }}</small><strong><small v-if="money(orderEarning(row)) !== '—'">AED</small> {{ money(orderEarning(row)) }}</strong></span>
               <div>
                 <a v-if="navigateUrl(row)" class="staff-nav staff-nav--icon" :href="navigateUrl(row)" target="_blank" rel="noopener noreferrer" :aria-label="t('admin.supplierOrders.navigateGoogle')" :title="t('admin.supplierOrders.navigateGoogle')">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 3-6 18-4-8-8-4 18-6Z" /></svg>
@@ -165,10 +164,12 @@
         <section class="staff-detail__hero">
           <div class="staff-detail__hero-top"><span>{{ orderKindLabel(order) || t('admin.supplierOrders.assignedOrder') }}</span><em class="staff-status" :class="statusClass(order)">{{ statusText(order) }}</em></div>
           <h1>{{ serviceTitle(order) }}</h1>
-          <p v-if="packageOrderTitle(order) || packageVisitText(order)" class="staff-detail__package">
+          <p v-if="packageOrderTitle(order) || (!activePackageVisit && packageVisitText(order))" class="staff-detail__package">
             <template v-if="packageOrderTitle(order)">{{ packageOrderTitle(order) }}</template>
-            <template v-if="packageOrderTitle(order) && packageVisitText(order)"> · </template>
-            {{ packageVisitText(order) }}
+            <template v-if="!activePackageVisit && packageVisitText(order)">
+              <template v-if="packageOrderTitle(order)"> · </template>
+              {{ packageVisitText(order) }}
+            </template>
           </p>
           <p class="staff-detail__no">{{ order?.orderNo || '—' }}</p>
           <p v-if="cancelled(order)" class="staff-notice staff-notice--cancelled">{{ order?.cancelReason ? t('admin.supplierOrders.cancelReason', { reason: order.cancelReason }) : t('admin.supplierOrders.orderCancelled') }}</p>
@@ -176,6 +177,8 @@
           <p v-else-if="visitNoticeText(order, true)" class="staff-notice" :class="{ 'staff-notice--cancelled': supplierVisitNotice(order, true).kind === 'cancel' }">{{ visitNoticeText(order, true) }}</p>
         </section>
 
+        <SupplierPackageVisitSummary v-if="activePackageVisit" ref="packageVisitSummary" class="staff-detail__visit-summary" :visit="order" />
+        <PackageVisitCounts v-if="supplierOrderKind(order) === 'package'" :view="order.packageDetail" />
         <div class="staff-detail__grid">
           <section class="staff-section staff-section--schedule">
             <div class="staff-section__heading"><span class="staff-section__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="3" /><path d="M8 3v4M16 3v4M4 11h16" /></svg></span><h2>{{ t('admin.supplierOrders.scheduleBlock') }}</h2></div>
@@ -210,16 +213,14 @@
                   <strong>{{ serviceTitle(sku) }}</strong>
                   <p v-if="specText(sku) !== '—'">{{ specText(sku) }}</p>
                   <p v-if="sku.supplierFulfillRemark" class="staff-sku-note">{{ t('admin.supplierOrders.fulfillRemarkLine', { remark: sku.supplierFulfillRemark }) }}</p>
-                  <dl>
-                    <div v-if="sku.quantity != null"><dt>{{ t('admin.supplierOrders.quantity') }}</dt><dd>{{ sku.quantity }}</dd></div>
-                    <div v-if="lineEarning(sku) != null"><dt>{{ t('admin.supplierOrders.quotedAmount') }}</dt><dd>AED {{ money(lineEarning(sku)) }}</dd></div>
+                  <dl v-if="sku.quantity != null">
+                    <div><dt>{{ t('admin.supplierOrders.quantity') }}</dt><dd>{{ sku.quantity }}</dd></div>
                   </dl>
                 </article>
                 <ul v-if="group.attaches.length" class="staff-attaches">
                   <li v-for="item in group.attaches" :key="item.id">
                     <p><strong>{{ attachLabel(item) }}</strong></p>
                     <span>{{ attachQuantity(item) }}</span>
-                    <em v-if="attachEarning(item) != null">{{ t('admin.supplierOrders.quotedAmount') }} AED {{ money(attachEarning(item)) }}</em>
                   </li>
                 </ul>
               </section>
@@ -233,7 +234,6 @@
                 <div v-if="fulfillRemarks(order).length"><dt>{{ t('admin.supplierOrders.fulfillRemark') }}</dt><dd>{{ fulfillRemarks(order).join(String(locale).startsWith('en') ? '; ' : '；') }}</dd></div>
                 <div><dt>{{ t('admin.supplierOrders.addons') }}</dt><dd>{{ addonText(order) }}</dd></div>
               </template>
-              <div class="staff-facts__price"><dt>{{ t('admin.supplierOrders.price') }}</dt><dd><small v-if="money(orderEarning(order)) !== '—'">AED</small> {{ money(orderEarning(order)) }}</dd></div>
             </dl>
           </section>
 
@@ -241,11 +241,11 @@
             <div class="staff-section__heading"><span class="staff-section__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-3 2c2 3 3 4 5 5l2-3 5 2v4c-8 2-17-7-15-15Z" /></svg></span><h2>{{ t('admin.supplierOrders.contactBlock') }}</h2></div>
             <dl class="staff-facts">
               <div><dt>{{ t('admin.supplierOrders.phones') }}</dt><dd>{{ phones(order).join(' · ') || '—' }}</dd></div>
-              <div v-if="order?.customerPhoneTail"><dt>{{ t('admin.supplierOrders.customerTail') }}</dt><dd>{{ order.customerPhoneTail }}</dd></div>
+              <div v-if="customerPhone"><dt>{{ t('admin.supplierOrders.customerPhone') }}</dt><dd><a :href="'tel:' + customerPhone">{{ customerPhone }}</a></dd></div>
+              <div v-else-if="customerPhoneTail"><dt>{{ t('admin.supplierOrders.customerTail') }}</dt><dd>{{ customerPhoneTail }}</dd></div>
               <div><dt>{{ t('admin.supplierOrders.customerRemark') }}</dt><dd>{{ order?.remark || '—' }}</dd></div>
               <div v-if="order?.additionalNotes"><dt>{{ t('admin.supplierOrders.additionalNotes') }}</dt><dd>{{ order.additionalNotes }}</dd></div>
             </dl>
-            <p class="staff-section__hint">{{ t('admin.supplierOrders.contactHint') }}</p>
           </section>
 
           <section class="staff-section">
@@ -357,10 +357,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import SupplierRescheduleNotice from '@/modules/admin/components/SupplierRescheduleNotice.vue'
+import SupplierPackageVisitSummary from '@/modules/admin/components/SupplierPackageVisitSummary.vue'
+import PackageVisitCounts from '@/modules/admin/components/PackageVisitCounts.vue'
 import CompletionEvidenceEditor from '@/modules/admin/components/CompletionEvidenceEditor.vue'
 import { completionEvidencePayload, emptyCompletionEvidenceGroup, type CompletionEvidenceGroup } from '@/modules/admin/utils/completion-evidence'
 import CompletionEvidenceGallery from '@/modules/admin/components/CompletionEvidenceGallery.vue'
@@ -377,7 +379,7 @@ import {
   uploadFile,
 } from '@/modules/admin/api/supplierWorkbench'
 import { pickI18nText } from '@/modules/admin/utils/i18n'
-import { materialHourServiceHours, materialHourStaffCount, packageVisitProgress, schedulePinKind, supplierAttachEarning, supplierFulfillRemarks, supplierLineEarning, supplierMineCounts, supplierOrderEarning, supplierOrderGroups, supplierOrderKind, supplierScheduleNotices, supplierSpecSummary, supplierVisitNotice } from '@/modules/admin/utils/supplier-mine'
+import { activeSupplierPackageVisit, materialHourServiceHours, materialHourStaffCount, packageVisitProgress, schedulePinKind, supplierCustomerPhone, supplierCustomerPhoneTail, supplierFulfillRemarks, supplierMineCounts, supplierOrderGroups, supplierOrderKind, supplierScheduleNotices, supplierSpecSummary, supplierVisitNotice } from '@/modules/admin/utils/supplier-mine'
 import { googleNavigateUrl } from '@/modules/admin/utils/supplierMap'
 import { serviceDayRelation } from '@/modules/admin/utils/serviceDay'
 
@@ -396,6 +398,8 @@ const loading = ref(false)
 const failed = ref(false)
 const orders = ref<any[]>([])
 const order = ref<any>(null)
+const activePackageVisit = computed(() => activeSupplierPackageVisit(order.value))
+const packageVisitSummary = ref<InstanceType<typeof SupplierPackageVisitSummary> | null>(null)
 const visitRescheduled = computed(() => supplierVisitNotice(order.value, true).kind === 'reschedule')
 const detailOpen = ref(false)
 const detailLoading = ref(false)
@@ -474,6 +478,9 @@ const sameVisit = (left: VisitIds | null, right: VisitIds | null) => !!left && !
   && left.orderId === right.orderId && left.fulfillmentId === right.fulfillmentId
 const detailReady = computed(() => detailOpen.value && !detailLoading.value && !detailFailed.value
   && !!order.value && validIds(idsOf(order.value)))
+const contactVisit = computed(() => detailReady.value && !action.saving ? order.value : null)
+const customerPhone = computed(() => supplierCustomerPhone(contactVisit.value))
+const customerPhoneTail = computed(() => supplierCustomerPhoneTail(contactVisit.value))
 const visitKey = (row: any) => {
   const ids = idsOf(row)
   return `${ids.orderId}-${ids.fulfillmentId || ''}-${row?.serviceDate || ''}-${row?.serviceTime || ''}`
@@ -518,9 +525,6 @@ const assignedStaffText = (row: any) => {
 }
 const specText = (row: any) =>
   supplierSpecSummary(row, (i18n, plain) => localized(i18n, plain)) || '—'
-const lineEarning = (row: any) => supplierLineEarning(row)
-const attachEarning = (row: any) => supplierAttachEarning(row)
-const orderEarning = (row: any) => supplierOrderEarning(row)
 const fulfillRemarks = (row: any) => supplierFulfillRemarks(row)
 const orderGroups = (row: any) => supplierOrderGroups(row)
 const groupTitle = (group: { source?: string; sourceI18n?: unknown }) =>
@@ -623,11 +627,6 @@ const placeText = (row: any) => [row?.serviceAddress, row?.building, row?.roomNo
   .join(', ') || '—'
 const phones = (row: any) => (Array.isArray(row?.contactPhones) ? row.contactPhones : [])
   .map((phone: unknown) => String(phone || '').trim()).filter(Boolean)
-const money = (value: unknown) => {
-  if (value == null || value === '') return '—'
-  const amount = Number(value)
-  return Number.isFinite(amount) ? amount.toFixed(2) : '—'
-}
 const hoursText = (value: unknown) => {
   const hours = Number(value)
   if (!Number.isFinite(hours)) return '—'
@@ -860,12 +859,17 @@ const closeDetail = () => {
   order.value = null
   loadOrders()
 }
-const refreshAfterAction = async (ids: VisitIds) => {
+const refreshAfterAction = async (ids: VisitIds, revealPackage = false) => {
   if (disposed) return
-  await Promise.all([
-    loadOrders(),
-    detailOpen.value && sameVisit(detailTarget.value, ids) ? fetchDetail(ids) : Promise.resolve(),
-  ])
+  const list = loadOrders()
+  if (detailOpen.value && sameVisit(detailTarget.value, ids)) {
+    await fetchDetail(ids)
+    if (revealPackage && activePackageVisit.value && !disposed && sameVisit(detailTarget.value, ids)) {
+      await nextTick()
+      packageVisitSummary.value?.reveal()
+    }
+  }
+  await list
 }
 const reject = async (row: any) => {
   if (actionBusy.value || action.open || !canAct(row, 0)) return
@@ -921,7 +925,7 @@ const accept = async (row: any) => {
     await supplierAccept(ids)
     if (disposed) return
     ElMessage.success(t('admin.supplierOrders.acceptSaved'))
-    await refreshAfterAction(ids)
+    await refreshAfterAction(ids, true)
   } catch (error: any) {
     if (!disposed) ElMessage.error(error?.message || t('admin.supplierOrders.actionFailed'))
   } finally {
@@ -1148,12 +1152,8 @@ onBeforeUnmount(() => {
 .staff-card__place { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; color: #6a7a8b; font-size: 11px; line-height: 1.55; }
 .staff-card__place svg { width: 15px; height: 15px; margin-top: 1px; color: #8e9cab; }
 .staff-card__place > span { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.staff-card__actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 17px; border-top: 1px solid #edf0f4; }
+.staff-card__actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px 17px; border-top: 1px solid #edf0f4; }
 .staff-card__actions > div { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.staff-card__price { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.staff-card__price > small { color: #939eab; font-size: 10px; }
-.staff-card__price strong { color: var(--staff-ink); font-size: 16px; font-weight: 750; font-variant-numeric: tabular-nums; }
-.staff-card__price strong small { font-size: 9px; font-weight: 600; }
 .staff-card__detail { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 9px; background: var(--staff-ink); color: white; font-size: 11px; font-weight: 650; }
 .staff-card__detail svg { width: 13px; height: 13px; }
 .staff-nav { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border: 1px solid #d9e1e9; border-radius: 10px; background: white; color: #314d67; font-size: 12px; font-weight: 650; line-height: 1.35; text-align: center; text-decoration: none; }
@@ -1194,6 +1194,7 @@ onBeforeUnmount(() => {
 .staff-detail__hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #8a96a3; font-size: 10px; letter-spacing: .02em; }
 .staff-detail h1 { margin: 14px 0 7px; color: var(--staff-ink); font-size: 25px; line-height: 1.35; font-weight: 750; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .staff-detail__no { margin: 0; color: #8a96a3; font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.staff-detail__visit-summary { margin-block-start: 14px; scroll-margin-block-start: 70px; }
 .staff-detail__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; margin-top: 14px; }
 .staff-section { min-width: 0; padding: 22px; border: 1px solid var(--staff-line); border-radius: 16px; background: white; }
 .staff-section__heading { display: flex; align-items: center; gap: 9px; margin-bottom: 17px; }
@@ -1234,14 +1235,11 @@ onBeforeUnmount(() => {
 .staff-attaches p { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 0; }
 .staff-attaches strong { color: #24384c; font-size: 13px; }
 .staff-attaches small { color: #8d5a32; font-size: 11px; font-weight: 750; }
-.staff-attaches span, .staff-attaches em { color: #64748b; font-size: 12px; font-style: normal; }
+.staff-attaches span { color: #64748b; font-size: 12px; font-style: normal; }
 .staff-facts { display: grid; gap: 16px; margin: 0; }
 .staff-facts > div { display: grid; gap: 5px; }
 .staff-facts dt { color: #93a0ad; font-size: 11px; }
 .staff-facts dd { margin: 0; color: #425a70; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-.staff-facts__price { grid-template-columns: 1fr auto; align-items: baseline; padding-top: 15px; border-top: 1px solid #edf1f4; }
-.staff-facts__price dd { color: var(--staff-ink); font-size: 23px; line-height: 1; font-weight: 750; font-variant-numeric: tabular-nums; }
-.staff-facts__price dd small { font-size: 10px; font-weight: 600; }
 .staff-section__hint { margin: 17px 0 0; color: #94a0ad; font-size: 10px; line-height: 1.65; }
 .staff-progress { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .staff-progress li { position: relative; display: flex; align-items: center; gap: 12px; min-height: 40px; color: #a1acb7; font-size: 12px; }
@@ -1348,7 +1346,7 @@ onBeforeUnmount(() => {
 .supplier-mobile-workspace .staff-orders__search input { font-size: 16px; }
 .supplier-mobile-workspace .staff-orders__search button { min-height: 44px; font-size: 13px; }
 .supplier-mobile-workspace .staff-card { border-radius: 16px; box-shadow: none; }
-.supplier-mobile-workspace .staff-card__no, .supplier-mobile-workspace .staff-card__spec, .supplier-mobile-workspace .staff-card__price > small { color: #64748b; }
+.supplier-mobile-workspace .staff-card__no, .supplier-mobile-workspace .staff-card__spec { color: #64748b; }
 .supplier-mobile-workspace .staff-card__spec, .supplier-mobile-workspace .staff-card__place { font-size: 12px; }
 .supplier-mobile-workspace .staff-card__schedule { background: #f4f7fa; }
 .supplier-mobile-workspace .staff-card__detail { min-height: 44px; padding-inline: 12px; border-radius: 10px; font-size: 12px; }
@@ -1361,7 +1359,7 @@ onBeforeUnmount(() => {
 .supplier-mobile-workspace .staff-detail__hero, .supplier-mobile-workspace .staff-section { padding: 18px; border-radius: 16px; }
 .supplier-mobile-workspace .staff-detail h1 { font-size: 24px; font-weight: 700; line-height: 1.3; }
 .supplier-mobile-workspace .staff-detail__no, .supplier-mobile-workspace .staff-facts dt, .supplier-mobile-workspace .staff-location span, .supplier-mobile-workspace .staff-section__hint { color: #64748b; }
-.supplier-mobile-workspace .staff-detail__foot { bottom: 0; width: 100%; max-width: 820px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border: 0; border-top: 1px solid #e4e9ef; border-radius: 0; background: #fff; box-shadow: 0 -4px 16px #102b4406; }
+.supplier-mobile-workspace .staff-detail__foot { bottom: var(--supplier-mobile-nav-height, 0px); width: 100%; max-width: 820px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border: 0; border-top: 1px solid #e4e9ef; border-radius: 0; background: #fff; box-shadow: 0 -4px 16px #102b4406; }
 @media (max-width: 360px) {
   .supplier-mobile-workspace .staff-orders__list { padding-inline: 12px; }
   .supplier-mobile-workspace .staff-detail { padding-inline: 12px; }

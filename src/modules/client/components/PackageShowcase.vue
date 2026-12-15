@@ -125,8 +125,11 @@
                 <div class="package-card__copy">
                   <span class="package-card__eyebrow">{{ card.badge }}</span>
                   <h3 dir="auto">{{ card.title }}</h3>
-                  <p class="package-card__meta">
-                    <template v-if="card.visitCount">{{ t('client.home.packages.cardVisits', card.visitCount) }}</template><template v-if="card.visitCount && card.validDays">, </template><template v-if="card.validDays">{{ t('client.home.packages.validDays', { days: card.validDays }) }}</template>
+                  <p v-if="card.visitCount" class="package-card__meta">
+                    {{ t('client.home.packages.cardVisits', card.visitCount) }}
+                  </p>
+                  <p v-if="card.validDays" class="package-card__validity">
+                    {{ t('client.home.packages.validDays', { days: card.validDays }) }}
                   </p>
                 </div>
                 <div class="package-card__foot">
@@ -199,7 +202,7 @@ import {
   type PackageCatalogItem,
 } from '@/modules/client/api'
 import { bizTagLabels } from '@/modules/client/utils/biz-tag'
-import { packageVisitCount } from '@/modules/client/utils/package-visits'
+import { packageVisitCount, positiveVisitCount } from '@/modules/client/utils/package-visits'
 withDefaults(defineProps<{ mode?: 'home' | 'page'; platform?: 'client' | 'h5' }>(), {
   mode: 'home',
   platform: 'client',
@@ -356,16 +359,16 @@ const toCard = (item: PackageCatalogCard, categoryName: string, bestSaving: numb
   const saved = Math.max(0, amount(item.displaySavedPrice) ?? (original != null ? original - sale : 0))
   const bound = boundServices(item)
   const bundle = bound.length > 1
-  // The catalog lists distinct services and sums their redemptions. If each
-  // service has exactly one redemption, all are booked on the first visit.
-  const combinedVisit = bundle && amount(item.redeemTimes) === bound.length
+  const sharedVisits = positiveVisitCount(item.visitNumber)
+  // Only legacy catalogs report the sum of distinct service redemptions.
+  const combinedVisit = !sharedVisits && bundle && amount(item.redeemTimes) === bound.length
     && bound.every(({ key }) => key.startsWith('spu:'))
     && packageVisitCount({ items: item.items }) <= 1
     && packageVisitCount({ packageName: item.packageName, nameI18n: item.nameI18n }) <= 1
   const visits = combinedVisit ? 1 : packageVisitCount(item)
   const cover = imageUrls(item.imageUrls)[0] || ''
   const services = bound.map(({ key, name, redeemTimes }) => {
-    const count = redeemTimes || (!bundle ? visits : 0)
+    const count = sharedVisits || redeemTimes || (!bundle ? visits : 0)
     if (count > 1) return { key, name, detail: t('client.home.packages.cardVisits', { count }) }
     if (count === 1 && visits > 1) return { key, name, detail: t('client.home.packages.serviceFirstVisit') }
     return { key, name, detail: t('client.home.packages.serviceIncluded') }
@@ -992,10 +995,26 @@ onMounted(async () => {
 }
 
 .package-card__meta {
-  block-size: 3em;
+  block-size: auto;
   color: var(--card-muted);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.package-card__validity {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid #e4c48a;
+  border-radius: 8px;
+  background: #fff1d6;
+  color: #8a4b12;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
 }
 
 .package-card__services {

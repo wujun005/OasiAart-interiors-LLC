@@ -1,10 +1,14 @@
-import { computed, onMounted, onScopeDispose, ref, watch, type Ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { createTabbySession, getTabbyAvailability, getTabbyStatus, type TabbyResult, type TabbySurface } from '@/modules/client/api/tabby'
-import { approvedTabbyCheckoutUrl, matchesTabbyTotal } from '@/modules/client/utils/tabby-checkout'
+import { TABBY_CHECKOUT_ENABLED, approvedTabbyCheckoutUrl, matchesTabbyTotal } from '@/modules/client/utils/tabby-checkout'
 import { getStoredAuthSnapshot } from '@/utils/auth-state'
 
 export type TabbyFeedback = 'pending' | 'rejected' | 'expired' | 'not_started' | 'unverified' | 'unavailable' | 'amount_changed'
+
+export const TabbyPaymentOptions = TABBY_CHECKOUT_ENABLED
+  ? defineAsyncComponent(() => import('@/modules/client/components/TabbyPaymentOptions.vue'))
+  : null
 
 export function useTabbyCheckout(
   orderId: Readonly<Ref<number | null>>,
@@ -23,6 +27,18 @@ export function useTabbyCheckout(
   const returned = computed(() => route.query.tabbyReturn === '1')
   const blocked = computed(() => active.value || (returned.value && !context.value))
   const ordersRoute = surface === 'h5' ? 'h5-orders' : 'order-list'
+  const state = { selected, available, active, checking, feedback, resumeUrl, returned, blocked, ordersRoute }
+
+  if (!TABBY_CHECKOUT_ENABLED) {
+    // An old return link is not evidence of payment. Show server-backed orders
+    // without restoring the browser session or starting another payment.
+    watch(returned, (isReturn) => {
+      if (isReturn) void router.replace({ name: ordersRoute })
+    }, { immediate: true })
+    const skip = async () => {}
+    return { ...state, initialize: skip, start: skip, checkStatus: skip, resume: skip, refreshAvailability: skip }
+  }
+
   let generation = 0
   let availabilitySequence = 0
   let resumePayment: TabbyResult | null = null
@@ -203,5 +219,5 @@ export function useTabbyCheckout(
     window.removeEventListener('focus', refreshAccount)
   })
 
-  return { selected, available, active, checking, feedback, resumeUrl, returned, blocked, ordersRoute, initialize, start, checkStatus, resume, refreshAvailability }
+  return { ...state, initialize, start, checkStatus, resume, refreshAvailability }
 }

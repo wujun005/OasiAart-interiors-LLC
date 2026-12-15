@@ -357,7 +357,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { bizTagLabels } from '@/modules/client/utils/biz-tag'
 import { toPlainText as plainText } from '@/modules/client/utils/plain-text'
 import { findSharedSpecs, getSharedSpecGroups, resolveSharedSpecs, type SkuChoice, type SpecItem } from '@/modules/client/utils/package-shared-specs'
-import { packageVisitCount } from '@/modules/client/utils/package-visits'
+import { packageVisitCount, positiveVisitCount } from '@/modules/client/utils/package-visits'
 import { hydratePackageSpecIds } from '@/modules/client/utils/package-spec-identity'
 import { isOfferedFlag } from '@/modules/client/utils/sku-availability'
 import { pickContentText } from '@/modules/client/locales/supported'
@@ -371,7 +371,7 @@ import PackageDetailMobile, { type PackageBookingMode } from '@/modules/h5/compo
 import PackageContentPreview from '@/modules/client/components/PackageContentPreview.vue'
 import PackageSharedSpecs from '@/modules/client/components/PackageSharedSpecs.vue'
 import { getStoredAuthSnapshot, clearStoredAuthState } from '@/utils/auth-state'
-import { trackAddToCart, trackViewContent } from '@/modules/client/utils/metaPixel'
+import { trackViewContent } from '@/modules/client/utils/metaPixel'
 
 const props = withDefaults(defineProps<{
   platform?: 'client' | 'h5'
@@ -382,7 +382,7 @@ const props = withDefaults(defineProps<{
 const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n({ useScope: 'global' })
-const { addPackage, cartCount } = useCart({ initialize: false })
+const { cartCount } = useCart({ initialize: false })
 const detail = ref<PackageCatalogCard | null>(null)
 const detailPackageId = ref('')
 const loading = ref(false)
@@ -643,6 +643,7 @@ const view = computed(() => {
   const saved = quote?.savedPrice ?? 0
   const campaign = quote?.campaign
   const visits = packageVisitCount(card)
+  const sharedVisits = positiveVisitCount(card.visitNumber)
   const name = plainText(pickRaw(card.nameI18n, card.packageName || ''))
   return {
     title: name,
@@ -697,7 +698,7 @@ const view = computed(() => {
         spuId: item.spuId != null && String(item.spuId) !== '' ? String(item.spuId) : '',
         name: plainText(pickRaw(item.spuNameI18n)) || t('client.orderList.unknownService'),
         spec: specLabel(item.specI18n),
-        times: t('client.home.packages.itemTimes', Number(item.redeemTimes || 0)),
+        times: t('client.home.packages.itemTimes', sharedVisits || Number(item.redeemTimes || 0)),
         choices,
         options: choices.map((choice) => ({ id: choice.id, label: choice.label })),
         groups,
@@ -863,18 +864,28 @@ const addToCart = async () => {
   const selections = packageSelections()
   if (!(await ensureLogin('cart'))) return
   if (busy.value || !priceReady.value || signature !== priceSignature.value || !view.value || String(route.params.id || '').trim() !== packageId) return
+  const selectedPackage = view.value
+  const titleI18n = Object.fromEntries(
+    Object.entries(detail.value?.nameI18n || {})
+      .map(([language, title]) => [language, plainText(title)]),
+  )
   adding.value = true
   try {
-    await addPackage(packageId, selections)
-    if (String(route.params.id || '').trim() !== packageId) return
-    trackAddToCart({
-      contentId: packageId,
-      contentName: view.value?.title,
-      contentType: 'product_group',
-      value: view.value?.saleAmount,
+    await router.push({
+      name: routeNames.value.orderConfirm,
+      query: {
+        mode: 'cart-package',
+        packageId,
+        packageSelections: JSON.stringify(selections),
+        title: selectedPackage.title,
+        titleI18n: JSON.stringify(titleI18n),
+        specSummary: locale.value.startsWith('ar') ? 'اختر موعد الزيارة الأولى' : locale.value === 'zh' ? '请选择首次上门时间' : 'Choose the first visit time',
+        imageUrls: JSON.stringify(selectedPackage.images),
+        subtotal: String(selectedPackage.saleAmount),
+        tax: String(summaryVat.value),
+        total: String(summaryTotal.value),
+      },
     })
-    ElMessage.success(t('client.home.packages.added'))
-    await router.push({ name: routeNames.value.cart })
   } catch (error: any) {
     ElMessage.error(error?.message || t('client.home.packages.addFailed'))
   } finally {

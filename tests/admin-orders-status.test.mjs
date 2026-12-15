@@ -114,7 +114,7 @@ async function harness(t, options = {}) {
     },
     assignFulfillableSupplier: async (payload) => {
       calls.assigns.push(clone(payload))
-      return true
+      return controls.update(payload)
     },
     fulfillableSuppliers: async () => ({ data: [] }),
     querySuppliers: async (params) => {
@@ -154,7 +154,9 @@ async function harness(t, options = {}) {
       if (name === "vue-i18n")
         return { useI18n: () => ({ t: translate, locale }) }
       if (name === "vue-router")
-        return { useRoute: () => route }
+        return { useRoute: () => route, useRouter: () => ({
+          replace: ({ query }) => { route.query = query },
+        }) }
       if (name === "element-plus")
         return {
           ElMessage: Object.fromEntries(
@@ -163,7 +165,10 @@ async function harness(t, options = {}) {
               (message) => calls.messages.push({ type, message }),
             ]),
           ),
-          ElMessageBox: { confirm: (...args) => controls.confirm(...args) },
+          ElMessageBox: {
+            confirm: (...args) => controls.confirm(...args),
+            alert: async (message) => calls.messages.push({ type: "alert", message }),
+          },
         }
       if (name === "@/modules/admin/api/order") return api
       if (name === "@/modules/admin/utils/menuPermission") return { canAction: options.canAction ?? (() => true) }
@@ -180,6 +185,7 @@ async function harness(t, options = {}) {
       if (name === "@/modules/admin/utils/supplier-mine") return supplierMine
       if (name === "@/modules/admin/utils/completion-evidence") return completionEvidence
       if (name === "@/modules/admin/components/CompletionEvidenceGallery.vue") return { default: {} }
+      if (name === "@/modules/admin/components/PackageVisitCounts.vue") return { default: {} }
       throw new Error(`未允许的依赖：${name}`)
     },
   })
@@ -416,6 +422,7 @@ for (const status of [2, 3, 5]) {
     assert.deepEqual(calls.details, [10])
     assert.deepEqual(calls.queries, [])
     assert.deepEqual(calls.updates, [])
+    assert.deepEqual(calls.assigns, [])
   })
 }
 
@@ -447,6 +454,7 @@ test("供应商详情失败保留名称并显示错误，重新打开可以恢�
   assert.equal(state.supplierViewError, "")
   assert.equal(state.supplierViewInfo.contactInfo, "Recovered contact")
   assert.deepEqual(calls.updates, [])
+  assert.deepEqual(calls.assigns, [])
 })
 
 test("快速切换供应商时，较旧响应不能覆盖当前查看内容", async (t) => {
@@ -495,10 +503,8 @@ test("其他状态保留分配及管理入口，支持分配与解除分配", as
   await state.openAssignDialog(row(1, { supplierId: 10 }))
   state.assignForm.supplierId = null
   await state.submitSupplierAssignment()
-  assert.deepEqual(calls.updates, [
-    { orderId: 100, supplierIds: [10] },
-    { orderId: 100, supplierIds: [] },
-  ])
+  assert.deepEqual(calls.assigns, [{ orderId: 100, supplierId: 10, supplierIds: [10] }])
+  assert.deepEqual(calls.updates, [{ orderId: 100, supplierIds: [] }])
 })
 
 test("批量选择包含只读订单时整体阻止分配，不偷偷跳过订单", async (t) => {
@@ -511,6 +517,7 @@ test("批量选择包含只读订单时整体阻止分配，不偷偷跳过订�
   assert.equal(calls.messages.length, 3)
   assert.deepEqual(calls.queries, [])
   assert.deepEqual(calls.updates, [])
+  assert.deepEqual(calls.assigns, [])
 })
 
 test("可编辑订单的批量分配保持原有行为", async (t) => {
@@ -519,9 +526,10 @@ test("可编辑订单的批量分配保持原有行为", async (t) => {
   await state.openBulkAssignDialog()
   state.assignForm.supplierId = 10
   await state.submitSupplierAssignment()
-  assert.deepEqual(calls.updates, [
-    { orderId: 100, supplierIds: [10] },
-    { orderId: 200, supplierIds: [10] },
+  assert.deepEqual(calls.updates, [])
+  assert.deepEqual(calls.assigns, [
+    { orderId: 100, supplierId: 10, supplierIds: [10] },
+    { orderId: 200, supplierId: 10, supplierIds: [10] },
   ])
 })
 
@@ -533,12 +541,14 @@ test("分配弹窗打开后状态改变，单个和批量提交均重新检查",
   state.orders[0].orderStatusCode = 2
   await state.submitSupplierAssignment()
   assert.deepEqual(calls.updates, [])
+  assert.deepEqual(calls.assigns, [])
   state.orders = [row(1)]
   state.selectedRows = state.orders
   await state.openBulkAssignDialog()
   state.orders = [row(5)]
   await state.submitSupplierAssignment()
   assert.deepEqual(calls.updates, [])
+  assert.deepEqual(calls.assigns, [])
 })
 
 test("接口成功后颜色与供应商入口同步响应订单状态变化", async (t) => {
@@ -563,16 +573,18 @@ test("提交期间不能重复分配，失败后仍可重试", async (t) => {
   const pending = deferred()
   controls.update = () => pending.promise
   await state.openAssignDialog(row(1))
+  state.assignForm.supplierId = 10
   const submit = state.submitSupplierAssignment()
   await state.submitSupplierAssignment()
-  assert.equal(calls.updates.length, 1)
+  assert.equal(calls.assigns.length, 1)
   pending.reject(new Error("模拟提交失败"))
   await submit
+  assert.deepEqual(calls.messages.at(-1), { type: "alert", message: "模拟提交失败" })
   assert.equal(state.assignDialogVisible, true)
   assert.equal(state.assignSubmitting, false)
   controls.update = async () => true
   await state.submitSupplierAssignment()
-  assert.equal(calls.updates.length, 2)
+  assert.equal(calls.assigns.length, 2)
   assert.equal(state.assignDialogVisible, false)
 })
 
@@ -586,10 +598,11 @@ for (const routeName of ["admin-orders", "admin-orders-h5"]) {
     await state.openAssignDialog(order)
     state.assignForm.supplierId = "10"
     await state.submitSupplierAssignment()
-    assert.deepEqual(calls.updates, [{ orderId: 100, supplierIds: [10] }])
+    assert.deepEqual(calls.assigns, [{ orderId: 100, supplierId: 10, supplierIds: [10] }])
+    assert.deepEqual(calls.updates, [])
     assert.deepEqual(calls.dispatches, [])
     assert.deepEqual(calls.orderDetails, [])
-    assert.equal(Object.hasOwn(calls.updates[0], "fulfillmentId"), false)
+    assert.equal(Object.hasOwn(calls.assigns[0], "fulfillmentId"), false)
   })
 }
 
@@ -615,6 +628,7 @@ test("非法供应商ID不会提交，空字符串明确解除整单分配", asy
     state.assignForm.supplierId = supplierId
     await state.submitSupplierAssignment()
     assert.deepEqual(calls.updates, [])
+    assert.deepEqual(calls.assigns, [])
     assert.equal(state.assignDialogVisible, true)
   }
   state.assignForm.supplierId = ""
@@ -676,7 +690,7 @@ test("保存整单分配期间不能重入或切换为另一订单和批量弹�
   assert.equal(state.assignForm.orderId, 100)
   assert.equal(state.bulkAssignMode, false)
   assert.equal(calls.queries.length, queryCount)
-  assert.deepEqual(calls.updates, [{ orderId: 100, supplierIds: [10] }])
+  assert.deepEqual(calls.assigns, [{ orderId: 100, supplierId: 10, supplierIds: [10] }])
   saving.resolve(true)
   await pending
   assert.equal(state.assignDialogVisible, false)
@@ -703,6 +717,7 @@ test("历史多供应商不默认选择首家，必须经真实选择事件或�
       locale.value = language
       await state.submitSupplierAssignment()
       assert.deepEqual(calls.updates, [])
+      assert.deepEqual(calls.assigns, [])
       assert.equal(calls.messages.at(-1).message, translate("admin.orders.form.singleSupplierRequired"))
     }
     const template = compileTemplate({ source: selectors[index].loc.source, filename: "assignment-select.vue", id: "legacy-choice" })
@@ -714,7 +729,7 @@ test("历史多供应商不默认选择首家，必须经真实选择事件或�
     selector.props.onChange(20)
     assert.equal(state.assignRequiresSupplierChoice, false)
     await state.submitSupplierAssignment()
-    assert.deepEqual(calls.updates, [{ orderId: 100, supplierIds: [20] }])
+    assert.deepEqual(calls.assigns, [{ orderId: 100, supplierId: 20, supplierIds: [20] }])
 
     await state.openAssignDialog(legacy)
     state.clearLegacySupplierAssignment()
@@ -783,7 +798,7 @@ test("批量分配的当前详情订单失败时不重新加载或改写它的�
   await state.openBulkAssignDialog()
   state.assignForm.supplierId = 20
   await state.submitSupplierAssignment()
-  assert.deepEqual(calls.updates, [{ orderId: 100, supplierIds: [20] }, { orderId: 200, supplierIds: [20] }])
+  assert.deepEqual(calls.assigns, [{ orderId: 100, supplierId: 20, supplierIds: [20] }, { orderId: 200, supplierId: 20, supplierIds: [20] }])
   assert.deepEqual(calls.orderDetails, [])
   assert.deepEqual(clone(state.detailRow), before)
 })
@@ -1010,7 +1025,7 @@ test("平台订单详情保留并按履约展示已分配员工的姓名和手�
   assert.equal(matched.length, 1)
   assert.equal(matched[0].name, "李明")
   assert.equal(matched[0].phone, "+971501112233")
-  assert.equal(state.staffSupplierName(parsed, parsed.assignedStaff[0]), "测试报价")
+  assert.equal(state.staffSupplierName(parsed, parsed.assignedStaff[0]), "Supplier-测试报价")
   assert.equal(state.staffPhoneHref("+971 50 111 2233"), "tel:+971501112233")
   assert.equal(state.looseAssignedStaff(parsed).length, 0)
 
@@ -1071,22 +1086,23 @@ test("管理供应商弹窗展示已分配员工的姓名和手机号", async (t
   assert.equal(state.assignStaffVisitTitle({ ...state.assignTarget.assignedStaff[0], fulfillmentId: null }), "")
 })
 
-test("分配弹窗用单选分开个人和供应商", async (t) => {
+test("分配弹窗可选企业并保留当前个人，解除后不能新选个人", async (t) => {
   const template = descriptor.template.content
   const dialogs = [
     template.slice(template.indexOf('class="h5-assign"'), template.indexOf('class="h5-assign__footer"')),
     template.slice(template.lastIndexOf('v-model="assignDialogVisible"')),
   ]
   for (const block of dialogs) {
-    assert.match(block, /v-model="assignSupplierKind"/)
-    assert.match(block, /admin\.orders\.form\.companySupplier/)
-    assert.match(block, /admin\.orders\.form\.individualSupplier/)
+    assert.match(block, /v-model="assignForm.supplierId"/)
+    assert.match(block, /:label="supplierOptionLabel\(item\)"/)
+    assert.doesNotMatch(block, /assignSupplierKind/)
     assert.match(block, /visibleSupplierOptions/)
   }
   const { state, controls, row, locale } = await harness(t)
   controls.query = async () => [
     { id: 10, nameI18n: { zh: "企业甲", en: "Company A" }, supplierType: 1 },
     { id: 38, nameI18n: { zh: "个人乙", en: "Person B" }, supplierType: 2 },
+    { id: 39, nameI18n: { zh: "个人丙", en: "Person C" }, supplierType: 2 },
   ]
   const order = row(1, {
     supplierId: 38,
@@ -1095,11 +1111,12 @@ test("分配弹窗用单选分开个人和供应商", async (t) => {
   })
   assert.equal(order.suppliers[0].supplierType, 2)
   await state.openAssignDialog(order)
-  assert.equal(state.assignSupplierKind, "individual")
-  assert.deepEqual(clone(state.visibleSupplierOptions.map((item) => item.id)), [38])
+  assert.equal(state.assignForm.supplierId, 38)
+  assert.deepEqual(clone(state.visibleSupplierOptions.map((item) => item.id).sort()), [10, 38])
   locale.value = "zh"
-  assert.equal(state.assignSupplierPlaceholder, "请选择个人，清空则解除分配")
-  state.assignSupplierKind = "company"
+  assert.equal(state.assignSupplierPlaceholder, "请选择一个供应商，清空则解除分配")
+  assert.equal(state.supplierOptionLabel(order.suppliers[0]), "个人入驻-个人乙")
+  state.assignForm.supplierId = null
   await flush()
   assert.equal(state.assignForm.supplierId, null)
   assert.deepEqual(clone(state.visibleSupplierOptions.map((item) => item.id)), [10])
@@ -1175,7 +1192,7 @@ test("运营列表保持服务端顺序，详情标已读后回到列表会重�
   assert.equal(calls.pages.length, pagesBeforeClose + 1)
 })
 
-test("套餐分配可以不指定某一次上门", async (t) => {
+test("套餐推荐派单只允许整单改派，不能指定某一次上门", async (t) => {
   const { state, calls, row } = await harness(t)
   const order = row(1, {
     packageOrder: true,
@@ -1186,14 +1203,83 @@ test("套餐分配可以不指定某一次上门", async (t) => {
     ],
   })
   await state.openRecommendDialog(order)
-  assert.equal(state.recommendFulfillmentId, "all")
+  assert.equal(state.recommendFulfillmentId, null)
+  assert.equal(state.recommendVisits.length, 0)
+  assert.equal(state.recommendPackageOrder, true)
   state.recommendSupplierId = 8
   await state.submitRecommendSupplier()
   assert.deepEqual(calls.assigns, [{ orderId: 100, supplierId: 8 }])
 
-  state.recommendFulfillmentId = 12
+  await state.openRecommendDialog(row(1, {
+    packageOrder: true, paymentStatus: 1,
+    fulfillmentList: [{ id: 12, seqNo: 2, serviceStatus: 0, scheduleStatus: 1 }],
+  }))
+  assert.equal(state.recommendFulfillmentId, null)
+  state.recommendSupplierId = 8
+  state.recommendFulfillmentId = 12 // 即使上个弹窗有残留值，也不能按单次派套餐。
+  await state.submitRecommendSupplier()
+  assert.equal(calls.assigns.length, 2)
+  assert.deepEqual(calls.assigns.at(-1), { orderId: 100, supplierId: 8 })
+})
+
+test("普通订单按上门派单，结案后不能从旧弹窗改派", async (t) => {
+  const { state, calls, row } = await harness(t)
+  const order = row(1, {
+    paymentStatus: 1,
+    fulfillmentList: [{ id: 12, seqNo: 1, serviceStatus: 0, scheduleStatus: 1 }],
+  })
+  await state.openRecommendDialog(order)
+  assert.equal(state.recommendFulfillmentId, 12)
+  state.recommendSupplierId = 8
   await state.submitRecommendSupplier()
   assert.deepEqual(calls.assigns.at(-1), { orderId: 100, supplierId: 8, fulfillmentId: 12 })
+  for (const status of [2, 3, 4, 5]) {
+    assert.equal(state.canRecommendSupplier(row(status, { paymentStatus: 1 })), false)
+  }
+  await state.openRecommendDialog(order)
+  state.recommendSupplierId = 9
+  state.orders = [row(2, { paymentStatus: 1 })]
+  await state.submitRecommendSupplier()
+  assert.equal(calls.assigns.length, 1)
+})
+
+test("套餐结案时单独展示服务端取消次数，组合套餐不累加子项，也不重算剩余次数", async (t) => {
+  const { state, row, locale, translate } = await harness(t)
+  const service = { completedTimes: 2, inProgressTimes: 0, cancelledTimes: 1 }
+  const packageView = { visitNumber: 3, remainingTimes: 0, cancelledTimes: 1, packageItems: [
+    { ...service, id: 2, spuNameI18n: { en: "Cleaning", zh: "清洁" } },
+    { ...service, id: 3, spuNameI18n: { en: "Massage", zh: "按摩" } },
+  ] }
+  const detail = state.normalizeOrderDetail({ orderId: 100, orderStatus: 2, packageView }, row(1, { packageOrder: true }))
+  assert.equal(detail.orderStatusCode, 2)
+  assert.equal(detail.packageOrder, true)
+  const filename = "src/modules/admin/components/PackageVisitCounts.vue"
+  const component = parse(read(filename), { filename }).descriptor
+  const compiled = compileScript(component, { id: "visit-counts" })
+  assert.deepEqual(compileTemplate({ source: component.template.content, filename, id: "visit-counts",
+    compilerOptions: { bindingMetadata: compiled.bindings } }).errors, [])
+  const exports = {}
+  runInNewContext(transpile(compiled.content), { exports, require(name) {
+    if (name === "vue") return Vue
+    if (name === "vue-i18n") return { useI18n: () => ({ locale, t: translate }) }
+    if (name === "@/modules/admin/utils/i18n") return adminI18n
+    throw new Error(name)
+  } })
+  const view = Vue.reactive(detail.packageView)
+  const app = renderer.createApp({ ...exports.default, render: () => null }, { view })
+  const counts = app.mount({}).$.setupState
+  t.after(() => app.unmount())
+  const labels = items => clone(items.map(item => [translate(item.key), item.count]))
+  assert.deepEqual(labels(counts.summary), [["Total", 3], ["Cancelled", 1], ["Remaining", 0]])
+  assert.deepEqual(labels(counts.services[0].counts), [["Completed", 2], ["In progress", 0], ["Cancelled", 1]])
+  assert.equal(counts.services[0].name, "Cleaning")
+  locale.value = "zh"
+  view.remainingTimes = 1
+  assert.equal(counts.services[0].name, "清洁")
+  assert.deepEqual(labels(counts.summary)[2], ["剩余可约", 1])
+  delete view.cancelledTimes
+  view.packageItems = [{ completedTimes: 1 }]
+  assert.equal(counts.summary.length + counts.services.length, 0)
 })
 
 test("供应商结算按整单和每一次履约展示，不把子服务拆成新单价", async (t) => {

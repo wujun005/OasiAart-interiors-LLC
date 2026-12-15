@@ -10,7 +10,13 @@ export class UnsupportedDocumentError extends Error {
 export function pdfOpenUrl(url: string, previewUrls?: unknown) {
   if (previewUrls && typeof previewUrls === 'object' && !Array.isArray(previewUrls)) {
     const signed = (previewUrls as Record<string, unknown>)[url]
-    if (typeof signed === 'string' && /^https?:\/\//i.test(signed)) return signed
+    // OSS rejects response-content-type overrides with HTTP 400, so those
+    // preview links never return the PDF. The stored address does.
+    if (
+      typeof signed === 'string'
+      && /^https?:\/\//i.test(signed)
+      && !/response-content-type=/i.test(signed)
+    ) return signed
   }
   return url
 }

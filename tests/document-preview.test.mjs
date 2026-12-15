@@ -83,6 +83,16 @@ test('fetch receives the abort signal and only same-origin credentials', async (
   assert.equal(calls[0].options.mode, undefined)
 })
 
+test('preview links that override content-type are skipped because OSS returns 400', () => {
+  const { pdfOpenUrl } = loadModule(async () => new Response(pdf))
+  const file = 'https://hourxcdn.hourxhome.com/hourx/licence.pdf'
+  const rejected = 'https://hourxonline.oss-me-east-1.aliyuncs.com/hourx/licence.pdf?response-content-type=application%2Fpdf&response-content-disposition=inline'
+  assert.equal(pdfOpenUrl(file, { [file]: rejected }), file)
+  const downloadable = 'https://hourxonline.oss-me-east-1.aliyuncs.com/hourx/licence.pdf?response-content-disposition=inline&Signature=abc'
+  assert.equal(pdfOpenUrl(file, { [file]: downloadable }), downloadable)
+  assert.equal(pdfOpenUrl(file, {}), file)
+})
+
 test('request cancellation and network errors propagate unchanged', async () => {
   const aborted = new DOMException('The request was aborted.', 'AbortError')
   const network = new TypeError('Failed to fetch')

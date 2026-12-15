@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as Vue from 'vue';
+import { compileScript, parse } from '@vue/compiler-sfc';
 import * as adminEntry from '../src/modules/admin/utils/adminEntry.ts';
 import { buttonAllowed } from '../src/modules/admin/utils/admin-button-permission.ts';
 
@@ -159,6 +161,54 @@ test('a supplier portal does not receive the platform quote menu', async () => {
   }]);
   assert.equal(api.adminMenuState.flatMenus.some((menu) => menu.path === '/admin/basic/quotes'), false);
   assert.equal(api.resolveAllowedAdminPath('/admin/basic/quotes'), '');
+});
+
+test('supplier-only accounts cannot use stale platform order grants, dual-role accounts retain their grant', async () => {
+  const grants = [
+    { id: 1, path: '/admin/orders' },
+    { id: 2, path: '/admin/orders/h5' },
+    { id: 3, path: '/admin/supplier-management/orders' },
+  ];
+  for (const role of ['SUPPLIER', 'SUPPLIER_STAFF']) {
+    const api = await loadMenus(grants, [role]);
+    assert.equal(api.resolveAllowedAdminPath('/admin/orders'), '');
+    assert.equal(api.resolveAllowedAdminPath('/admin/orders/h5'), '');
+    assert.equal(api.resolveAllowedAdminPath('/admin/supplier-management/orders'), '/admin/supplier-management/orders');
+  }
+  const mixed = await loadMenus(grants, ['SUPPLIER', 'PLATFORM_OPERATIONS']);
+  assert.equal(mixed.resolveAllowedAdminPath('/admin/orders'), '/admin/orders');
+});
+
+test('dashboard skips the platform order request and links when the path resolves only to overview', async () => {
+  const filename = '../src/modules/admin/pages/home/index.vue';
+  const view = parse(readFileSync(new URL(filename, import.meta.url), 'utf8'), { filename }).descriptor;
+  const script = compileScript(view, { id: 'admin-home-order-access' });
+  const compiled = ts.transpileModule(script.content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  for (const enabled of [false, true]) {
+    const menus = [{ id: 1, path: '/admin' }];
+    if (enabled) menus.push({ id: 2, path: '/admin/orders' });
+    const permissions = await loadMenus(menus, ['PLATFORM_OPERATIONS']);
+    const exports = {};
+    const metric = async () => ({ total: 1 });
+    let requests = 0;
+    runInNewContext(compiled, { exports, console, require(name) {
+      if (name === 'vue') return Vue;
+      if (name === 'vue-i18n') return { useI18n: () => ({ locale: Vue.ref('en'), t: key => key }) };
+      if (name === 'vue-router') return { useRoute: () => ({ query: {} }), useRouter: () => ({}) };
+      if (name === '@/modules/admin/utils/menuPermission') return permissions;
+      if (name === '@/modules/admin/api/order') return { page: () => { requests++; return metric(); } };
+      if (name.startsWith('@/modules/admin/api/')) return { page: metric, getPage: metric, onboardingPage: metric };
+      if (name === '@element-plus/icons-vue' || name.endsWith('.webp')) return {};
+      throw new Error(name);
+    } });
+    const state = exports.default.setup({}, { expose() {} });
+    await Vue.nextTick();
+    assert.equal(requests, Number(enabled));
+    assert.equal(state.metrics.value.some(item => item.key === 'orders'), enabled);
+    assert.equal(state.quickEntries.value.some(item => item.key === 'orders'), enabled);
+  }
 });
 
 test('button permissions stay out of navigation and follow the catalog', async () => {

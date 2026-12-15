@@ -34,9 +34,9 @@ const customerOrderCopy = {
     ar: ["الباقة قيد التنفيذ", "راجع زيارات الباقة لمعرفة آخر المستجدات."],
   },
   package_completed: {
-    en: ["Package completed", "All visits in this package are complete."],
-    zh: ["套餐已完成", "套餐内的所有上门服务均已完成。"],
-    ar: ["اكتملت الباقة", "اكتملت جميع زيارات هذه الباقة."],
+    en: ["Package completed", "This package has ended. You can review your visit history below."],
+    zh: ["套餐已完成", "套餐已结束，可在下方查看每次上门的记录。"],
+    ar: ["اكتملت الباقة", "انتهت الباقة. يمكنك مراجعة سجل الزيارات أدناه."],
   },
   package_expired: {
     en: ["Package expired", "The booking period for this package has ended."],

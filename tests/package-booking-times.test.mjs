@@ -61,6 +61,40 @@ test('a failed or malformed availability lookup rejects the whole package and an
   assert.deepEqual(plain(await load(['7', '12'], '2099-01-01')), [])
 })
 
+test('a 30-day package paid on 13 Dec stays open through 11 Jan', () => {
+  const exports = {}
+  runInNewContext(code, { exports, require: () => ({ getAvailableSelectTime: async () => [] }) })
+  assert.equal(exports.packageValidityLastDate('2026-12-13', 30), '2027-01-11')
+  assert.equal(exports.packageValidityLastDate('2026-12-13', 1), '2026-12-13')
+})
+
+test('package slot lookup sends the package id so the server can close days outside validity', async () => {
+  const { load, calls } = harness(() => [{ time: '20:00', timeRange: 29, available: true }])
+  assert.deepEqual(plain(await load(['7'], '2027-01-11', '', '12')), [
+    { time: '20:00', timeRange: 29, available: true },
+  ])
+  assert.deepEqual(calls, [{ spuId: 7, serviceTime: '2027-01-11', packageId: 12 }])
+})
+
+test('a purchased package visit sends the order number with every service lookup', async () => {
+  const { load, calls } = harness(() => [{ time: '09:00', timeRange: 7, available: true }])
+  assert.deepEqual(plain(await load(['7', '12'], '2099-01-01', '  PK-42  ')), [
+    { time: '09:00', timeRange: 7, available: true },
+  ])
+  assert.deepEqual(calls, [
+    { spuId: 12, serviceTime: '2099-01-01', orderNo: 'PK-42' },
+    { spuId: 7, serviceTime: '2099-01-01', orderNo: 'PK-42' },
+  ])
+})
+
+test('a blank order number is left off the availability request', async () => {
+  const { load, calls } = harness(() => [{ time: '09:00', timeRange: 7, available: true }])
+  assert.deepEqual(plain(await load(['7'], '2099-01-01', '   ')), [
+    { time: '09:00', timeRange: 7, available: true },
+  ])
+  assert.deepEqual(calls, [{ spuId: 7, serviceTime: '2099-01-01' }])
+})
+
 test('invalid package service IDs reject before sending availability requests', async () => {
   const { load, calls } = harness(() => [])
   for (const ids of [[], ['0'], ['-1'], ['7', '1.5'], ['7', 'NaN'], ['9007199254740992']]) {

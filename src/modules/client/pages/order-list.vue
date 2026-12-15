@@ -97,7 +97,7 @@
                           class="order-card__kind-badge"
                           :class="`order-card__kind-badge--${item.orderKind}`"
                         >
-                          {{ item.orderKindText }}
+                          {{ item.orderKindText }}<template v-if="item.cancelledText"> · {{ item.cancelledText }}</template>
                         </span>
                       </div>
                       <strong>{{ item.amountText }}</strong>
@@ -438,6 +438,7 @@
       <template #footer>
         <div class="order-review-form__footer">
           <button
+            v-if="rescheduleForm.item?.canCancel"
             class="order-cancel-booking"
             type="button"
             :disabled="isRescheduleSubmitting"
@@ -483,7 +484,7 @@ import elLocaleAr from "element-plus/es/locale/lang/ar"
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import { pickContentText } from "@/modules/client/locales/supported"
-import { customerOrderServiceProgress, customerPackageExpired, serviceHasStarted } from "@/modules/client/utils/customer-fulfillment"
+import { customerOrderServiceProgress, customerPackageExpired, customerPackageQuota, customerPackageUsage, customerPackageVisitBlocked, packageHasRemainingVisit, serviceHasStarted } from "@/modules/client/utils/customer-fulfillment"
 import { useRoute, useRouter } from "vue-router"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
 import RescheduleSuccessDialog from "@/modules/client/components/RescheduleSuccessDialog.vue"
@@ -509,6 +510,7 @@ import {
   orderTypeForListKind,
   packageServiceLines,
   packageTimesText,
+  specTextBesidePackageServices,
 } from "@/modules/client/utils/order-list-page"
 import { canAddPaidOrderAddons } from "@/modules/client/utils/order-addons"
 import {
@@ -555,7 +557,9 @@ type OrderCardView = {
   rawOrderStatus: number | null
   title: string
   orderKind: "package" | "regular"
+  packageId: string
   orderKindText: string
+  cancelledText: string
   amountText: string
   refundHandlingFeeText: string
   serviceTimeText: string
@@ -574,6 +578,7 @@ type OrderCardView = {
   canBookVisit: boolean
   canManage: boolean
   canReschedule: boolean
+  canCancel: boolean
   canManagePackage: boolean
   canAddAddons: boolean
   canReview: boolean
@@ -1002,33 +1007,10 @@ const matchesSelectedStatus = (rawStatus: number | null) => {
   return [2, 3, 4, 5, 6].includes(rawStatus ?? -1)
 }
 
-const packageHasRemainingVisit = (item: OrderListRecord) => {
-  const rows = item.packageItems || []
-  const remainingOf = (remaining: unknown, redeem: unknown, occupied: unknown) => {
-    const left = Number(remaining)
-    if (Number.isFinite(left)) return left > 0
-    const total = Number(redeem)
-    const used = Number(occupied)
-    if (Number.isFinite(total) && Number.isFinite(used)) return total > used
-    return Number.isFinite(total) && total > 0
-  }
-  if (rows.length) {
-    return rows.some((row) =>
-      remainingOf(row.remainingTimes, row.redeemTimes, row.occupiedTimes),
-    )
-  }
-  if (
-    item.remainingTimes == null &&
-    item.redeemTimes == null &&
-    item.occupiedTimes == null
-  ) {
-    return true
-  }
-  return remainingOf(item.remainingTimes, item.redeemTimes, item.occupiedTimes)
-}
 const packageVisitLabels = {
   total: "client.orderList.visitTotal",
   completed: "client.orderList.visitCompleted",
+  cancelled: "client.orderList.visitCancelled",
   inProgress: "client.orderList.visitInProgress",
   remaining: "client.orderList.visitRemaining",
 } as const
@@ -1044,12 +1026,19 @@ const orderCards = computed<OrderCardView[]>(() =>
         item.packageOrder === true ||
         Number(item.orderType) === 2 ||
         item.packageId != null
-      const remainingVisits = Number(item.remainingTimes)
-      const totalVisits = Number(item.redeemTimes)
+      const shared = isPackage ? customerPackageQuota(item) : undefined
+      const usage = isPackage ? customerPackageUsage(item, shared) : undefined
+      const cancelledText = usage?.cancelledTimes && (usage.services.length !== 1 || !Number(usage.services[0].cancelledTimes))
+        ? t(shared || usage.services.length <= 1 ? "client.orderList.cancelledVisits" : "client.orderList.serviceCancellations", usage.cancelledTimes)
+        : ""
+      const remainingVisits = Number(shared?.remainingTimes ?? item.remainingTimes)
+      const totalVisits = Number(shared?.visitNumber ?? item.redeemTimes)
       const validUntil = String(item.validUntil || "").trim()
       const packageServices = isPackage
-        ? packageServiceLines(item.packageItems, (map) =>
-            pickI18nValue(map || undefined, ""),
+        ? packageServiceLines(
+            usage?.services,
+            (map) => pickI18nValue(map || undefined, ""),
+            shared?.visitNumber,
           ).map((line) => ({
             key: line.key,
             name: line.name || t("client.orderList.unknownService"),
@@ -1098,6 +1087,7 @@ const orderCards = computed<OrderCardView[]>(() =>
         rawOrderStatus: orderStatus,
         title,
         orderKind: isPackage ? "package" : "regular",
+        cancelledText,
         orderKindText: isPackage
           ? t("client.orderList.packageOrder")
           : t("client.orderList.regularOrder"),
@@ -1140,7 +1130,10 @@ const orderCards = computed<OrderCardView[]>(() =>
               .join(", ") || t("client.orderList.emptyAddress"),
         addressLabel: isPackage ? t("client.home.packages.validity") : undefined,
         additionalNotes: String(item.additionalNotes || "").trim(),
-        specText: formatOrderSpecs(item.specSelections, locale.value),
+        specText: specTextBesidePackageServices(
+          formatOrderSpecs(item.specSelections, locale.value),
+          packageServices,
+        ),
         addOnsText: formatOrderAddOns(item.attachSelections, locale.value),
         statusText,
         image:
@@ -1156,14 +1149,17 @@ const orderCards = computed<OrderCardView[]>(() =>
         canBookVisit:
           isPackage &&
           orderStatus === 1 &&
-          item.canFulfill !== false &&
+          !customerPackageVisitBlocked(item) &&
           !customerPackageExpired(item.validUntil) &&
-          packageHasRemainingVisit(item),
+          packageHasRemainingVisit(item, shared),
         canManage: orderStatus === 1 && !isPackage,
         canReschedule: orderStatus === 1 && !isPackage && !serviceHasStarted(customerOrderServiceProgress(item)),
+        canCancel: orderStatus === 1 && !isPackage && !serviceHasStarted(customerOrderServiceProgress(item)),
         canManagePackage: orderStatus === 1 && isPackage,
         canReview: orderStatus === 2 || orderStatus === 3,
-        canRebook: !isPackage && [2, 3, 4, 5].includes(orderStatus ?? -1),
+        packageId: String(item.packageId || "").trim(),
+        canRebook: [2, 3, 4, 5].includes(orderStatus ?? -1)
+          && (isPackage ? Boolean(String(item.packageId || "").trim()) : Boolean(String(item.spuId || "").trim())),
         specSelections,
         attachSelections,
         packageServices,
@@ -1342,6 +1338,10 @@ const goAddAddons = (item: OrderCardView) => {
 }
 
 const goRebook = (item: OrderCardView) => {
+  if (item.orderKind === "package" && item.packageId) {
+    router.push({ name: "package-detail", params: { id: item.packageId } })
+    return
+  }
   if (!item.spuId) {
     return
   }

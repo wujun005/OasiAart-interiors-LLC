@@ -78,6 +78,7 @@ const renderer = Vue.createRenderer({
 async function harness(t, section = 'pricing', mobile = false) {
   const calls = { drafts: [], packageDrafts: [], submissions: [], priceChanges: [], profileSaves: [], profileResubmits: [], coverage: [], messages: [], routes: [], scrolledFields: [], focusedFields: [], uploads: [], releaseUpload: null, exports: [], shelfNotices: [], shelfAcks: [], notifications: [], shelfNoticeResponse: { unread: false, services: [] } }
   calls.orders = []
+  calls.acceptedVisits = []
   calls.completedVisits = []
   calls.staffPages = []
   calls.categoryContacts = []
@@ -123,6 +124,10 @@ async function harness(t, section = 'pricing', mobile = false) {
     },
     supplierAssignedOrderDetail: async (orderId, fulfillmentId) =>
       calls.orderDetail(orderId, fulfillmentId),
+    supplierAccept: async (payload) => {
+      calls.acceptedVisits.push(clone(payload))
+      return { data: true }
+    },
     supplierComplete: async (payload) => {
       calls.completedVisits.push(clone(payload))
       return { data: true }
@@ -237,7 +242,7 @@ async function harness(t, section = 'pricing', mobile = false) {
       if (name === '@/modules/admin/utils/supplierMap') return loadModule('src/modules/admin/utils/supplierMap.ts')
       if (name === '@/modules/admin/utils/serviceDay') return loadModule('src/modules/admin/utils/serviceDay.ts')
       if (name === '@/modules/admin/utils/supplier-mine') return loadModule('src/modules/admin/utils/supplier-mine.ts')
-      if (name === '@/modules/admin/utils/menuPermission') return { isSupplierStaffOrdersOnly: () => false, hasAdminMenuAccess: () => true }
+      if (name === '@/modules/admin/utils/menuPermission') return { isSupplierStaffOrdersOnly: () => !!calls.staffOnly, hasAdminMenuAccess: () => true }
       if (name === '@/modules/admin/utils/supplierReviewState') return loadModule('src/modules/admin/utils/supplierReviewState.ts')
       if (name === '@/modules/admin/utils/quoteAcceptBand') return loadModule('src/modules/admin/utils/quoteAcceptBand.ts')
       if (name === '@/utils/phone-dial') return phones
@@ -250,6 +255,8 @@ async function harness(t, section = 'pricing', mobile = false) {
       if (name === '@/modules/admin/components/AdminBreadcrumb.vue') return { default: {} }
       if (name === '@/modules/admin/components/SupplierDocumentPreview.vue') return { default: {} }
       if (name === '@/modules/admin/components/SupplierRescheduleNotice.vue') return { default: {} }
+      if (name === '@/modules/admin/components/SupplierPackageVisitSummary.vue') return { default: {} }
+      if (name === '@/modules/admin/components/PackageVisitCounts.vue') return { default: {} }
       if (name === '@/modules/admin/components/CompletionEvidenceGallery.vue') return { default: {} }
       if (name === '@/modules/admin/components/CompletionEvidenceEditor.vue') return { default: {} }
       if (name === '@/modules/admin/utils/completion-evidence') return loadModule('src/modules/admin/utils/completion-evidence.ts')
@@ -320,6 +327,44 @@ test('reading a desktop reschedule shows the current slot and refreshes New requ
   assert.equal(state.selectedAppointmentTime, 'Tuesday, 1 Dec 2026, 20:00–21:00')
   assert.equal(state.selectedOrder.serviceStatus, 4)
   assert.equal(calls.orders.at(-1)?.supplierStage, 'NEW')
+})
+
+test('accepting a package row opens that visit even when the detail has to be retried', async (t) => {
+  const { state, calls } = await harness(t, 'orders')
+  const packageVisit = {
+    orderId: 101, fulfillmentId: 203, orderStatus: 1, serviceStatus: 0,
+    orderType: 2, packageOrder: true, seqNo: 2, totalTimes: 3,
+  }
+  calls.confirm = async () => true
+  calls.orderDetail = async (orderId, fulfillmentId) => {
+    assert.equal(orderId, packageVisit.orderId)
+    assert.equal(fulfillmentId, packageVisit.fulfillmentId)
+    throw new Error('Detail read failed')
+  }
+
+  await state.acceptOrder(packageVisit, true)
+  assert.deepEqual(calls.acceptedVisits, [{ orderId: 101, fulfillmentId: 203 }])
+  assert.equal(state.orderDrawerVisible, true)
+  assert.equal(state.selectedOrder.serviceStatus, 4)
+  assert.equal(state.orderDetailFailed, true)
+  assert.equal(state.activePackageVisit, false)
+  assert.deepEqual(calls.messages.slice(-2).map(({ type, message }) => [type, message]), [
+    ['success', 'Order accepted'], ['error', 'Detail read failed'],
+  ])
+
+  calls.orderDetail = async (orderId, fulfillmentId) => ({ data: {
+    ...packageVisit, orderId, fulfillmentId, serviceStatus: 4, spuName: 'Deep AC cleaning',
+  } })
+  await state.openAssignedOrder(state.selectedOrder)
+  assert.equal(state.orderDetailFailed, false)
+  assert.equal(state.selectedOrder.spuName, 'Deep AC cleaning')
+  assert.deepEqual(clone(state.activePackageVisit), { seq: 2, total: 3 })
+  assert.equal(calls.acceptedVisits.length, 1)
+
+  state.orderDrawerVisible = false
+  await state.acceptOrder({ orderId: 102, orderStatus: 1, serviceStatus: 0 }, true)
+  assert.equal(state.orderDrawerVisible, false)
+  assert.deepEqual(calls.acceptedVisits.at(-1), { orderId: 102 })
 })
 
 test('add-ons start selected until the supplier has saved a price for some of them', async (t) => {
@@ -620,15 +665,17 @@ test('a quantity quote lists each sku under the unit price', async (t) => {
   locale.value = 'zh'
   await flush()
   assert.deepEqual(JSON.parse(JSON.stringify(state.quantitySkuNotes)), [
-    { id: 601, text: 'Shelves & Wall Mounting；窗帘安装；1 Bedroom；房型: 1 BHK（约 70 平方米）' },
+    { id: 601, text: 'Shelves & Wall Mounting；窗帘安装；1 Bedroom；房型: 1 BHK' },
     { id: 603, text: '面积: 90 平方米' },
   ])
+  assert.equal(state.optionPrices[0].remark, '约 70 平方米')
   locale.value = 'en'
   await flush()
-  assert.equal(JSON.parse(JSON.stringify(state.quantitySkuNotes))[0].text, 'Shelves & Wall Mounting; 窗帘安装; 1 Bedroom; Home type: 1 BHK (About 70 sqm)')
+  assert.equal(JSON.parse(JSON.stringify(state.quantitySkuNotes))[0].text, 'Shelves & Wall Mounting; 窗帘安装; 1 Bedroom; Home type: 1 BHK')
   assert.equal(state.optionPrices.length, 2)
   assert.equal(state.optionPrices[0].price, 25)
-  assert.equal(state.optionPrices[0].note, '')
+  assert.equal(state.optionPrices[0].note, 'About 70 sqm')
+  assert.equal(state.optionPrices[1].note, '')
   assert.equal(state.optionPrices[1].price, 25)
   state.optionPriceQuery = 'shelves'
   await flush()
@@ -653,6 +700,7 @@ test('a quantity quote lists each sku under the unit price', async (t) => {
   await flush()
   assert.match(JSON.parse(JSON.stringify(state.quantitySkuNotes))[0].text, /备注：带梯子/)
   assert.match(read(filename), /class="quote-fulfill-remark"/)
+  state.quoteDialog.rows[0].specLines[3].specValueRemarkI18n = {}
   state.quoteDialog.rows[0].staffCount = 2
   state.quoteDialog.rows[0].serviceHours = 3
   state.quoteDialog.unitPrice = 50
@@ -755,7 +803,7 @@ test('material option prices read cleaner and hour specs in both languages', asy
   assert.equal(clone(state.optionPrices[0].pills)[0], '1 Tech')
 })
 
-test('addon-only quotes hide specification prices and submit them as zero', async (t) => {
+test('addon-only quotes keep SKUs enabled and submit a null specification price', async (t) => {
   const context = await harness(t)
   const { state } = context
   state.liveQuotes = [{
@@ -775,7 +823,7 @@ test('addon-only quotes hide specification prices and submit them as zero', asyn
     quoteMode: 1,
     onlyAddonPrice: true,
     attachModuleTitle: 'Curtain extras',
-    rows: [{ skuId: 701, available: true, enabled: false, quotePrice: null }],
+    rows: [{ skuId: 701, available: true, enabled: false, quotePrice: '99.00' }],
   })
   state.quoteDialog.attaches = state.mapAttaches([
     { attachValueId: 9, attachValueName: 'Ironing', canServe: true, quotePrice: 15 },
@@ -783,11 +831,11 @@ test('addon-only quotes hide specification prices and submit them as zero', asyn
   state.zeroAddonSpecPrices()
   await flush()
   assert.equal(state.addonOnlyQuote, true)
-  assert.equal(state.quoteDialog.rows[0].quotePrice, 0)
+  assert.equal(state.quoteDialog.rows[0].quotePrice, '')
   assert.equal(state.quoteDialog.rows[0].enabled, true)
   assert.equal(state.submitProblem(), '')
   const payload = state.quotePayload()
-  assert.equal(payload.items[0].quotePrice, 0)
+  assert.equal(payload.items[0].quotePrice, null)
   assert.equal(payload.items[0].enabled, 1)
   assert.deepEqual(clone(payload.attaches), [{ attachValueId: 9, quotePrice: 15 }])
   assert.equal(Object.hasOwn(payload, 'unitPrice'), false)
@@ -797,7 +845,7 @@ test('addon-only quotes hide specification prices and submit them as zero', asyn
   state.quoteDialog.unitPriceWithoutMaterial = null
   await flush()
   assert.equal(state.submitProblem(), '')
-  assert.equal(state.quotePayload().items[0].quotePrice, 0)
+  assert.equal(state.quotePayload().items[0].quotePrice, null)
   assert.match(descriptor.template.content, /v-if="!hourlyQuote && !addonOnlyQuote"/)
   assert.match(descriptor.template.content, /v-if="hourlyQuote && !addonOnlyQuote"/)
 })
@@ -1304,6 +1352,7 @@ test('resubmitting from the last step points to company issues and submits after
 
 test('VAT certificate uploads with visible progress and is stored beside the bank certificate', async (t) => {
   const { state, calls } = await harness(t, 'profile')
+  state.companyForm.trn = '100000000000001'
   const pending = state.uploadDocFile('vat', {
     file: { name: 'vat-certificate.pdf', size: 1024 },
     onProgress() {},
@@ -1321,7 +1370,13 @@ test('VAT certificate uploads with visible progress and is stored beside the ban
   assert.deepEqual(clone(state.vatCertificateFiles), ['https://example.com/vat-certificate.pdf'])
   assert.equal(state.profileIssues.some(issue => issue.id === 'vatCertificate'), false)
   const payload = state.buildProfilePayload(0)
-  assert.deepEqual(clone(payload.extra.vatFile), ['https://example.com/vat-certificate.pdf'])
+  assert.equal(payload.vatTrn, '100000000000001')
+  assert.deepEqual(clone(payload.vatTrnFile), ['https://example.com/vat-certificate.pdf'])
+  assert.deepEqual(clone(payload.extra.vatTrnFile), ['https://example.com/vat-certificate.pdf'])
+  state.companyForm.trn = ''
+  const withoutTaxNumber = state.buildProfilePayload(0)
+  assert.deepEqual(clone(withoutTaxNumber.vatTrnFile), [])
+  assert.deepEqual(clone(withoutTaxNumber.extra.vatTrnFile), [])
 
   state.applyProfile({
     id: 10,
@@ -1670,6 +1725,55 @@ test('owner mobile order cards retain package title, visit progress, and employe
   assert.deepEqual(calls.staffPages, [{ pageNum: 1, pageSize: 500 }])
   assert.equal(evaluate(directive(assign, 'if'), state, { row: { ...row, serviceStatus: 2 } }), false)
   assert.equal(evaluate(directive(assign, 'if'), state, { row: { ...row, orderStatus: 3 } }), false)
+})
+
+test('the supplier drawer never flashes customer digits from a stale list while loading a completed visit', async (t) => {
+  const { state, calls } = await harness(t, 'orders')
+  const row = { orderId: 71, fulfillmentId: 702, orderType: 2, orderStatus: 1, serviceStatus: 1, customerPhoneTail: '1010', contactPhone: '+971500001010' }
+  calls.orderDetail = async () => ({ data: { ...row, serviceStatus: 2 } })
+  const request = state.openAssignedOrder(row)
+  assert.equal(state.customerPhone, '')
+  assert.equal(state.customerPhoneTail, '')
+  await request
+  assert.equal(state.customerPhone, '')
+  assert.equal(state.customerPhoneTail, '')
+  calls.orderDetail = async () => ({ data: row })
+  await state.openAssignedOrder(row)
+  assert.equal(state.customerPhoneTail, '1010')
+  assert.equal(state.customerPhone, '+971500001010')
+  calls.orderDetail = async () => ({ data: { ...row, contactPhone: null } })
+  await state.openAssignedOrder(row)
+  assert.equal(state.customerPhone, '')
+})
+
+test('owner desktop and H5 render localized settlement lines without showing the quoted price', async (t) => {
+  const row = {
+    orderId: 71, fulfillmentId: 702, orderType: 1, supplierSettlementAmount: 5, quoteAmount: 120,
+    settlementItems: [{ lineType: 'attach', name: 'Home Size', nameI18n: { en: 'Home Size', zh: '房屋大小' },
+      quantity: 2, unit: 'BHK', unitI18n: { en: 'BHK', zh: '居室' }, amount: '5.00', quotePrice: 120 }],
+  }
+  const panel = descendants(template, node => hasClass(node, 'order-panel')
+    && descendants(node, child => hasClass(child, 'order-settlement-lines')).length)[0]
+  for (const mobile of [false, true]) {
+    const { state, calls, locale } = await harness(t, 'orders', mobile)
+    calls.orderDetail = async () => ({ data: row })
+    await state.openAssignedOrder(row)
+    await flush()
+    assert.equal(evaluate(directive(panel, 'if'), state), true)
+    assert.equal(state.showLegacyQuotes, false)
+    assert.deepEqual(clone(state.settlementLines), [{ name: 'Home Size', quantity: '2 BHK', amount: 5 }])
+    locale.value = 'zh'
+    await flush()
+    assert.deepEqual(clone(state.settlementLines), [{ name: '房屋大小', quantity: '2 居室', amount: 5 }])
+  }
+  const { state, calls } = await harness(t, 'orders')
+  calls.staffOnly = true
+  calls.orderDetail = async () => ({ data: row })
+  await state.openAssignedOrder(row)
+  await flush()
+  assert.equal(evaluate(directive(panel, 'if'), state), false)
+  assert.deepEqual(clone(state.settlementLines), [])
+  assert.equal(state.showLegacyQuotes, false)
 })
 
 test('supplier desktop and mobile workbench show the authoritative settlement', async (t) => {

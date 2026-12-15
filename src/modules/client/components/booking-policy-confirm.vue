@@ -65,6 +65,7 @@
 
           <BookingPolicyDetails
             :agreed="agreed"
+            :package-visit="packageVisit"
             @update:agreed="$emit('update:agreed', $event)"
             @read-policy="$emit('read-policy')"
           />
@@ -107,6 +108,7 @@ const props = withDefaults(
     agreed: boolean
     submitting?: boolean
     context?: "payment" | "cancellation"
+    packageVisit?: boolean
     showRefundSummary?: boolean
     handlingFeeText?: string
     refundAmountText?: string
@@ -123,6 +125,7 @@ const props = withDefaults(
   {
     submitting: false,
     context: "payment",
+    packageVisit: false,
     showRefundSummary: false,
     handlingFeeText: "",
     refundAmountText: "",
@@ -150,8 +153,10 @@ const isZh = computed(() => String(locale.value).startsWith("zh"))
 const copy = computed(() =>
   isZh.value
     ? {
-        title: "确认前请知悉",
-        subtitle: "如果您的计划有变，以下规则将适用。",
+        title: props.packageVisit ? "改这次上门" : "确认前请知悉",
+        subtitle: props.packageVisit
+          ? "时间不合适，请直接改期。"
+          : "如果您的计划有变，以下规则将适用。",
         close: "关闭",
         processing: "处理中...",
         handlingFee: "退款手续费",
@@ -160,14 +165,17 @@ const copy = computed(() =>
         subtotal: "小计",
         vat: "增值税（VAT 5%）",
         total: "订单总计（含税）",
-        continue:
-          props.context === "cancellation"
+        continue: props.packageVisit
+          ? "同意并继续"
+          : props.context === "cancellation"
             ? "同意并继续取消"
             : "同意并继续支付",
       }
     : {
-        title: "Before you confirm",
-        subtitle: "Here’s what happens if your plans change.",
+        title: props.packageVisit ? "Change this visit" : "Before you confirm",
+        subtitle: props.packageVisit
+          ? "If the time no longer works, reschedule this visit."
+          : "Here’s what happens if your plans change.",
         close: "Close",
         processing: "Processing...",
         handlingFee: "Refund handling fee",
@@ -176,8 +184,9 @@ const copy = computed(() =>
         subtotal: "Subtotal",
         vat: "VAT (5%)",
         total: "Total",
-        continue:
-          props.context === "cancellation"
+        continue: props.packageVisit
+          ? "Agree and continue"
+          : props.context === "cancellation"
             ? "Agree and continue"
             : "Agree and continue to payment",
       },

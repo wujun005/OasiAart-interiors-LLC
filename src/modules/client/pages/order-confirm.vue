@@ -357,6 +357,7 @@
             </div>
 
             <TabbyPaymentOptions
+              v-if="TabbyPaymentOptions"
               v-model="checkoutPaymentMethod"
               :available="tabbyAvailable"
               :active="tabbyActive"
@@ -399,6 +400,7 @@
     <BookingPolicyConfirm
       v-model="policyDialogVisible"
       :agreed="agreedPolicy"
+      :package-visit="isPackageMode"
       :submitting="isSubmitting"
       show-order-summary
       :order-summary-items="policySummaryItems"
@@ -502,15 +504,17 @@ import {
   type ClientAddressRecord,
   type LatestAddressRecord,
   getAvailableSelectTime,
+  getClientOrderDetailById,
+  packageDetail,
   createPay,
   applyOrderCoupon,
   type CartSkuDetail,
   type OrderCouponCheckoutResult,
 } from "@/modules/client/api"
 import CheckoutPromoRow from "@/modules/client/components/CheckoutPromoRow.vue"
-import TabbyPaymentOptions from "@/modules/client/components/TabbyPaymentOptions.vue"
 import { useCart } from "@/modules/client/composables/useCart"
-import { useTabbyCheckout } from "@/modules/client/composables/useTabbyCheckout"
+import { TabbyPaymentOptions, useTabbyCheckout } from "@/modules/client/composables/useTabbyCheckout"
+import { TABBY_CHECKOUT_ENABLED, checkoutRedirectUrl } from "@/modules/client/utils/tabby-checkout"
 import AgreementDialog from "@/modules/client/components/agreement-dialog.vue"
 import BookingPolicyConfirm from "@/modules/client/components/booking-policy-confirm.vue"
 import SavedAddressManager from "@/modules/client/components/SavedAddressManager.vue"
@@ -523,7 +527,7 @@ import {
 import { toPlainText } from "@/modules/client/utils/plain-text"
 import { trackAddToCart, trackInitiateCheckout } from "@/modules/client/utils/metaPixel"
 import { usePackageFirstBooking } from "@/modules/client/composables/usePackageFirstBooking"
-import { loadPackageBookingTimes } from "@/modules/client/utils/package-booking-times"
+import { dubaiCalendarDate, loadPackageBookingTimes, packageDeadlineDate, packageValidityLastDate } from "@/modules/client/utils/package-booking-times"
 
 type I18nText = Record<string, string>
 
@@ -555,8 +559,22 @@ const getQueryText = (key: string) => {
   return typeof raw === "string" ? raw.trim() : ""
 }
 const isPackageCartMode = computed(() => getQueryText("mode") === "cart-package-visit")
-const isPackageMode = computed(() => isPackageCartMode.value || getQueryText("mode") === "package")
-const packageBookingIdentity = () => isPackageCartMode.value ? getQueryText("cartItemId") : getQueryText("orderId")
+const isNewPackageCart = computed(() => getQueryText("mode") === "cart-package")
+const isPackageMode = computed(() => isPackageCartMode.value || isNewPackageCart.value || getQueryText("mode") === "package")
+const packageBookingIdentity = () => isPackageCartMode.value
+  ? getQueryText("cartItemId")
+  : isNewPackageCart.value
+    ? `new:${getQueryText("packageId")}`
+    : getQueryText("orderId")
+const packageCartSelections = () => {
+  if (!isNewPackageCart.value) return null
+  try {
+    const parsed = JSON.parse(getQueryText("packageSelections"))
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
 const {
   options: packageServiceOptions,
   loading: packageServicesLoading,
@@ -569,9 +587,18 @@ const {
   locale,
   () => getQueryText("packageId"),
   () => isPackageCartMode.value ? getQueryText("cartItemId") : null,
+  () => packageCartSelections(),
 )
 const packageServiceSpuIds = computed(() => [...new Set(packageServiceOptions.value.map((item) => item.spuId))].sort())
 const DEFAULT_COUNTRY_CODE = "+971"
+const DEFAULT_BOOKING_LEAD_MINUTES = 60
+const configuredBookingLeadMinutes = Number(import.meta.env.VITE_BOOKING_LEAD_MINUTES)
+const bookingLeadMinutes =
+  Number.isFinite(configuredBookingLeadMinutes) && configuredBookingLeadMinutes >= 0
+    ? configuredBookingLeadMinutes
+    : DEFAULT_BOOKING_LEAD_MINUTES
+const DUBAI_UTC_OFFSET = "+04:00"
+const bookingThreshold = () => Date.now() + bookingLeadMinutes * 60 * 1000
 const COUNTRY_CODE_ENTRIES = [
   { value: "+971", labelEn: "UAE +971", labelZh: "阿联酋 +971" },
   { value: "+966", labelEn: "Saudi Arabia +966", labelZh: "沙特阿拉伯 +966" },
@@ -693,6 +720,17 @@ const getDateText = (date: Date): string => {
   const mm = `${date.getMonth() + 1}`.padStart(2, "0")
   const dd = `${date.getDate()}`.padStart(2, "0")
   return `${yyyy}-${mm}-${dd}`
+}
+
+const getDubaiDateText = (timestamp: number): string => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dubai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(timestamp))
+  const partMap = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  return `${partMap.year}-${partMap.month}-${partMap.day}`
 }
 
 const normalizeText = (value: unknown): string =>
@@ -898,14 +936,59 @@ const normalizeTimeRangeValue = (value: unknown): string => {
   return text
 }
 
-const minServiceDate = computed(() => getDateText(new Date()))
+const minServiceDate = computed(() => getDubaiDateText(bookingThreshold()))
 
 const datePickerLocale = computed(() =>
   locale.value.startsWith("ar") ? elLocaleAr : locale.value.startsWith("zh") ? elLocaleZhCn : elLocaleEn,
 )
 
-const isServiceDateDisabled = (date: Date) =>
-  getDateText(date) < minServiceDate.value
+const packageLastDate = ref("")
+let packageWindowRequest = 0
+const refreshPackageWindow = async () => {
+  const request = ++packageWindowRequest
+  if (!isPackageMode.value) {
+    packageLastDate.value = ""
+    return
+  }
+  const apply = (value: string) => {
+    if (request === packageWindowRequest) packageLastDate.value = value
+  }
+  try {
+    const orderId = getQueryText("orderId")
+    if (orderId) {
+      const detail = await getClientOrderDetailById(orderId)
+      if (request !== packageWindowRequest) return
+      const until = packageDeadlineDate(detail?.validUntil)
+      if (until) {
+        apply(until)
+        return
+      }
+      const snapshot = detail?.packageSnapshot as { validDays?: number } | undefined
+      const days = Number(snapshot?.validDays)
+      apply(days > 0 ? packageValidityLastDate(dubaiCalendarDate(), days) : "")
+      return
+    }
+    const packageId = getQueryText("packageId")
+    if (!packageId) {
+      apply("")
+      return
+    }
+    const card = await packageDetail(packageId)
+    if (request !== packageWindowRequest) return
+    const days = Number(card?.validDays)
+    apply(days > 0 ? packageValidityLastDate(dubaiCalendarDate(), days) : "")
+  } catch {
+    apply("")
+  }
+}
+watch(isPackageMode, () => { void refreshPackageWindow() }, { immediate: true })
+watch(() => [getQueryText("orderId"), getQueryText("packageId")] as const, () => { void refreshPackageWindow() })
+
+const isServiceDateDisabled = (date: Date) => {
+  const day = getDateText(date)
+  if (day < minServiceDate.value) return true
+  return Boolean(isPackageMode.value && packageLastDate.value && day > packageLastDate.value)
+}
 
 const localizedServiceDate = computed(() => {
   const matched = /^(\d{4})-(\d{2})-(\d{2})$/.exec(form.serviceDate)
@@ -953,11 +1036,11 @@ const isFutureServiceSlot = (dateText: string, timeText: string): boolean => {
   if (!dateText || !startTime) {
     return false
   }
-  const parsed = new Date(`${dateText}T${startTime}:00`)
-  if (Number.isNaN(parsed.getTime())) {
+  const slotTimestamp = Date.parse(`${dateText}T${startTime}:00${DUBAI_UTC_OFFSET}`)
+  if (Number.isNaN(slotTimestamp)) {
     return false
   }
-  return parsed.getTime() > Date.now()
+  return slotTimestamp >= bookingThreshold()
 }
 
 const selectableTimeOptions = computed(() => {
@@ -966,8 +1049,7 @@ const selectableTimeOptions = computed(() => {
     return [] as Array<{ time: string; available: boolean; timeRange: string }>
   }
 
-  const today = getDateText(new Date())
-  if (selectedDate < today) {
+  if (selectedDate < minServiceDate.value) {
     return []
   }
 
@@ -1092,7 +1174,12 @@ const fetchAvailableTimes = async (force = false) => {
   isTimeOptionsLoading.value = true
   try {
     const payload = isPackageMode.value
-      ? await loadPackageBookingTimes(spuIds, serviceDate)
+      ? await loadPackageBookingTimes(
+          spuIds,
+          serviceDate,
+          getQueryText("orderNo"),
+          getQueryText("packageId"),
+        )
       : await getAvailableSelectTime({
           spuId: Number.isFinite(Number(spuIds[0])) ? Number(spuIds[0]) : spuIds[0],
           serviceTime: serviceDate,
@@ -1269,7 +1356,7 @@ const packageId = computed(() => getPositiveQueryId("packageId"))
 const isCartEditMode = computed(() => isPackageCartMode.value || getQueryText("mode") === "cart-edit")
 const editingCartItemId = computed(() => getQueryText("cartItemId"))
 const isCartMode = computed(() =>
-  isPackageCartMode.value || ["cart", "cart-edit"].includes(getQueryText("mode")),
+  isNewPackageCart.value || isPackageCartMode.value || ["cart", "cart-edit"].includes(getQueryText("mode")),
 )
 const tabby = useTabbyCheckout(computed(() => isCartMode.value ? null : orderId.value), "web", tabbyContext, computed(() => total.value))
 const {
@@ -1281,7 +1368,7 @@ const canEditPromo = computed(() => !isCartMode.value && orderId.value !== null 
 const cartSkuDetail = computed(() =>
   parseQueryJson<CartSkuDetail | null>("cartSkuDetail", null),
 )
-const { addItem, refreshCart, removeItems, replacePackageVisit } = useCart({
+const { addItem, addPackageVisit, refreshCart, removeItems, replacePackageVisit } = useCart({
   initialize: !isPackageMode.value,
 })
 
@@ -1790,11 +1877,8 @@ const buildServiceDateTime = (): string | undefined => {
     return undefined
   }
   const timeValue = time || "00:00"
-  const parsed = new Date(`${date}T${timeValue}:00`)
-  if (Number.isNaN(parsed.getTime())) {
-    return undefined
-  }
-  if (parsed.getTime() <= Date.now()) {
+  const slotTimestamp = Date.parse(`${date}T${timeValue}:00${DUBAI_UTC_OFFSET}`)
+  if (Number.isNaN(slotTimestamp) || slotTimestamp < bookingThreshold()) {
     return undefined
   }
   return `${date} ${timeValue}`
@@ -1823,7 +1907,7 @@ const startStripePayment = async (targetOrderId: number) => {
     return
   }
 
-  const approvalUrl = normalizeText(
+  const approvalUrl = checkoutRedirectUrl(
     paymentData.approvalUrl ||
       paymentData.redirectUrl ||
       paymentData.checkoutUrl,
@@ -1842,7 +1926,7 @@ const startStripePayment = async (targetOrderId: number) => {
 
 const getValidationMessage = (): string => {
   if (isPackageMode.value) {
-    if ((!isPackageCartMode.value && orderId.value === null) || packageId.value === null) {
+    if ((!isPackageCartMode.value && !isNewPackageCart.value && orderId.value === null) || packageId.value === null) {
       return locale.value.startsWith('ar') ? "طلب الباقة غير صالح. ارجع إلى تفاصيل الباقة ثم أعد المحاولة." : locale.value === "zh"
         ? "套餐订单信息无效，请返回套餐详情后重试"
         : "The package order is invalid. Please return to the package details and try again."
@@ -1949,7 +2033,7 @@ const submitBooking = async () => {
       ElMessage.warning(validationMessage)
       return
     }
-    if (!isPackageCartMode.value && !agreedPolicy.value) {
+    if (!isCartMode.value && !agreedPolicy.value) {
       ElMessage.warning(t("client.orderConfirm.validation.policy"))
       return
     }
@@ -1965,7 +2049,7 @@ const submitBooking = async () => {
     return
   }
 
-  const useTabby = !isCartMode.value && tabbyAvailable.value && checkoutPaymentMethod.value === "tabby"
+  const useTabby = TABBY_CHECKOUT_ENABLED && !isCartMode.value && tabbyAvailable.value && checkoutPaymentMethod.value === "tabby"
   const addressPayload = {
     addressId: selectedAddressId.value as number,
     phoneCountryCode: normalizeText(form.countryCode) || DEFAULT_COUNTRY_CODE,
@@ -1987,6 +2071,28 @@ const submitBooking = async () => {
   const checkoutOrderId = orderId.value
   isSubmitting.value = true
   try {
+    if (isNewPackageCart.value) {
+      const selections = packageCartSelections()
+      if (!selections?.length) {
+        throw new Error(t("client.home.packages.chooseSkuRequired"))
+      }
+      await addPackageVisit({
+        ...addressPayload,
+        firstName: normalizeText(form.firstName),
+        lastName: normalizeText(form.lastName),
+        packageId: getQueryText("packageId"),
+        packageSelections: selections,
+      })
+      trackAddToCart({
+        contentId: getQueryText("packageId"),
+        contentName: summaryTitle.value,
+        contentType: "product_group",
+        value: getQueryNumber("total"),
+      })
+      ElMessage.success(t("client.home.packages.added"))
+      await router.replace({ name: "cart" })
+      return
+    }
     if (isPackageCartMode.value) {
       const originalRoute = route.fullPath
       const cartItemId = editingCartItemId.value

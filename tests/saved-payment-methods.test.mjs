@@ -33,6 +33,8 @@ const transpile = (source) =>
   ).outputText
 const componentCode = transpile(compiled)
 const apiCode = transpile(apiSource)
+const orderList = {}
+runInNewContext(transpile(read("src/modules/client/utils/order-list-page.ts")), { exports: orderList })
 const flush = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve()
 }
@@ -115,6 +117,7 @@ async function harness(t, locale = "en") {
   runInNewContext(apiCode, {
     exports: apiExports,
     require: (name) => {
+      if (name === "@/modules/client/utils/order-list-page") return orderList
       assert.equal(name, "@/modules/client/utils/request")
       return { __esModule: true, default: http }
     },

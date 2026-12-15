@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nextTick } from 'vue';
-import { asLocal, mountAuthPage } from './support/auth-verification.mjs';
+import { asLocal, loadAuthPhone, mountAuthPage } from './support/auth-verification.mjs';
 
 const login = 'src/modules/client/pages/login.vue';
 const register = 'src/modules/client/pages/register.vue';
@@ -17,6 +17,66 @@ const unreachable = (serverMessage) => ({
   status: 400,
   message: 'Request failed with status code 400',
   data: { success: false, errorCode, message: serverMessage, data: channelData },
+});
+
+test('telephone regions have distinct identities and searchable localized names and calling codes', () => {
+  const { authPhoneCountryOptions, phoneCountryMatches } = loadAuthPhone();
+  const { frequent, other } = authPhoneCountryOptions('zh');
+  assert.deepEqual(Array.from(frequent.slice(0, 4), ({ region }) => region), ['AE', 'EG', 'PK', 'SA']);
+  assert.equal(frequent[0].name, '阿拉伯联合酋长国');
+  for (const query of ['UAE', 'الإمارات', '971', '+٩٧١']) {
+    assert.equal(phoneCountryMatches(frequent[0], query), true);
+  }
+  for (const region of ['CA', 'US']) {
+    const country = other.find((item) => item.region === region);
+    assert.equal(country.dial, '1');
+    assert.equal(phoneCountryMatches(country, '+1'), true);
+  }
+});
+
+test('telephone normalization preserves national digits and uses explicit international prefixes', () => {
+  const { resolveAuthPhone, splitInternationalAuthPhone } = loadAuthPhone();
+  assert.equal(resolveAuthPhone('٠٥٠ ١٢٣ ٤٥٦٧', 'AE'), phone);
+  assert.equal(resolveAuthPhone('91000 00000', 'IN'), '+919100000000');
+  assert.equal(resolveAuthPhone('02 12345678', 'IT'), '+390212345678');
+  assert.equal(resolveAuthPhone('0092 300 1234567', 'AE'), '+923001234567');
+  assert.equal(resolveAuthPhone('phone 050 1234567', 'AE'), 'phone 050 1234567');
+  assert.equal(splitInternationalAuthPhone('4165550123', 'US'), undefined);
+  assert.deepEqual(asLocal(splitInternationalAuthPhone('+1 (416) 555-0123', 'US')), {
+    region: 'CA', national: '4165550123',
+  });
+});
+
+test('PC login applies international paste and reuses the last selected region for a new form', (t) => {
+  const phonePreferences = new Map();
+  const { state } = mountAuthPage(t, login, { phonePreferences });
+  assert.equal(state.phoneRegion, 'AE');
+  let prevented = false;
+  state.onPhonePaste({
+    clipboardData: { getData: () => '+1 (416) 555-0123' },
+    preventDefault: () => { prevented = true; },
+  });
+  assert.equal(prevented, true);
+  assert.equal(state.phoneRegion, 'CA');
+  assert.equal(state.form.whatsappPhone, '4165550123');
+  assert.equal(state.resolvedLoginAccount, '+14165550123');
+  assert.equal(mountAuthPage(t, register, { phonePreferences }).state.phoneRegion, 'CA');
+});
+
+test('a PC sign-in result for an obsolete phone cannot establish a session', async (t) => {
+  let finishLogin;
+  const { state, navigation, successes } = mountAuthPage(t, login, {
+    api: { loginByVerifyCode: () => new Promise((resolve) => { finishLogin = resolve; }) },
+  });
+  state.form.whatsappPhone = '0501234567';
+  state.form.code = '123456';
+  const pending = state.submitLogin();
+  state.setPhoneRegion('SA');
+  assert.equal(state.form.code, '');
+  finishLogin({ token: 'unused-fixture-token' });
+  await pending;
+  assert.deepEqual(navigation, []);
+  assert.deepEqual(successes, []);
 });
 
 test('PC login shows the server notice and switches to email without resending to that phone', async (t) => {
@@ -179,7 +239,8 @@ test('shared password reset falls back to the localized hint and sends only on e
   assert.equal(state.channel, 'email');
   state.chooseChannel('phone');
   await nextTick();
-  assert.equal(state.accountValue, phone);
+  assert.equal(state.accountValue, '501234567');
+  assert.equal(state.normalizedAccount, phone);
   await state.requestCode();
   assert.equal(state.emailHint, hintZh);
   assert.equal(state.countdown, 0);

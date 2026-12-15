@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
-import { analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports } from "./support/client-checkout.mjs"
+import { tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports } from "./support/client-checkout.mjs"
 
 // Execute real checkout code with local boundary mocks; never create real orders,
 // mutate a cart, load Stripe.js, or send a payment request.
@@ -105,7 +105,8 @@ async function harness(t, overrides = {}) {
       return { create: () => ({ mount() {}, destroy() {}, on() {} }) }
     } }),
   })
-  const tabbyExports = loadTabbyCheckout(route, browser, overrides.tabby)
+  const config = overrides.enableTabby === true ? tabbyConfig(true) : tabbyUtilsExports
+  const tabbyExports = loadTabbyCheckout(route, browser, overrides.tabby, undefined, undefined, config)
   const exports = {}
   runInNewContext(code, {
     exports, window: browser,
@@ -124,6 +125,7 @@ async function harness(t, overrides = {}) {
       if (name === "@/modules/client/locales/supported") return supportedLocaleExports
       if (name === "@/modules/client/utils/metaPixel") return analyticsStub
       if (name === "@/modules/client/composables/useTabbyCheckout") return tabbyExports
+      if (name === "@/modules/client/utils/tabby-checkout") return config
       if (name === "@/modules/client/composables/usePackageFirstBooking") return packageBookingExports
       if (name === "@/modules/client/utils/package-booking-times") return packageTimesExports
       if (name === "@/modules/client/utils/package-cart-appointment") return packageCartExports
@@ -191,11 +193,35 @@ test("PC package cart scheduling saves the exact selections on a common visit be
   assert.deepEqual(calls.replacement, { name: 'cart', query: { checkout: '1' } })
 })
 
+test("PC package checkout ignores stale Tabby selection even when eligible", async (t) => {
+  const attempts = []
+  const { state, calls, browser } = await harness(t, {
+    tabby: {
+      getTabbyAvailability: async () => { attempts.push("availability"); return { available: true } },
+      createTabbySession: async () => { attempts.push("session") },
+    },
+  })
+  await completeBooking(state)
+  assert.equal(state.tabbyAvailable, false)
+  assert.equal(state.tabbyBlocked, false)
+  state.checkoutPaymentMethod = "tabby"
+  state.handleConfirm()
+  state.agreedPolicy = true
+  await state.confirmPolicyAndContinue()
+  assert.deepEqual(attempts, [])
+  const writes = mutationCalls(calls)
+  assert.deepEqual(writes.map(({ name }) => name), ["saveContactAddress", "createPay"])
+  assert.deepEqual(writes.map(({ args }) => args[0].paymentMethod), ["stripe", "stripe"])
+  assert.equal(state.stripeDialogVisible, true)
+  assert.equal(browser.location.href, "")
+})
+
 test("PC package checkout saves booking details before sending the customer to eligible Tabby checkout", async (t) => {
   const hosted = "https://checkout.tabby.ai/12345"
   const sequence = []
   const { state, calls, browser } = await harness(t, {
     saveContact: async () => { sequence.push("save-address"); return 1 },
+    enableTabby: true,
     tabby: {
       getTabbyAvailability: async () => ({ available: true }),
       createTabbySession: async (orderId, surface) => {

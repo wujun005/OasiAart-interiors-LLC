@@ -23,6 +23,15 @@ runInNewContext(localeModule, { exports: supportedLocaleExports })
 export const tabbyUtilsExports = {}
 runInNewContext(tabbyUtils, { exports: tabbyUtilsExports, URL })
 
+// Two separate test contexts keep the enabled sandbox scenario independent of
+// the storefront flag. Never mutate the running app or the shared module.
+export function tabbyConfig(enabled) {
+  const exports = {}
+  runInNewContext(tabbyUtils, { exports, URL })
+  exports.TABBY_CHECKOUT_ENABLED = enabled
+  return exports
+}
+
 export const analyticsStub = { trackAddToCart() {}, trackInitiateCheckout() {} }
 
 export const packageCartFixture = {
@@ -55,7 +64,7 @@ export function loadPackageCartAppointment(api, auth = () => ({ isLoggedIn: true
   return exports
 }
 
-export function loadTabbyCheckout(route, browser, api = {}, replace = async () => {}, getStoredAuthSnapshot = () => ({ isLoggedIn: true, userInfo: { userId: '20' } })) {
+export function loadTabbyCheckout(route, browser, api = {}, replace = async () => {}, getStoredAuthSnapshot = () => ({ isLoggedIn: true, userInfo: { userId: '20' } }), config = tabbyUtilsExports) {
   const exports = {}
   runInNewContext(tabbyModule, {
     exports,
@@ -63,7 +72,7 @@ export function loadTabbyCheckout(route, browser, api = {}, replace = async () =
     require: (name) => {
       if (name === "vue") return Vue
       if (name === "vue-router") return { useRoute: () => route, useRouter: () => ({ replace }) }
-      if (name === "@/modules/client/utils/tabby-checkout") return tabbyUtilsExports
+      if (name === "@/modules/client/utils/tabby-checkout") return config
       if (name === "@/utils/auth-state") return { getStoredAuthSnapshot }
       if (name === "@/modules/client/api/tabby") return { getTabbyAvailability: async () => ({ available: false }), ...api }
       throw new Error(`Unexpected Tabby checkout dependency: ${name}`)

@@ -96,6 +96,9 @@
                 </el-select>
               </span>
               <span class="orders-h5__pill orders-h5__pill--quiet">{{ row.paymentStatusText }}</span>
+              <span v-if="row.packageAppointmentStatus" class="orders-h5__pill orders-h5__pill--alert">
+                {{ row.packageAppointmentStatus }}
+              </span>
               <span v-if="isFulfilmentUnavailable(row)" class="orders-h5__pill orders-h5__pill--alert">
                 {{ t("admin.orders.fulfilmentAvailability.unavailable") }}
               </span>
@@ -557,7 +560,7 @@
         </el-table-column>
         <el-table-column
           :label="t('admin.orders.table.orderStatus')"
-          width="136"
+          min-width="220"
         >
           <template #default="{ row }">
             <div class="order-status-cell">
@@ -579,6 +582,9 @@
               <el-tag v-if="isFulfilmentUnavailable(row)" type="danger" size="small" round>
                 {{ t("admin.orders.fulfilmentAvailability.unavailable") }}
               </el-tag>
+              <small v-if="row.packageAppointmentStatus" class="package-appointment-status">
+                {{ row.packageAppointmentStatus }}
+              </small>
             </div>
           </template>
         </el-table-column>
@@ -874,6 +880,9 @@
             <el-tag v-else :type="orderStatusTag(detailRow.orderStatusCode)" round>
               {{ detailRow.orderStatusText }}
             </el-tag>
+            <el-tag v-if="detailRow.packageAppointmentStatus" type="warning" round>
+              {{ detailRow.packageAppointmentStatus }}
+            </el-tag>
             <el-tag v-if="isFulfilmentUnavailable(detailRow)" type="danger" round>
               {{ t("admin.orders.fulfilmentAvailability.unavailable") }}
             </el-tag>
@@ -895,6 +904,7 @@
           </div>
         </section>
 
+        <PackageVisitCounts v-if="detailRow.packageOrder" :view="detailRow.packageView" />
         <section
           v-if="detailRow.fulfillments.length"
           class="order-detail__panel order-fulfillments"
@@ -1019,126 +1029,6 @@
               :media="supplier.completionEvidenceMedia"
               :legacy-photos="supplier.completePhotos"
             />
-          </article>
-        </section>
-
-        <section
-          v-if="detailRow.supplierSettlements.length"
-          class="order-detail__panel supplier-settlements"
-        >
-          <h3>{{ t("admin.orders.detail.supplierSettlement") }}</h3>
-          <article
-            v-for="settlement in detailRow.supplierSettlements"
-            :key="settlement.key"
-            class="supplier-settlements__supplier"
-          >
-            <header>
-              <strong>{{ settlement.supplierName || "—" }}</strong>
-              <small>{{ settlement.supplierMeta }}</small>
-            </header>
-            <div class="supplier-settlements__totals">
-              <div>
-                <span>{{ t("admin.orders.detail.settlementService") }}</span>
-                <b>{{ settlement.sku.withTax }}</b>
-                <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ settlement.sku.withoutTax }}</small>
-                <small>{{ t("admin.orders.detail.settlementTax") }} {{ settlement.sku.tax }}</small>
-              </div>
-              <div>
-                <span>{{ t("admin.orders.detail.settlementAddon") }}</span>
-                <b>{{ settlement.addon.withTax }}</b>
-                <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ settlement.addon.withoutTax }}</small>
-                <small>{{ t("admin.orders.detail.settlementTax") }} {{ settlement.addon.tax }}</small>
-              </div>
-              <div>
-                <span>{{ t("admin.orders.detail.settlementTotal") }}</span>
-                <b>{{ settlement.total.withTax }}</b>
-                <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ settlement.total.withoutTax }}</small>
-                <small>{{ t("admin.orders.detail.settlementTax") }} {{ settlement.total.tax }}</small>
-              </div>
-            </div>
-            <h4>{{ t("admin.orders.detail.settlementItems") }}</h4>
-            <div
-              v-for="item in settlement.items"
-              :key="item.key"
-              class="supplier-settlements__item"
-            >
-              <strong>{{ item.lineLabel }}</strong>
-              <p v-if="item.quoteModeLabel">
-                <span>{{ t("admin.orders.detail.settlementQuoteMode") }}</span>{{ item.quoteModeLabel }}
-              </p>
-              <p v-if="item.quotePriceText">
-                <span>{{ t("admin.orders.detail.settlementQuotePrice") }}</span>{{ item.quotePriceText }}
-              </p>
-              <p v-if="item.unitPriceText">
-                <span>{{ t("admin.orders.detail.settlementUnitPrice") }}</span>{{ item.unitPriceText }}
-              </p>
-              <p v-if="item.unitPriceWithMaterialText">
-                <span>{{ t("admin.orders.detail.settlementUnitWithMaterial") }}</span>{{ item.unitPriceWithMaterialText }}
-              </p>
-              <p v-if="item.unitPriceWithoutMaterialText">
-                <span>{{ t("admin.orders.detail.settlementUnitWithoutMaterial") }}</span>{{ item.unitPriceWithoutMaterialText }}
-              </p>
-              <p v-if="item.unitRateText">
-                <span>{{ t("admin.orders.detail.settlementUnitRate") }}</span>{{ item.unitRateText }}
-              </p>
-              <p v-if="item.quantity != null">
-                <span>{{ t("admin.orders.detail.settlementQuantity") }}</span>{{ item.quantity }}
-              </p>
-              <p v-if="item.staffCount != null">
-                <span>{{ t("admin.orders.detail.settlementStaff") }}</span>{{ item.staffCount }}
-              </p>
-              <p v-if="item.serviceHours != null">
-                <span>{{ t("admin.orders.detail.settlementHours") }}</span>{{ item.serviceHours }}
-              </p>
-              <p v-if="item.withMaterialText">
-                <span>{{ t("admin.orders.detail.settlementMaterial") }}</span>{{ item.withMaterialText }}
-              </p>
-              <p>
-                <span>{{ t("admin.orders.detail.settlementWithTax") }}</span>{{ item.amountWithTaxText }}
-              </p>
-              <p>
-                <span>{{ t("admin.orders.detail.settlementWithoutTax") }}</span>{{ item.amountWithoutTaxText }}
-              </p>
-              <p>
-                <span>{{ t("admin.orders.detail.settlementTax") }}</span>{{ item.taxAmountText }}
-              </p>
-              <p v-if="item.formula">
-                <span>{{ t("admin.orders.detail.settlementFormula") }}</span>{{ item.formula }}
-              </p>
-            </div>
-            <template v-if="settlement.visits.length">
-              <h4>{{ t("admin.orders.detail.settlementVisits") }}</h4>
-              <div
-                v-for="visit in settlement.visits"
-                :key="visit.key"
-                class="supplier-settlements__visit"
-              >
-                <header>
-                  <strong>{{ visit.title }}</strong>
-                  <el-tag v-if="!visit.scheduled" type="info" effect="plain" size="small">
-                    {{ t("admin.orders.detail.settlementUnscheduled") }}
-                  </el-tag>
-                </header>
-                <p>
-                  <span>{{ t("admin.orders.detail.settlementVisitSku") }}</span>
-                  {{ visit.sku.withTax }}
-                  <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ visit.sku.withoutTax }}</small>
-                  <small>{{ t("admin.orders.detail.settlementTax") }} {{ visit.sku.tax }}</small>
-                </p>
-                <p>
-                  <span>{{ t("admin.orders.detail.settlementVisitAddon") }}</span>
-                  {{ visit.addon.withTax }}
-                  <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ visit.addon.withoutTax }}</small>
-                  <small>{{ t("admin.orders.detail.settlementTax") }} {{ visit.addon.tax }}</small>
-                </p>
-                <p>
-                  <span>{{ t("admin.orders.detail.settlementVisitTotal") }}</span>
-                  {{ visit.total.withTax }}
-                  <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ visit.total.withoutTax }}</small>
-                  <small>{{ t("admin.orders.detail.settlementTax") }} {{ visit.total.tax }}</small>
-                </p>
-              </div>
-            </template>
           </article>
         </section>
 
@@ -1702,6 +1592,127 @@
             </div>
           </dl>
         </section>
+
+        <section
+          v-if="detailRow.supplierSettlements.length"
+          class="order-detail__panel supplier-settlements"
+        >
+          <h3>{{ t("admin.orders.detail.supplierSettlement") }}</h3>
+          <article
+            v-for="settlement in detailRow.supplierSettlements"
+            :key="settlement.key"
+            class="supplier-settlements__supplier"
+          >
+            <header>
+              <strong>{{ settlement.supplierName || "—" }}</strong>
+              <small>{{ settlement.supplierMeta }}</small>
+            </header>
+            <div class="supplier-settlements__totals">
+              <div>
+                <span>{{ t("admin.orders.detail.settlementService") }}</span>
+                <b>{{ settlement.sku.withTax }}</b>
+                <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ settlement.sku.withoutTax }}</small>
+                <small>{{ t("admin.orders.detail.settlementTax") }} {{ settlement.sku.tax }}</small>
+              </div>
+              <div>
+                <span>{{ t("admin.orders.detail.settlementAddon") }}</span>
+                <b>{{ settlement.addon.withTax }}</b>
+                <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ settlement.addon.withoutTax }}</small>
+                <small>{{ t("admin.orders.detail.settlementTax") }} {{ settlement.addon.tax }}</small>
+              </div>
+              <div>
+                <span>{{ t("admin.orders.detail.settlementTotal") }}</span>
+                <b>{{ settlement.total.withTax }}</b>
+                <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ settlement.total.withoutTax }}</small>
+                <small>{{ t("admin.orders.detail.settlementTax") }} {{ settlement.total.tax }}</small>
+              </div>
+            </div>
+            <h4>{{ t("admin.orders.detail.settlementItems") }}</h4>
+            <div
+              v-for="item in settlement.items"
+              :key="item.key"
+              class="supplier-settlements__item"
+            >
+              <strong>{{ item.lineLabel }}</strong>
+              <p v-if="item.quoteModeLabel">
+                <span>{{ t("admin.orders.detail.settlementQuoteMode") }}</span>{{ item.quoteModeLabel }}
+              </p>
+              <p v-if="item.quotePriceText">
+                <span>{{ t("admin.orders.detail.settlementQuotePrice") }}</span>{{ item.quotePriceText }}
+              </p>
+              <p v-if="item.unitPriceText">
+                <span>{{ t("admin.orders.detail.settlementUnitPrice") }}</span>{{ item.unitPriceText }}
+              </p>
+              <p v-if="item.unitPriceWithMaterialText">
+                <span>{{ t("admin.orders.detail.settlementUnitWithMaterial") }}</span>{{ item.unitPriceWithMaterialText }}
+              </p>
+              <p v-if="item.unitPriceWithoutMaterialText">
+                <span>{{ t("admin.orders.detail.settlementUnitWithoutMaterial") }}</span>{{ item.unitPriceWithoutMaterialText }}
+              </p>
+              <p v-if="item.unitRateText">
+                <span>{{ t("admin.orders.detail.settlementUnitRate") }}</span>{{ item.unitRateText }}
+              </p>
+              <p v-if="item.quantity != null">
+                <span>{{ t("admin.orders.detail.settlementQuantity") }}</span>{{ item.quantity }}
+              </p>
+              <p v-if="item.staffCount != null">
+                <span>{{ t("admin.orders.detail.settlementStaff") }}</span>{{ item.staffCount }}
+              </p>
+              <p v-if="item.serviceHours != null">
+                <span>{{ t("admin.orders.detail.settlementHours") }}</span>{{ item.serviceHours }}
+              </p>
+              <p v-if="item.withMaterialText">
+                <span>{{ t("admin.orders.detail.settlementMaterial") }}</span>{{ item.withMaterialText }}
+              </p>
+              <p>
+                <span>{{ t("admin.orders.detail.settlementWithTax") }}</span>{{ item.amountWithTaxText }}
+              </p>
+              <p>
+                <span>{{ t("admin.orders.detail.settlementWithoutTax") }}</span>{{ item.amountWithoutTaxText }}
+              </p>
+              <p>
+                <span>{{ t("admin.orders.detail.settlementTax") }}</span>{{ item.taxAmountText }}
+              </p>
+              <p v-if="item.formula">
+                <span>{{ t("admin.orders.detail.settlementFormula") }}</span>{{ item.formula }}
+              </p>
+            </div>
+            <template v-if="settlement.visits.length">
+              <h4>{{ t("admin.orders.detail.settlementVisits") }}</h4>
+              <div
+                v-for="visit in settlement.visits"
+                :key="visit.key"
+                class="supplier-settlements__visit"
+              >
+                <header>
+                  <strong>{{ visit.title }}</strong>
+                  <el-tag v-if="!visit.scheduled" type="info" effect="plain" size="small">
+                    {{ t("admin.orders.detail.settlementUnscheduled") }}
+                  </el-tag>
+                </header>
+                <p>
+                  <span>{{ t("admin.orders.detail.settlementVisitSku") }}</span>
+                  {{ visit.sku.withTax }}
+                  <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ visit.sku.withoutTax }}</small>
+                  <small>{{ t("admin.orders.detail.settlementTax") }} {{ visit.sku.tax }}</small>
+                </p>
+                <p>
+                  <span>{{ t("admin.orders.detail.settlementVisitAddon") }}</span>
+                  {{ visit.addon.withTax }}
+                  <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ visit.addon.withoutTax }}</small>
+                  <small>{{ t("admin.orders.detail.settlementTax") }} {{ visit.addon.tax }}</small>
+                </p>
+                <p>
+                  <span>{{ t("admin.orders.detail.settlementVisitTotal") }}</span>
+                  {{ visit.total.withTax }}
+                  <small>{{ t("admin.orders.detail.settlementWithoutTax") }} {{ visit.total.withoutTax }}</small>
+                  <small>{{ t("admin.orders.detail.settlementTax") }} {{ visit.total.tax }}</small>
+                </p>
+              </div>
+            </template>
+          </article>
+        </section>
+
       </div>
       <template v-if="!isOrdersH5" #footer>
         <el-button @click="detailDrawerVisible = false">
@@ -2145,6 +2156,9 @@
           <el-button link type="primary" @click="clearLegacySupplierAssignment">{{ t("admin.orders.form.clearExistingSuppliers") }}</el-button>
         </p>
         <p class="h5-assign__hint">{{ t("admin.orders.form.assignHint") }}</p>
+        <p v-if="assignIncludesPackage" class="package-assign-warning">
+          {{ t("admin.orders.dialog.recommendPackageVisit") }}
+        </p>
         <p v-if="assignFailure" class="h5-assign__error" role="alert">{{ assignFailure }}</p>
         <div class="h5-assign__footer">
           <button type="button" :disabled="assignSubmitting" @click="assignDialogVisible = false">
@@ -2225,6 +2239,9 @@
             <el-button link type="primary" @click="clearLegacySupplierAssignment">{{ t("admin.orders.form.clearExistingSuppliers") }}</el-button>
           </p>
           <p class="assign-hint">{{ t("admin.orders.form.assignHint") }}</p>
+          <p v-if="assignIncludesPackage" class="package-assign-warning">
+            {{ t("admin.orders.dialog.recommendPackageVisit") }}
+          </p>
           <p v-if="assignFailure" class="assign-hint assign-hint--error" role="alert">{{ assignFailure }}</p>
         </el-form-item>
       </el-form>
@@ -2256,17 +2273,12 @@
         ·
         {{ t("admin.orders.dialog.recommendHint") }}
       </p>
-      <el-form v-if="recommendVisits.length > 1" label-width="118px">
-        <p v-if="recommendPackageOrder" class="recommend-hint">
-          {{ t("admin.orders.dialog.recommendPackageVisit") }}
-        </p>
+      <p v-if="recommendPackageOrder" class="package-assign-warning">
+        {{ t("admin.orders.dialog.recommendPackageVisit") }}
+      </p>
+      <el-form v-else-if="recommendVisits.length > 1" label-width="118px">
         <el-form-item :label="t('admin.orders.dialog.recommendVisit')">
           <el-select v-model="recommendFulfillmentId" style="width: 100%">
-            <el-option
-              v-if="recommendPackageOrder"
-              :label="t('admin.orders.dialog.recommendAllOpenVisits')"
-              value="all"
-            />
             <el-option
               v-for="visit in recommendVisits"
               :key="visit.id || visit.key"
@@ -2391,6 +2403,7 @@ import {
 import { detail as getSupplierDetail } from "@/modules/admin/api/supplier"
 import { page as pageServices } from "@/modules/admin/api/spu"
 import CompletionEvidenceGallery from "@/modules/admin/components/CompletionEvidenceGallery.vue"
+import PackageVisitCounts from "@/modules/admin/components/PackageVisitCounts.vue"
 import { visibleCompletionEvidence } from "@/modules/admin/utils/completion-evidence"
 
 type I18nText = Record<string, string>
@@ -2517,6 +2530,7 @@ type OrderRow = {
   orderNo: string
   orderSource: string
   packageOrder: boolean
+  packageView: Record<string, unknown> | null
   quoteMode: number | null
   withMaterial: boolean | null
   staffCount: number | null
@@ -2569,6 +2583,7 @@ type OrderRow = {
   canMarkFulfilmentUnavailable: boolean
   paymentStatusCode: number | null
   orderStatusText: string
+  packageAppointmentStatus: string
   paymentStatusText: string
   paymentIntentId: string
   paymentMethod: string
@@ -2918,7 +2933,7 @@ const recommendOrderId = ref<number | null>(null)
 const recommendOrderNo = ref("")
 const recommendPackageOrder = ref(false)
 const recommendSupplierId = ref<number | null>(null)
-const recommendFulfillmentId = ref<number | "all" | null>(null)
+const recommendFulfillmentId = ref<number | null>(null)
 const recommendVisits = ref<OrderFulfillment[]>([])
 const recommendSuppliers = ref<RecommendSupplier[]>([])
 let recommendRequest = 0
@@ -2926,6 +2941,11 @@ const assignSubmitting = ref(false)
 const assignTarget = ref<OrderRow | null>(null)
 const bulkAssignMode = ref(false)
 const bulkAssignTargets = ref<OrderRow[]>([])
+const assignIncludesPackage = computed(() =>
+  bulkAssignMode.value
+    ? bulkAssignTargets.value.some((row) => row.packageOrder)
+    : Boolean(assignTarget.value?.packageOrder),
+)
 const bulkCompleting = ref(false)
 const supplierLoading = ref(false)
 const supplierOptions = ref<SupplierOption[]>([])
@@ -5111,6 +5131,7 @@ const parseOrderRow = (item: any): OrderRow => {
     orderNo: String(order.orderNo ?? item.orderNo ?? "").trim(),
     orderSource: normalizeOrderSource(order.orderSource ?? item.orderSource),
     packageOrder: isPackageOrderRecord(order, item),
+    packageView: order.packageView ?? item.packageView ?? order.packageDetail ?? item.packageDetail ?? null,
     bookingFulfilmentStatus: order.bookingFulfilmentStatus ?? item.bookingFulfilmentStatus ?? null,
     canMarkFulfilmentUnavailable: normalizeBoolean(
       order.canMarkFulfilmentUnavailable ?? item.canMarkFulfilmentUnavailable,
@@ -5283,6 +5304,12 @@ const parseOrderRow = (item: any): OrderRow => {
         ? String(rawOrderStatus ?? "").trim() || "-"
         : getOrderStatusText(orderStatusCode),
     ),
+    packageAppointmentStatus: pickI18nValue(
+      (order.packageAppointmentStatusI18n ??
+        item.packageAppointmentStatusI18n ??
+        {}) as I18nText,
+      "",
+    ).trim(),
     paymentStatusText: pickI18nValue(
       paymentStatusNameI18n,
       paymentStatusCode === null
@@ -5818,6 +5845,7 @@ const openSupplierView = async (row: OrderRow) => {
 
 const canRecommendSupplier = (row: OrderRow | null | undefined) =>
   Boolean(row?.orderId) &&
+  row?.orderStatusCode === 1 &&
   row?.paymentStatusCode === 1 &&
   canAction("btn:/admin/orders:assign")
 
@@ -5873,18 +5901,16 @@ const selectRecommendSupplier = (row: RecommendSupplier) => {
 }
 
 const openRecommendDialog = async (row: OrderRow) => {
-  if (!row.orderId || recommendSubmitting.value) return
-  const visits = row.fulfillments.filter((visit) => visit.assignable && visit.id != null)
+  if (!row.orderId || !canRecommendSupplier(row) || recommendSubmitting.value) return
+  const visits = row.packageOrder
+    ? []
+    : row.fulfillments.filter((visit) => visit.assignable && visit.id != null)
   recommendOrderId.value = row.orderId
   recommendOrderNo.value = row.orderNo
   recommendPackageOrder.value = row.packageOrder
   recommendSupplierId.value = null
   recommendVisits.value = visits
-  recommendFulfillmentId.value = visits.length === 1
-    ? visits[0].id
-    : row.packageOrder
-      ? "all"
-      : null
+  recommendFulfillmentId.value = visits.length === 1 ? visits[0].id : null
   recommendSuppliers.value = []
   assignFailure.value = ""
   recommendVisible.value = true
@@ -5936,15 +5962,20 @@ const showAssignFailure = async (error: unknown) => {
 }
 
 const submitRecommendSupplier = async () => {
+  if (recommendSubmitting.value || !recommendVisible.value) return
   const orderId = recommendOrderId.value
   const supplierId = recommendSupplierId.value
   if (!orderId || supplierId == null) {
     ElMessage.warning(t("admin.orders.message.recommendSelect"))
     return
   }
-  const fulfillmentId = typeof recommendFulfillmentId.value === "number"
-    ? recommendFulfillmentId.value
-    : null
+  const latest = orders.value.find((row) => row.orderId === orderId)
+  if (latest && isSupplierReadOnly(latest)) {
+    ElMessage.warning(t("admin.orders.message.supplierReadOnly"))
+    return
+  }
+  // A package is reassigned as a whole, even when only one visit is booked.
+  const fulfillmentId = recommendPackageOrder.value ? null : recommendFulfillmentId.value
   if (!recommendPackageOrder.value && recommendVisits.value.length > 1 && fulfillmentId == null) {
     ElMessage.warning(t("admin.orders.message.recommendSelectVisit"))
     return
@@ -7352,6 +7383,15 @@ onBeforeUnmount(() => {
   margin-top: 0;
   margin-bottom: 12px;
 }
+.package-assign-warning {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff6e5;
+  color: #784608;
+  font-size: 13px;
+  line-height: 1.55;
+}
 .recommend-sub {
   color: #7a7166;
   font-size: 12px;
@@ -7754,6 +7794,13 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
+}
+.package-appointment-status {
+  margin: 0;
+  color: #8a5a12;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
 }
 .order-detail__columns {
   display: grid;

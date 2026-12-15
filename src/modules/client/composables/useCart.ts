@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import {
   addCartItem,
+  addCartPackageAppointment,
   addPackageToCart,
   getCartDetail,
   getCartList,
@@ -43,6 +44,8 @@ export interface CartItem {
   }>;
   /** Service price before VAT, used for cart line-item display. */
   unitPrice: number;
+  /** Catalog price before the package or campaign discount, when it is higher. */
+  originalPrice?: number;
   /** Amount charged for the line item after VAT. */
   priceWithTax: number;
   detailPath?: string;
@@ -142,6 +145,10 @@ const normalizeRecord = (record: ClientCartItemRecord): CartItem => {
       ? amountWithTax
       : unitPrice * (1 + TAX_RATE),
   );
+  const catalogPrice = Number(record.originalPrice);
+  const originalPrice = Number.isFinite(catalogPrice) && catalogPrice > unitPrice + 0.009
+    ? roundMoney(catalogPrice)
+    : undefined;
   const packageImage = (record.imageUrls || []).find((url) => String(url || '').trim());
   return {
     id: String(record.cartItemId || ''),
@@ -169,6 +176,7 @@ const normalizeRecord = (record: ClientCartItemRecord): CartItem => {
     skuDetail,
     packageSelections: Array.isArray(record.packageSelections) ? record.packageSelections : [],
     unitPrice,
+    originalPrice,
     priceWithTax,
     detailPath: isPackage && packageId
       ? `/packages/${packageId}`
@@ -269,6 +277,12 @@ export const useCart = (options: { initialize?: boolean } = {}) => {
     return cartItem;
   };
 
+  const addPackageVisit = async (params: Parameters<typeof addCartPackageAppointment>[0]) => {
+    const cartItem = await addCartPackageAppointment(params);
+    await refreshCart();
+    return cartItem;
+  };
+
   const setSelected = (id: string, selected: boolean) => {
     const item = cartItems.value.find((entry) => entry.id === id);
     if (item) item.selected = selected;
@@ -331,6 +345,7 @@ export const useCart = (options: { initialize?: boolean } = {}) => {
     error: cartError,
     addItem,
     addPackage,
+    addPackageVisit,
     replacePackageVisit,
     refreshCart,
     setSelected,

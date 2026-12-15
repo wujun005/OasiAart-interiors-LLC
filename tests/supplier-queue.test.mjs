@@ -38,18 +38,22 @@ test('quote badges keep pending, rejected, and approved counts visible together'
   assert.equal(supplierQuoteBadges({ effectiveCount: 0, pendingCount: 0 }).none, true)
 })
 
-test('queue focus matches price changes, missing quotes, and licences that need attention', () => {
+test('queue focus matches price changes, missing quotes, and licences that need attention', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 18, 12).getTime() })
   assert.equal(supplierMatchesQueueFocus({ priceChangePendingCount: 2, effectiveCount: 1 }, 'priceChange'), true)
   assert.equal(supplierMatchesQueueFocus({ priceChangePendingCount: 0, effectiveCount: 1 }, 'priceChange'), false)
   assert.equal(supplierMatchesQueueFocus({ effectiveCount: 0, pendingCount: 0, priceChangePendingCount: 0 }, 'noQuote'), true)
   assert.equal(supplierMatchesQueueFocus({ effectiveCount: 3 }, 'noQuote'), false)
   assert.equal(supplierMatchesQueueFocus({ licenseExpiry: '2026-10-01' }, 'licence'), true)
   assert.equal(supplierMatchesQueueFocus({ licenseExpiry: '2026-11-01' }, 'licence'), true)
+  assert.equal(supplierMatchesQueueFocus({ licenseExpiry: '2026-11-17' }, 'licence'), true)
+  assert.equal(supplierMatchesQueueFocus({ licenseExpiry: '2026-11-18' }, 'licence'), false)
   assert.equal(supplierMatchesQueueFocus({ licenseExpiry: '2027-01-01' }, 'licence'), false)
   assert.equal(supplierMatchesQueueFocus({}, 'licence'), false)
 })
 
-test('missing quotes and an expired licence stay with the items that need action', () => {
+test('missing quotes and an expired licence stay with the items that need action', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 18, 12).getTime() })
   const sorted = sortSupplierQueue([
     { id: 'settled', onboardingStatus: 2, effectiveCount: 3, latestSubmitTime: '2026-10-18 21:11' },
     { id: 'no-quote', onboardingStatus: 2, effectiveCount: 0, latestSubmitTime: '2026-10-12 10:00' },

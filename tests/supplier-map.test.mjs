@@ -11,19 +11,26 @@ const code = ts.transpileModule(source, {
 const exports = {}
 runInNewContext(code, { exports, URL })
 
-test('coordinates open Google driving navigation', () => {
+test('web navigation prefers the complete written address when a pin and coordinates also exist', () => {
+  const url = exports.googleNavigateUrl({
+    serviceAddress: 'Dubai Marina', building: 'Tower A', roomNo: '1201',
+    latitude: '25.2048', longitude: '55.2708', pinLocation: 'https://www.google.com/maps?q=25.2048,55.2708',
+  })
+  assert.equal(new URL(url).searchParams.get('destination'), 'Dubai Marina, Tower A, 1201')
+})
+
+test('coordinates open Google driving navigation without a written address', () => {
   const url = exports.googleNavigateUrl({
     latitude: '25.2048',
     longitude: '55.2708',
     pinLocation: 'https://www.google.com/maps?q=25.2048,55.2708',
-    serviceAddress: 'Dubai Marina',
   })
   assert.equal(url, 'https://www.google.com/maps/dir/?api=1&destination=25.2048%2C55.2708&travelmode=driving')
 })
 
-test('a server pin is used when coordinates are missing', () => {
+test('a server pin is used when the address and coordinates are missing', () => {
   const pin = 'https://www.google.com/maps/search/?api=1&query=Dubai+Marina'
-  assert.equal(exports.googleNavigateUrl({ pinLocation: pin, serviceAddress: 'Dubai Marina' }), pin)
+  assert.equal(exports.googleNavigateUrl({ pinLocation: pin }), pin)
 })
 
 test('an address opens navigation when the server sends no pin', () => {
@@ -41,6 +48,7 @@ test('blank location has no navigation link', () => {
 test('dangerous server pins fall back to encoded address navigation', () => {
   const fallback = 'https://www.google.com/maps/dir/?api=1&destination=Dubai%20Marina%2C%20Villa%2012&travelmode=driving'
   for (const pinLocation of ['javascript:alert(document.domain)', 'data:text/html,<script>alert(1)</script>']) {
+    assert.equal(exports.googleNavigateUrl({ pinLocation }), '')
     assert.equal(
       exports.googleNavigateUrl({ pinLocation, serviceAddress: 'Dubai Marina', building: 'Villa 12' }),
       fallback,
@@ -58,6 +66,7 @@ test('invalid, out-of-range, and unpaired coordinates fall back to encoded addre
     { longitude: '55.2708' },
   ]
   for (const coordinatePair of coordinates) {
+    assert.equal(exports.googleNavigateUrl(coordinatePair), '')
     assert.equal(exports.googleNavigateUrl({ ...coordinatePair, serviceAddress: 'Dubai Marina' }), fallback)
   }
 })

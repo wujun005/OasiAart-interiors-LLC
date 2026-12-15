@@ -156,19 +156,42 @@ test('H5 registration keeps an emailed code usable and drops an unreachable phon
   assert.equal(registered.verifyCode, '123456');
 });
 
-test('H5 registration supports email-only and clears stale verification if email changes', async (t) => {
+test('H5 registration requires a phone before sending and clears stale verification if email changes', async (t) => {
   let sent;
-  const { state } = mount(t, 'register', {
+  const { state, failures } = mount(t, 'register', {
     api: {
       sendRegisterCode: async (request) => { sent = asLocal(request); return { success: true }; },
     },
   });
   state.form.email = 'test@example.com';
   await state.requestRegistrationCode();
-  assert.deepEqual(sent, { email: 'test@example.com' });
+  assert.equal(sent, undefined);
+  assert.deepEqual(failures, ['client.login.verification.phoneRequired']);
+  state.form.phone = '0501234567';
+  await state.requestRegistrationCode();
+  assert.deepEqual(sent, { email: 'test@example.com', phone: '+971501234567' });
   state.form.code = '123456';
   state.form.email = 'another@example.com';
   assert.equal(state.emailCodeSent, false);
   assert.equal(state.form.code, '');
   assert.equal(state.codeCooldown, 0);
+});
+
+test('H5 registration keeps an unchanged email verification when the phone destination changes', async (t) => {
+  let finishSend;
+  const { state } = mount(t, 'register', {
+    api: { sendRegisterCode: () => new Promise((resolve) => { finishSend = resolve; }) },
+  });
+  state.form.email = 'test@example.com';
+  state.form.phone = '0501234567';
+  const pending = state.requestRegistrationCode();
+  state.form.code = '123456';
+  state.setPhoneRegion('SA');
+  assert.equal(state.form.code, '123456');
+  assert.equal(state.sendingCode, true);
+  finishSend({ success: true, data: { emailSent: true, preferEmail: true, whatsappReachable: false } });
+  await pending;
+  assert.equal(state.emailCodeSent, true);
+  assert.equal(state.activeFallback, null);
+  assert.equal(state.codeCooldown, 60);
 });

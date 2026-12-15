@@ -570,7 +570,7 @@ const showAttention = (item: OrderAttentionNotice) => {
   while (attentionHandles.length > 3) attentionHandles.shift()?.close()
 }
 const pollAttention = async () => {
-  if (isSupplierPortal.value || isStaffOrdersWorkspace.value) return
+  if (isSupplierPortal.value || isStaffOrdersWorkspace.value || resolveAllowedAdminPath('/admin/orders') !== '/admin/orders') return
   try {
     const response = await platformAttention()
     const body = response?.data?.data ?? response?.data ?? response

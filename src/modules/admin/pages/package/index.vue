@@ -200,6 +200,12 @@
         <el-form-item :label="t('admin.packageList.form.validDays')" required>
           <el-input-number v-model="form.validDays" :min="1" :step="1" :precision="0" />
         </el-form-item>
+        <el-form-item :label="t('admin.packageList.form.visitNumber')" required>
+          <div class="discount-field">
+            <el-input-number v-model="form.visitNumber" :min="1" :step="1" :precision="0" />
+            <p class="field-hint">{{ t('admin.packageList.form.visitNumberHint') }}</p>
+          </div>
+        </el-form-item>
         <el-form-item :label="t('admin.packageList.form.discount')" required>
           <div class="discount-field">
             <div class="discount-input">
@@ -362,10 +368,6 @@
                   <p v-else class="field-hint">{{ t('admin.packageList.form.skuEmpty') }}</p>
                   <p class="field-hint">{{ t('admin.packageList.form.skuHint') }}</p>
                 </div>
-              </div>
-              <div v-if="block.spuId" class="field-row">
-                <span class="field-label">{{ t('admin.packageList.form.times') }}</span>
-                <el-input-number v-model="block.redeemTimes" :min="1" :step="1" :precision="0" />
               </div>
             </section>
             <div class="spu-picker-actions">
@@ -911,6 +913,7 @@ let componentActive = false;
 const form = reactive({
   categoryId: null as number | null,
   validDays: 30,
+  visitNumber: 1 as number | null,
   discountPercent: 100 as number | null,
   displayTotalPrice: null as number | null,
   displaySalePrice: null as number | null,
@@ -974,6 +977,7 @@ const resetForm = () => {
   editingId.value = null;
   form.categoryId = null;
   form.validDays = 30;
+  form.visitNumber = 1;
   form.discountPercent = 100;
   form.displayTotalPrice = null;
   form.displaySalePrice = null;
@@ -1183,6 +1187,7 @@ const fillFromDetail = async (detail: any, isCurrent = () => true) => {
   editingId.value = Number(detail.id);
   form.categoryId = detail.categoryId ? Number(detail.categoryId) : null;
   form.validDays = Number(detail.validDays || 1);
+  form.visitNumber = packageVisitNumberFrom(detail);
   const loadedDiscount = moneyNumber(detail.discount);
   form.discountPercent = loadedDiscount == null ? 100 : Math.round(loadedDiscount * 100);
   form.displayTotalPrice = moneyNumber(detail.displayTotalPrice);
@@ -1349,9 +1354,9 @@ const packagePriceSummary = computed(() => {
   let total = 0;
   let sale = 0;
   let hasPrice = false;
+  const times = Math.max(1, Number(form.visitNumber) || 1);
   spuBlocks.value.forEach((block) => {
     if (!block.spuId) return;
-    const times = Math.max(1, Number(block.redeemTimes) || 1);
     block.skus.forEach((sku) => {
       if (sku.price == null) return;
       hasPrice = true;
@@ -1364,7 +1369,17 @@ const packagePriceSummary = computed(() => {
   return { total: roundMoney(total), sale: roundMoney(sale) };
 });
 
+const packageVisitNumberFrom = (detail: { visitNumber?: unknown; items?: Array<{ redeemTimes?: unknown } | null> | null }) => {
+  const stored = Number(detail?.visitNumber);
+  if (Number.isInteger(stored) && stored > 0) return stored;
+  const counts = (Array.isArray(detail?.items) ? detail.items : [])
+    .map((item) => Number(item?.redeemTimes))
+    .filter((count) => Number.isInteger(count) && count > 0);
+  return counts.length ? Math.max(...counts) : 1;
+};
+
 const selectedItems = () => {
+  const visits = Math.max(1, Number(form.visitNumber) || 1);
   const items: Array<{ bindType: 1; spuId: number; quantity: number; redeemTimes: number; sort: number }> = [];
   spuBlocks.value.forEach((block) => {
     if (!block.spuId) return;
@@ -1372,7 +1387,7 @@ const selectedItems = () => {
       bindType: 1,
       spuId: block.spuId,
       quantity: 1,
-      redeemTimes: Math.max(1, Number(block.redeemTimes) || 1),
+      redeemTimes: visits,
       sort: items.length,
     });
   });
@@ -1394,13 +1409,14 @@ const save = async () => {
     ElMessage.warning(t('admin.packageList.validation.validDays'));
     return;
   }
+  const visits = Number(form.visitNumber);
+  if (!Number.isInteger(visits) || visits < 1) {
+    ElMessage.warning(t('admin.packageList.validation.visitNumber'));
+    return;
+  }
   const items = selectedItems();
   if (!items.length) {
     ElMessage.warning(t('admin.packageList.validation.skuRequired'));
-    return;
-  }
-  if (items.some((item) => !item.redeemTimes || item.redeemTimes < 1)) {
-    ElMessage.warning(t('admin.packageList.validation.redeemTimes'));
     return;
   }
   const nameI18n = rowsToMap(nameRows.value);
@@ -1429,6 +1445,7 @@ const save = async () => {
       id: editingId.value || undefined,
       categoryId: form.categoryId,
       validDays: form.validDays,
+      visitNumber: Number(form.visitNumber),
       discount: percentToDiscount(discountPercent),
       nameI18n,
       descI18n: rowsToMap(descRows.value),

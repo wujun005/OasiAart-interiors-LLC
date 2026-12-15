@@ -50,19 +50,11 @@
             </label>
             <div class="auth-account">
               <div v-if="!showEmailAccount" class="auth-prefix">
-                <select
-                  v-model="form.countryCode"
-                  autocomplete="tel-country-code"
-                  :aria-label="t('client.login.password.countryCodeLabel')"
-                >
-                  <option
-                    v-for="item in countryCodeOptions"
-                    :key="item.value"
-                    :value="item.value"
-                  >
-                    {{ item.value }}
-                  </option>
-                </select>
+                <PhoneCountryPicker
+                  :model-value="phoneRegion"
+                  :disabled="submitting"
+                  @update:model-value="setPhoneRegion"
+                />
               </div>
               <div class="auth-input">
                 <van-icon name="contact-o" />
@@ -70,6 +62,10 @@
                   id="login-account"
                   ref="accountInput"
                   v-model.trim="account"
+                  dir="ltr"
+                  :disabled="submitting"
+                  @paste="onPhonePaste"
+                  @change="onPhoneChange"
                   :type="loginMode === 'email' ? 'email' : loginMode === 'phone' ? 'tel' : 'text'"
                   :autocomplete="loginMode === 'email' ? 'email' : loginMode === 'phone' ? 'tel-national' : 'username'"
                   :placeholder="t(showEmailAccount ? 'client.login.register.emailPlaceholder' : 'client.login.register.phoneNumberPlaceholder')"
@@ -196,12 +192,9 @@ import ForgotPasswordDialog from '@/modules/client/components/ForgotPasswordDial
 import { localeShortLabel, nextClientLocale, setClientLocale } from '@/modules/client/locales';
 import { emailVerificationFallback, knownEmailVerificationFallback } from '@/modules/client/utils/verificationChannel';
 import { openClientLegalPage, saveClientToken } from '@/modules/h5/utils/auth';
-import {
-  DEFAULT_LOGIN_COUNTRY_CODE,
-  isEmailLoginAccount,
-  LOGIN_COUNTRY_CODE_OPTIONS,
-  resolveLoginAccount,
-} from '@/utils/login-account';
+import { isEmailLoginAccount } from '@/utils/login-account';
+import { isAuthPhoneNumber, useAuthPhone } from '@/modules/client/utils/auth-phone';
+import PhoneCountryPicker from '@/modules/client/components/PhoneCountryPicker.vue';
 
 type LoginMode = 'email' | 'phone' | 'password';
 
@@ -212,7 +205,6 @@ const router = useRouter();
 const route = useRoute();
 
 const form = reactive({
-  countryCode: DEFAULT_LOGIN_COUNTRY_CODE,
   email: '',
   phone: '',
   passwordAccount: '',
@@ -240,10 +232,8 @@ const account = computed({
 });
 const showEmailAccount = computed(() => loginMode.value === 'email'
   || (loginMode.value === 'password' && isEmailLoginAccount(account.value)));
-const countryCodeOptions = LOGIN_COUNTRY_CODE_OPTIONS;
-const resolvedLoginAccount = computed(() => showEmailAccount.value
-  ? account.value.trim()
-  : resolveLoginAccount(account.value, form.countryCode));
+const { phoneRegion, setPhoneRegion, resolvedPhone, onPhonePaste, onPhoneChange } = useAuthPhone(account);
+const resolvedLoginAccount = computed(() => showEmailAccount.value ? account.value.trim() : resolvedPhone.value);
 const activeFallback = computed(() => {
   if (loginMode.value !== 'phone') return null;
   const phone = resolvedLoginAccount.value;
@@ -254,7 +244,7 @@ const activeFallback = computed(() => {
 const isCodeDestinationValid = computed(() => {
   const value = resolvedLoginAccount.value;
   if (loginMode.value === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-  return /^\+?[\d\s()-]{7,}$/.test(value) && value.replace(/\D/g, '').length >= 7;
+  return isAuthPhoneNumber(value);
 });
 const passwordInputType = computed(() => (showPassword.value ? 'text' : 'password'));
 const localeButtonText = computed(() => {
@@ -361,7 +351,7 @@ const startCodeCountdown = () => {
 const requestLoginCode = async () => {
   const mode = loginMode.value;
   const accountValue = resolvedLoginAccount.value;
-  if (!isCodeLogin.value || sendingCode.value || codeCooldown.value > 0 || activeFallback.value) return;
+  if (submitting.value || !isCodeLogin.value || sendingCode.value || codeCooldown.value > 0 || activeFallback.value) return;
   if (!isCodeDestinationValid.value) {
     showFailToast(t('client.login.password.accountInvalid'));
     return;
@@ -428,6 +418,7 @@ const resolveAfterLogin = async () => {
 };
 
 const submitLogin = async () => {
+  if (submitting.value) return;
   const codeLogin = isCodeLogin.value;
   const valid = codeLogin ? validateCodeLogin() : validatePasswordLogin();
   if (!valid) {
@@ -435,6 +426,7 @@ const submitLogin = async () => {
   }
 
   submitting.value = true;
+  const revision = codeRequest;
   const accountValue = resolvedLoginAccount.value;
   try {
     if (codeLogin) {
@@ -445,6 +437,7 @@ const submitLogin = async () => {
         code: codeValue,
         verifyCode: codeValue,
       });
+      if (revision !== codeRequest) return;
       if (!saveClientToken(result, accountValue)) {
         throw new Error(t('client.login.password.codeLoginFailed'));
       }
@@ -459,12 +452,14 @@ const submitLogin = async () => {
       phoneOrEmail: accountValue,
       password: form.password,
     });
+    if (revision !== codeRequest) return;
     if (!saveClientToken(result, accountValue)) {
       throw new Error(t('client.login.password.failed'));
     }
     showSuccessToast(t('client.login.password.success'));
     await resolveAfterLogin();
   } catch (error: any) {
+    if (revision !== codeRequest) return;
     showFailToast(
       error?.message || (codeLogin ? t('client.login.password.codeLoginFailed') : t('client.login.password.failed')),
     );

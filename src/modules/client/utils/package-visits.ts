@@ -1,6 +1,7 @@
-const positiveInteger = (value: unknown) => {
+export const positiveVisitCount = (value: unknown) => {
+  if (typeof value !== 'number' && typeof value !== 'string') return 0
   const count = Number(value)
-  return Number.isInteger(count) && count > 0 ? count : 0
+  return Number.isSafeInteger(count) && count > 0 ? count : 0
 }
 
 const namedVisitTotal = (source?: { packageName?: unknown; nameI18n?: Record<string, unknown> | null } | null) => {
@@ -17,23 +18,24 @@ const namedVisitTotal = (source?: { packageName?: unknown; nameI18n?: Record<str
 }
 
 /**
- * Door visits follow the longest included service. A shorter service, such as
- * one AC clean during the first home cleaning, happens on an existing visit
- * and does not add another trip. The catalog list often omits those item
- * counts and sends their sum, so a package titled with one visit total uses
- * that total instead of the sum.
+ * Current catalogs provide the shared visitNumber. For legacy packages use
+ * the longest included service, then the title if only the sum of service
+ * redemptions is available.
  */
 export function packageVisitCount(source?: {
+  visitNumber?: unknown
   redeemTimes?: unknown
   packageName?: unknown
   nameI18n?: Record<string, unknown> | null
   items?: Array<{ redeemTimes?: unknown } | null> | null
 } | null) {
+  const visits = positiveVisitCount(source?.visitNumber)
+  if (visits) return visits
   const itemCounts = (Array.isArray(source?.items) ? source.items : [])
-    .map((item) => positiveInteger(item?.redeemTimes))
+    .map((item) => positiveVisitCount(item?.redeemTimes))
     .filter((count) => count > 0)
   if (itemCounts.length) return Math.max(...itemCounts)
-  const stored = positiveInteger(source?.redeemTimes)
+  const stored = positiveVisitCount(source?.redeemTimes)
   const named = namedVisitTotal(source)
   if (named > 0 && stored > named) return named
   return stored || named

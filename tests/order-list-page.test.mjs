@@ -9,9 +9,19 @@ const code = ts.transpileModule(readFileSync(new URL('../src/modules/client/util
 }).outputText
 const exports = {}
 runInNewContext(code, { exports })
-const { parseOrderListPage, packageServiceLines, packageTimesText, orderListKind, matchesOrderListKind, narrowOrderList, orderTypeForListKind } = exports
+const { parseOrderListPage, packageServiceLines, packageTimesText, specTextBesidePackageServices, orderListKind, matchesOrderListKind, narrowOrderList, orderTypeForListKind } = exports
 
 const nameOf = (map) => map?.zh || map?.en || ''
+
+test('list service summaries display forfeited visits separately from completed and remaining visits', () => {
+  const [line] = packageServiceLines([{
+    totalTimes: 3, completedTimes: '1', cancelledTimes: '1', inProgressTimes: 0, remainingTimes: 1,
+  }], nameOf)
+  assert.equal(line.cancelled, 1)
+  assert.equal(packageTimesText(line, (key, count) => `${key}:${count}`),
+    'total:3 · completed:1 · cancelled:1 · inProgress:0 · remaining:1')
+  assert.doesNotMatch(packageTimesText({ ...line, cancelled: 0 }, key => key), /cancelled/)
+})
 
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
@@ -46,6 +56,15 @@ test('bookings and packages can be split without dropping older orders that have
   assert.deepEqual(narrowOrderList('booking', [booking, legacy, packageOrder], 8).records.map((item) => item.orderNo), ['B', 'L'])
   assert.equal(narrowOrderList('booking', [booking, legacy, packageOrder], 8).total, 2)
   assert.equal(narrowOrderList('booking', [booking, legacy], 8).total, 8)
+})
+
+test('package cards omit the order spec line when an included service already shows it', () => {
+  const shown = 'Massage: 60 MIN / Maid Service: Entire Home'
+  const repeated = 'Massage + Maid Service: 60 MIN · Massage + Maid Service: Entire Home'
+  assert.equal(specTextBesidePackageServices(repeated, [{ spec: shown }]), '')
+  assert.equal(specTextBesidePackageServices(repeated, [{ spec: '  ' }, { spec: shown }]), '')
+  assert.equal(specTextBesidePackageServices(repeated, [{ spec: '' }]), repeated)
+  assert.equal(specTextBesidePackageServices('2 hours', []), '2 hours')
 })
 
 test('package lines keep each sub-service total, completed, in-progress, and remaining', () => {

@@ -1,4 +1,6 @@
 # Logs
+/output/release-regression/
+/tests/release/__pycache__/
 logs
 *.log
 npm-debug.log*

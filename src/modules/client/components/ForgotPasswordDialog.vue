@@ -30,17 +30,31 @@
               {{ t('client.login.verification.whatsappTab') }}
             </button>
           </div>
-          <label>
-            <span>{{ channel === 'email' ? t('client.login.verification.emailLabel') : t('client.login.register.phoneLabel') }}</span>
-            <input
-              ref="accountInput"
-              v-model.trim="accountValue"
-              :type="channel === 'email' ? 'email' : 'tel'"
-              dir="ltr"
-              :autocomplete="channel === 'email' ? 'email' : 'tel'"
-              :placeholder="channel === 'email' ? 'name@example.com' : '+971…'"
-            />
-          </label>
+          <div class="forgot-password-dialog__account">
+            <label :for="accountId">
+              <span>{{ channel === 'email' ? t('client.login.verification.emailLabel') : t('client.login.register.phoneLabel') }}</span>
+            </label>
+            <div class="forgot-password-dialog__account-row">
+              <PhoneCountryPicker
+                v-if="channel === 'phone'"
+                :model-value="phoneRegion"
+                :disabled="submitting"
+                @update:model-value="setPhoneRegion"
+              />
+              <input
+                :id="accountId"
+                ref="accountInput"
+                v-model.trim="accountValue"
+                :type="channel === 'email' ? 'email' : 'tel'"
+                dir="ltr"
+                :disabled="submitting"
+                :autocomplete="channel === 'email' ? 'email' : 'tel-national'"
+                :placeholder="channel === 'email' ? 'name@example.com' : t('client.login.register.phoneNumberPlaceholder')"
+                @paste="channel === 'phone' && onPhonePaste($event)"
+                @change="channel === 'phone' && onPhoneChange()"
+              />
+            </div>
+          </div>
           <EmailDomainSuggestions
             v-if="channel === 'email'"
             :value="form.email"
@@ -131,7 +145,9 @@ import {
   sendCode,
 } from "@/modules/client/api/login"
 import EmailDomainSuggestions from "@/modules/client/components/EmailDomainSuggestions.vue"
+import PhoneCountryPicker from "@/modules/client/components/PhoneCountryPicker.vue"
 import { emailVerificationFallback, knownEmailVerificationFallback } from "@/modules/client/utils/verificationChannel"
+import { isAuthPhoneNumber, useAuthPhone } from "@/modules/client/utils/auth-phone"
 
 const props = withDefaults(
   defineProps<{
@@ -150,6 +166,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n({ useScope: "global" })
 const titleId = `forgot-password-title-${Math.random().toString(36).slice(2)}`
+const accountId = `${titleId}-account`
 const channel = ref<"email" | "phone">("email")
 const accountInput = ref<HTMLInputElement | null>(null)
 const form = reactive({
@@ -172,10 +189,9 @@ const accountValue = computed({
   get: () => form[channel.value],
   set: (value: string) => { form[channel.value] = value },
 })
-const normalizedAccount = computed(() => {
-  const value = accountValue.value.trim()
-  return channel.value === "email" ? value.toLowerCase() : value.replace(/[\s()-]/g, "")
-})
+const phoneDraft = computed({ get: () => form.phone, set: (value: string) => { form.phone = value } })
+const { phoneRegion, setPhoneRegion, resolvedPhone, onPhonePaste, onPhoneChange, prefillPhone } = useAuthPhone(phoneDraft)
+const normalizedAccount = computed(() => channel.value === "email" ? form.email.trim().toLowerCase() : resolvedPhone.value)
 const emailHint = computed(() => {
   if (channel.value !== "phone") return ""
   if (latestFallbackMessage.value) return latestFallbackMessage.value
@@ -198,7 +214,7 @@ const copy = computed(() =>
         sendingCode: "جارٍ الإرسال…",
         resendIn: (seconds: number) => `إعادة الإرسال خلال ${seconds} ث`,
         codeSent: "تم إرسال رمز التحقق. يرجى مراجعة رسائلك.",
-        invalidAccount: "أدخل بريداً إلكترونياً صالحاً أو رقماً دولياً مثل ‎+971501234567.",
+        invalidAccount: "أدخل عنوان بريد إلكتروني صالحًا أو اختر الدولة وأدخل رقم هاتف صالحًا.",
         invalidCode: "أدخل رمز التحقق المكوّن من 6 أرقام.",
         passwordRequired: "يجب أن تتكون كلمة المرور الجديدة من 6 أحرف على الأقل.",
         passwordMismatch: "كلمتا المرور الجديدتان غير متطابقتين.",
@@ -222,7 +238,7 @@ const copy = computed(() =>
         sendingCode: "发送中…",
         resendIn: (seconds: number) => `${seconds} 秒后重发`,
         codeSent: "验证码已发送，请注意查收。",
-        invalidAccount: "请输入有效的邮箱或带国际区号的手机号码，例如 +971501234567。",
+        invalidAccount: "请输入有效的邮箱，或选择国家或地区后输入有效手机号。",
         invalidCode: "请输入 6 位数字验证码。",
         passwordRequired: "新密码至少需要 6 个字符。",
         passwordMismatch: "两次输入的新密码不一致。",
@@ -245,7 +261,7 @@ const copy = computed(() =>
         sendingCode: "Sending…",
         resendIn: (seconds: number) => `Resend in ${seconds}s`,
         codeSent: "Verification code sent. Please check your messages.",
-        invalidAccount: "Enter a valid email or an international phone number such as +971501234567.",
+        invalidAccount: "Enter a valid email address or select a country and enter a valid phone number.",
         invalidCode: "Enter the 6-digit verification code.",
         passwordRequired: "The new password must contain at least 6 characters.",
         passwordMismatch: "The new passwords do not match.",
@@ -266,7 +282,7 @@ const codeButtonText = computed(() => {
 const isValidAccount = (value: string) =>
   channel.value === "email"
     ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-    : /^\+[1-9]\d{7,14}$/.test(value)
+    : isAuthPhoneNumber(value)
 
 const stopCountdown = () => {
   if (countdownTimer !== null) {
@@ -299,17 +315,16 @@ const resetVerification = () => {
 
 const prefillAccount = (value: string) => {
   if (value.includes("@")) form.email = value.trim()
-  else form.phone = value.trim()
+  else prefillPhone(value)
 }
 
 const resetState = () => {
   channel.value = "email"
   form.email = ""
-  form.phone = ""
+  prefillPhone("")
   prefillAccount(props.initialAccount)
   form.newPassword = ""
   form.confirmPassword = ""
-  submitting.value = false
   resetVerification()
 }
 
@@ -329,7 +344,7 @@ const closeDialog = () => {
 }
 
 const requestCode = async () => {
-  if (sendingCode.value || countdown.value > 0 || emailHint.value) return
+  if (submitting.value || sendingCode.value || countdown.value > 0 || emailHint.value) return
   const account = normalizedAccount.value
   errorMessage.value = ""
   statusMessage.value = ""
@@ -390,16 +405,18 @@ const submitReset = async () => {
   }
 
   submitting.value = true
+  const revision = codeRequest
   try {
     if (channel.value === "email") {
       await resetPasswordByEmail({ email: account, verifyCode, newPassword })
     } else {
       await resetPasswordByPhone({ phone: account, verifyCode, newPassword })
     }
+    if (revision !== codeRequest) return
     emit("update:modelValue", false)
     emit("success")
   } catch (error: any) {
-    errorMessage.value = error?.message || copy.value.failed
+    if (revision === codeRequest) errorMessage.value = error?.message || copy.value.failed
   } finally {
     submitting.value = false
   }
@@ -556,6 +573,21 @@ onBeforeUnmount(resetVerification)
 
 .forgot-password-dialog__form label {
   gap: 7px;
+}
+
+.forgot-password-dialog__account {
+  display: grid;
+  gap: 7px;
+}
+
+.forgot-password-dialog__account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.forgot-password-dialog__account-row input {
+  min-width: 0;
 }
 
 .forgot-password-dialog__form label > span {

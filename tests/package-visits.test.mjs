@@ -11,6 +11,15 @@ runInNewContext(ts.transpileModule(source, {
 }).outputText, { exports })
 const { packageVisitCount } = exports
 
+test("visitNumber overrides old service sums, item counts and inferred package names", () => {
+  const old = { redeemTimes: 6, packageName: "2 Visits", items: [{ redeemTimes: 4 }] }
+  assert.equal(packageVisitCount({ ...old, visitNumber: "3" }), 3)
+  assert.equal(packageVisitCount({ ...old, visitNumber: 1 }), 1)
+  for (const visitNumber of [false, true, "0", -1, 0.5, "", null, "bad"]) {
+    assert.equal(packageVisitCount({ ...old, visitNumber }), 4)
+  }
+})
+
 test("a shorter add-on service shares the longer service's visits", () => {
   assert.equal(packageVisitCount({
     redeemTimes: 5,

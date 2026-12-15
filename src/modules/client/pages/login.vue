@@ -72,19 +72,11 @@
             </label>
             <div class="auth-account">
               <div v-if="!showEmailAccount" class="auth-prefix">
-                <select
-                  v-model="form.countryCode"
-                  autocomplete="tel-country-code"
-                  :aria-label="t('client.login.password.countryCodeLabel')"
-                >
-                  <option
-                    v-for="item in countryCodeOptions"
-                    :key="item.value"
-                    :value="item.value"
-                  >
-                    {{ item.value }}
-                  </option>
-                </select>
+                <PhoneCountryPicker
+                  :model-value="phoneRegion"
+                  :disabled="submitting"
+                  @update:model-value="setPhoneRegion"
+                />
               </div>
               <div class="auth-input">
                 <img :src="assetAccount" alt="" />
@@ -93,6 +85,7 @@
                   id="login-account"
                   ref="accountInput"
                   v-model.trim="form.email"
+                  :disabled="submitting"
                   type="email"
                   autocomplete="email"
                   :placeholder="t('client.login.register.emailPlaceholder')"
@@ -103,7 +96,11 @@
                   ref="accountInput"
                   v-model.trim="form.whatsappPhone"
                   type="tel"
-                  autocomplete="tel"
+                  autocomplete="tel-national"
+                  dir="ltr"
+                  :disabled="submitting"
+                  @paste="onPhonePaste"
+                  @change="onPhoneChange"
                   :placeholder="t('client.login.register.phoneNumberPlaceholder')"
                 />
                 <input
@@ -113,6 +110,10 @@
                   v-model.trim="form.account"
                   type="text"
                   autocomplete="username"
+                  dir="ltr"
+                  :disabled="submitting"
+                  @paste="onPhonePaste"
+                  @change="onPhoneChange"
                   :placeholder="t(showEmailAccount ? 'client.login.register.emailPlaceholder' : 'client.login.register.phoneNumberPlaceholder')"
                   :inputmode="showEmailAccount ? 'email' : 'tel'"
                 />
@@ -269,12 +270,9 @@ import {
   clearStoredAuthState,
   setClientAuthStorageValue,
 } from '@/utils/auth-state';
-import {
-  DEFAULT_LOGIN_COUNTRY_CODE,
-  isEmailLoginAccount,
-  LOGIN_COUNTRY_CODE_OPTIONS,
-  resolveLoginAccount,
-} from '@/utils/login-account';
+import { isEmailLoginAccount } from '@/utils/login-account';
+import { isAuthPhoneNumber, useAuthPhone } from '@/modules/client/utils/auth-phone';
+import PhoneCountryPicker from '@/modules/client/components/PhoneCountryPicker.vue';
 
 const assetLogo = '/assets/images/client/hourx-mark.svg';
 const assetFeature1 = new URL('@/assets/images/client/icon.png', import.meta.url).href;
@@ -293,7 +291,6 @@ const router = useRouter();
 type LoginMode = 'email' | 'whatsapp' | 'password';
 
 const form = reactive({
-  countryCode: DEFAULT_LOGIN_COUNTRY_CODE,
   account: '',
   email: '',
   whatsappPhone: '',
@@ -318,15 +315,20 @@ const localeLabel = computed(() => {
 });
 const isCodeLogin = computed(() => loginMode.value !== 'password');
 const isEmailCodeLogin = computed(() => loginMode.value === 'email');
-const countryCodeOptions = LOGIN_COUNTRY_CODE_OPTIONS;
 const latestFallbackMessage = ref('');
 const showEmailAccount = computed(() => isEmailCodeLogin.value
   || (loginMode.value === 'password' && isEmailLoginAccount(form.account)));
-const resolvedLoginAccount = computed(() => {
-  if (isEmailCodeLogin.value) return form.email.trim();
-  const account = loginMode.value === 'whatsapp' ? form.whatsappPhone : form.account;
-  return resolveLoginAccount(account, form.countryCode);
+const phoneDraft = computed({
+  get: () => loginMode.value === 'whatsapp' ? form.whatsappPhone : form.account,
+  set: (value: string) => {
+    if (loginMode.value === 'whatsapp') form.whatsappPhone = value;
+    else form.account = value;
+  },
 });
+const { phoneRegion, setPhoneRegion, resolvedPhone, onPhonePaste, onPhoneChange } = useAuthPhone(phoneDraft);
+const resolvedLoginAccount = computed(() => isEmailCodeLogin.value
+  ? form.email.trim()
+  : resolvedPhone.value);
 const emailLoginHint = computed(() => {
   if (loginMode.value !== 'whatsapp') return '';
   if (latestFallbackMessage.value) return latestFallbackMessage.value;
@@ -445,8 +447,10 @@ const validatePasswordLogin = () => {
 };
 
 const validateCodeAccount = (account: string) => {
-  const format = isEmailCodeLogin.value ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/ : /^\+[1-9]\d{7,14}$/;
-  if (!format.test(account)) {
+  const valid = isEmailCodeLogin.value
+    ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account)
+    : isAuthPhoneNumber(account);
+  if (!valid) {
     ElMessage.warning(t('client.login.password.accountInvalid'));
     return false;
   }
@@ -497,7 +501,7 @@ watch([loginMode, resolvedLoginAccount], () => {
 }, { flush: 'sync' });
 
 const requestLoginCode = async () => {
-  if (sendingCode.value || codeCooldown.value > 0 || !isCodeLogin.value) return;
+  if (submitting.value || sendingCode.value || codeCooldown.value > 0 || !isCodeLogin.value) return;
   const accountValue = resolvedLoginAccount.value;
   if (!validateCodeAccount(accountValue)) return;
   const isEmail = isEmailCodeLogin.value;
@@ -529,10 +533,12 @@ const requestLoginCode = async () => {
 };
 
 const submitLogin = async () => {
+  if (submitting.value) return;
   const valid = isCodeLogin.value ? validateCodeLogin() : validatePasswordLogin();
   if (!valid) return;
 
   submitting.value = true;
+  const revision = codeRequest;
   const accountValue = resolvedLoginAccount.value;
   try {
     if (!isCodeLogin.value) {
@@ -542,6 +548,7 @@ const submitLogin = async () => {
         phoneOrEmail: accountValue,
         password: form.password,
       });
+      if (revision !== codeRequest) return;
       if (!saveClientToken(result, accountValue)) {
         throw new Error(t('client.login.password.failed'));
       }
@@ -557,12 +564,14 @@ const submitLogin = async () => {
       code: codeValue,
       verifyCode: codeValue,
     });
+    if (revision !== codeRequest) return;
     if (!saveClientToken(result, accountValue)) {
       throw new Error(t('client.login.password.codeLoginFailed'));
     }
     ElMessage.success(t('client.login.password.codeLoginSuccess'));
     await resolveAfterLogin();
   } catch (error: any) {
+    if (revision !== codeRequest) return;
     ElMessage.error(
       error?.message
         || (isCodeLogin.value

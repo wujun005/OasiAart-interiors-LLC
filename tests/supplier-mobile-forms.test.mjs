@@ -93,6 +93,7 @@ async function harness(t, mode, props = {}) {
   const component = { ...exports.default, render: rendered.render }
   const app = renderer.createApp(component, { mobile: true, enabled: true, acceptDispatch: true, dispatchSaving: false, canToggle: true, reviewStatus: 2, ...props })
   app.config.warnHandler = () => {}
+  app.config.globalProperties.canAction = () => true
   app.directive('loading', {})
   app.component('el-dialog', { props: ['modelValue'], setup: (dialog, { slots }) => () => dialog.modelValue ? Vue.h('section', slots.default?.().concat(slots.footer?.() || [])) : null })
   const host = { children: [] }

@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
-import { analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports } from "./support/client-checkout.mjs"
+import { tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports } from "./support/client-checkout.mjs"
 
 // Exercise the actual H5 confirmation SFC with local API/router mocks. These
 // tests never send cart, order, address, availability, or payment requests.
@@ -137,7 +137,8 @@ async function harness(t, overrides = {}) {
       return 1
     },
   })
-  const tabbyExports = loadTabbyCheckout(route, browser, overrides.tabby)
+  const config = overrides.enableTabby === true ? tabbyConfig(true) : tabbyUtilsExports
+  const tabbyExports = loadTabbyCheckout(route, browser, overrides.tabby, undefined, undefined, config)
   const exports = {}
   const loadAvailableTimes = async (params) => {
     calls.availableTimes += 1
@@ -175,6 +176,7 @@ async function harness(t, overrides = {}) {
       if (name === "@/modules/client/locales/supported") return supportedLocaleExports
       if (name === "@/modules/client/utils/metaPixel") return analyticsStub
       if (name === "@/modules/client/composables/useTabbyCheckout") return tabbyExports
+      if (name === "@/modules/client/utils/tabby-checkout") return config
       if (name === "@/modules/client/composables/usePackageFirstBooking") return packageBookingExports
       if (name === "@/modules/client/utils/package-booking-times") return packageTimesExports
       if (name === "@/modules/client/utils/package-cart-appointment") return packageCartExports
@@ -321,10 +323,33 @@ test('H5 cart scheduling rechecks all services before saving any change', async 
   assert.deepEqual([...new Set(calls.availableTimeParams.map(({ spuId }) => spuId))], [7, 8]);
 });
 
+test("H5 ordinary checkout ignores stale Tabby selection even when eligible", async (t) => {
+  const attempts = []
+  const { state, calls, browser } = await harness(t, {
+    query: { mode: "", packageId: "", spuId: "7" },
+    tabby: {
+      getTabbyAvailability: async () => { attempts.push("availability"); return { available: true } },
+      createTabbySession: async () => { attempts.push("session") },
+    },
+  })
+  await completeBooking(state)
+  assert.equal(state.tabbyAvailable, false)
+  assert.equal(state.tabbyBlocked, false)
+  state.checkoutPaymentMethod = "tabby"
+  state.handleConfirm()
+  state.agreedPolicy = true
+  await state.confirmPolicyAndContinue()
+  assert.deepEqual(attempts, [])
+  assert.equal(calls.saveContact[0].paymentMethod, "stripe")
+  assert.equal(calls.createPay[0].paymentMethod, "stripe")
+  assert.equal(browser.location.href, "https://payments.example.test/checkout")
+})
+
 test("H5 ordinary checkout opens eligible Tabby instead of creating a Stripe intent", async (t) => {
   const hosted = "https://checkout.tabby.ai/23456"
   const { state, calls, browser } = await harness(t, {
     query: { mode: "", packageId: "", spuId: "7" },
+    enableTabby: true,
     tabby: {
       getTabbyAvailability: async () => ({ available: true }),
       createTabbySession: async (orderId, surface) => {

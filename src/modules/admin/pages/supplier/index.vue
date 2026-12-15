@@ -562,12 +562,14 @@
               <h3>{{ t('admin.platformSuppliers.documents') }}</h3>
               <div v-for="group in documentGroups" :key="group.label" class="doc-row">
                 <div class="doc-mark">{{ group.files.length ? 'PDF' : '—' }}</div>
-                <div>
+                <div class="doc-copy">
                   <b>{{ group.label }}</b>
-                  <small v-if="group.files.length">{{ group.files.map((file) => file.name).join(', ') }}</small>
-                  <small v-else class="miss">{{ t('admin.platformSuppliers.notUploaded') }}</small>
+                  <small v-if="!group.files.length" class="miss">{{ t('admin.platformSuppliers.notUploaded') }}</small>
+                  <div v-for="file in group.files" :key="file.url" class="doc-file">
+                    <small>{{ file.name }}</small>
+                    <button type="button" class="act" @click="openFilePreview(file.url)">{{ t('admin.platformSuppliers.viewFile') }}</button>
+                  </div>
                 </div>
-                <button v-if="group.files.length" type="button" class="act" @click="openFilePreview(group.files[0].url)">{{ t('admin.platformSuppliers.viewFile') }}</button>
               </div>
             </section>
           </div>
@@ -3647,6 +3649,9 @@ button.status-pill:hover { box-shadow: inset 0 0 0 1px rgba(5, 21, 43, 0.2); }
 .doc-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid #eef2f6; }
 .doc-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: #eef2f7; color: #05152b; font-size: 11px; font-weight: 700; }
 .doc-row div { flex: 1; }
+.doc-copy { min-width: 0; }
+.doc-file { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; }
+.doc-file small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .doc-row small { display: block; color: #6d7686; }
 .doc-row .miss { color: #b42318; }
 .supplier-body, .quote-page { min-width: 0; max-width: 100%; }

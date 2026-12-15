@@ -218,6 +218,8 @@
         class="h5-cart-checkout__policy"
         compact
         show-intro
+        :package-visit="checkoutItems.length > 0 && checkoutItems.every((item) => item.isPackage)"
+        :includes-package="checkoutItems.some((item) => item.isPackage) && checkoutItems.some((item) => !item.isPackage)"
         :agreed="checkoutPolicyAgreed"
         @update:agreed="checkoutPolicyAgreed = $event"
         @read-policy="openLegal('terms')"
@@ -253,6 +255,7 @@ import fallbackImage from '@/assets/images/client/kv.png';
 import { useCart, type CartItem, type CartLocalizedText } from '@/modules/client/composables/useCart';
 import { useAuth } from '@/modules/h5/composables/useAuth';
 import { checkoutCart } from '@/modules/client/api';
+import { checkoutRedirectUrl } from '@/modules/client/utils/tabby-checkout';
 import CheckoutPromoRow from '@/modules/client/components/CheckoutPromoRow.vue';
 import { usePromoCode } from '@/modules/client/composables/usePromoCode';
 import { cartItemCouponBody } from '@/modules/client/utils/promo-code';
@@ -477,7 +480,7 @@ const confirmCheckout = async () => {
       scheduled: checkoutItems.value.length === 1 ? itemSchedule(checkoutItems.value[0]!) : '',
       amount: String(result?.totalAmount || payableTotal.value || ''),
     };
-    const approvalUrl = String(payment?.approvalUrl || '').trim();
+    const approvalUrl = checkoutRedirectUrl(payment?.approvalUrl);
     const clientSecret = String(payment?.clientSecret || '').trim();
     if (approvalUrl || clientSecret) {
       trackInitiateCheckout({

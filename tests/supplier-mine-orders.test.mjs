@@ -71,6 +71,40 @@ test('rescheduled and newly dated package visits stay pinned', () => {
   assert.deepEqual(plain(supplierScheduleNotices({})), [])
 })
 
+test('customer digits require a live visit after departure, including when a package remains active', () => {
+  const { supplierCustomerPhoneTail } = exports
+  const active = { orderStatus: 1, serviceStatus: 3, customerPhoneTail: '0123', supplierStage: 'IN_PROGRESS' }
+  for (const row of [active, { ...active, orderType: 2, fulfillmentId: 75 }]) {
+    assert.equal(supplierCustomerPhoneTail(row), '0123')
+    assert.equal(supplierCustomerPhoneTail({ ...row, serviceStatus: '1' }), '0123')
+    for (const patch of [
+      { serviceStatus: 0 }, { serviceStatus: 4 }, { serviceStatus: 2 }, { orderStatus: undefined },
+      { orderStatus: 2 }, { orderStatus: 3 }, { orderStatus: 4 }, { orderStatus: 5 },
+      { supplierStage: 'UPCOMING' }, { supplierStage: 'CANCELLED' }, { supplierStage: 'COMPLETED' },
+      { scheduleStatus: 0 }, { scheduleStatus: 2 }, { declinedHistory: true }, { completeTime: 1234 },
+      { customerPhoneTail: '971501234567' }, { customerPhoneTail: undefined, contactPhone: '971501234567' },
+    ]) assert.equal(supplierCustomerPhoneTail({ ...row, ...patch }), '')
+  }
+  assert.equal(supplierCustomerPhoneTail({ ...active, orderType: 2 }), '')
+})
+
+test('contact uses only the active visit top-level phone, never supplier or history data', () => {
+  const { supplierCustomerPhone } = exports
+  const active = { orderStatus: 1, serviceStatus: 3, supplierStage: 'IN_PROGRESS', scheduleStatus: 1,
+    contactPhones: ['+971500000002'], packageDetail: { fulfillmentList: [{ id: 44, phone: '+971500000003' }] } }
+  for (const base of [active, { ...active, packageOrder: true, fulfillmentId: 44 }]) {
+    assert.equal(supplierCustomerPhone(base), '')
+    const row = { ...base, contactPhone: '+971 (50) 000-0001' }
+    assert.equal(supplierCustomerPhone(row), '+971500000001')
+    assert.equal(supplierCustomerPhone({ ...row, serviceStatus: 1 }), '+971500000001')
+    for (const patch of [
+      { orderStatus: 2 }, { serviceStatus: 0 }, { serviceStatus: 4 }, { serviceStatus: 2 },
+      { supplierStage: 'CANCELLED' }, { scheduleStatus: 2 }, { cancelTime: 123 }, { completeTime: 123 },
+      { packageOrder: true, fulfillmentId: null }, { contactPhone: '***0001' }, { contactPhone: '+971500000001;123' },
+    ]) assert.equal(supplierCustomerPhone({ ...row, ...patch }), '')
+  }
+})
+
 test('package rows show this visit and the sub-service total', () => {
   assert.deepEqual(plain(packageVisitProgress({
     packageOrder: true,
@@ -81,6 +115,17 @@ test('package rows show this visit and the sub-service total', () => {
   assert.deepEqual(plain(packageVisitProgress({ orderType: 2, seqNo: 1 })), { seq: 1, total: null })
   assert.equal(packageVisitProgress({ orderType: 1, seqNo: 1, totalTimes: 5 }), null)
   assert.equal(packageVisitProgress({ packageOrder: true }), null)
+})
+
+test('assigned package summary follows the exact accepted visit and ignores terminal or unrelated orders', () => {
+  const { activeSupplierPackageVisit } = exports
+  const visit = { orderType: 2, orderStatus: 1, fulfillmentId: 22, serviceStatus: 4, seqNo: 2, totalTimes: 3 }
+  assert.deepEqual(plain(activeSupplierPackageVisit(visit)), { seq: 2, total: 3 })
+  assert.deepEqual(plain(activeSupplierPackageVisit({ ...visit, totalTimes: 1 })), { seq: 2, total: null })
+  for (const patch of [
+    { fulfillmentId: null }, { orderType: 1 }, { orderStatus: 2 }, { orderStatus: 3 },
+    { serviceStatus: 0 }, { serviceStatus: 2 }, { scheduleStatus: 2 }, { supplierStage: 'CANCELLED' },
+  ]) assert.equal(activeSupplierPackageVisit({ ...visit, ...patch }), null)
 })
 
 test('current and previous Dubai appointment dates stay paired with their full slots', () => {
@@ -201,19 +246,33 @@ test('package visit specs are shown on the service line in the order detail', ()
   const matched = plain(supplierSkuLines({
     orderType: 2,
     packageOrder: true,
+    fulfillmentId: 15,
     skuId: 5280,
+    spuName: '本次深度清洁',
+    quantity: 2,
     specs: [{ typeName: '房型', valueName: '1 BHK' }],
     specDescription: '房型: 1 BHK',
-    lines: [{ skuId: 5280, spuName: '深度清洁', quantity: 1 }],
+    lines: [
+      { skuId: 9, spuName: '另一项服务', quantity: 1 },
+      { skuId: 5280, spuName: '深度清洁', quantity: 1, specs: [{ typeName: '房型', valueName: '2 BHK' }] },
+    ],
   }))
+  assert.equal(matched.length, 1)
+  assert.equal(matched[0].skuId, '5280')
+  assert.equal(matched[0].spuName, '本次深度清洁')
+  assert.equal(matched[0].quantity, 2)
   assert.equal(supplierSpecSummary(matched[0]), '房型: 1 BHK')
   const onlyLine = plain(supplierSkuLines({
     orderType: 2,
     packageOrder: true,
+    fulfillmentId: 16,
     skuId: 5280,
+    spuName: '本次深度清洁',
     specs: [{ typeName: 'ApolloHomeSize', valueName: '1 Bedroom' }],
     lines: [{ skuId: 9, spuName: '套餐', quantity: 1 }],
   }))
+  assert.equal(onlyLine[0].skuId, '5280')
+  assert.equal(onlyLine[0].spuName, '本次深度清洁')
   assert.equal(supplierSpecSummary(onlyLine[0]), '1 Bedroom')
   const ordinary = plain(supplierSkuLines({
     orderType: 1,
@@ -344,6 +403,38 @@ test('package visits use the stored share for this visit', () => {
   assert.equal(supplierOrderEarning({ ...row, settlementVisits: shares, fulfillmentId: 7 }), null)
   assert.equal(supplierOrderEarning({ ...row, settlementVisits: shares, fulfillmentId: null }), null)
   assert.equal(supplierOrderEarning({ ...row, settlementVisits: {}, packageDetail: { fulfillmentList: {} } }), null)
+})
+
+test('settlement line amounts are already extended and never derived from quote fields', () => {
+  const line = { lineType: 'attach', attachValueId: 77, amount: '5.55', quotePrice: 119, quantity: 2 }
+  const row = {
+    lines: [{ skuId: 31, spuName: 'Cleaning', quoteAmount: 77 }],
+    attaches: [{ attachValueId: '77', name: 'Home Size', unit: 'BHK', quotePrice: 115 }],
+    settlementItems: [{ lineType: 'sku', skuId: 31, amount: 0 }, line],
+  }
+  const localize = (_, name) => name || '—'
+  assert.deepEqual(plain(exports.supplierSettlementLines(row, localize)), [
+    { name: 'Cleaning', quantity: '', amount: 0 },
+    { name: 'Home Size', quantity: '2 BHK', amount: 5.55 },
+  ])
+  assert.equal(supplierOrderEarning(row), 5.55)
+  assert.equal(supplierOrderEarning({ ...row, supplierSettlementAmount: null }), null)
+  assert.equal(supplierOrderEarning({ ...row, settlementItems: [{ ...line, amount: null }] }), null)
+  assert.equal(exports.supplierHasSettlement({ lines: row.lines }), false)
+})
+
+test('package lines are per fulfillment and never fall back to whole-package amounts', () => {
+  const row = { packageOrder: true, fulfillmentId: 8, settlementItems: [{ name: 'Full package', amount: 30 }],
+    packageDetail: { fulfillmentList: [
+      { id: 6, settlementItems: [{ name: 'Other visit', amount: 20 }] },
+      { id: '8', settlementItems: [{ name: 'Cleaning', amountWithTax: 10, amount: 9 }] },
+      { id: 9, settlementItems: [{ name: 'Cancelled', amountWithTax: 0 }] },
+    ] } }
+  const lines = (fulfillmentId) => plain(exports.supplierSettlementLines({ ...row, fulfillmentId }, (_, name) => name))
+  assert.deepEqual(lines(8), [{ name: 'Cleaning', quantity: '', amount: 10 }])
+  assert.equal(lines(9)[0].amount, 0)
+  assert.deepEqual(lines(4), [])
+  assert.deepEqual(lines(null), [])
 })
 
 test('ordinary orders use the supplier settlement before legacy amounts and quotes', () => {

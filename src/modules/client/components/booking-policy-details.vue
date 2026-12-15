@@ -5,7 +5,20 @@
       <p>{{ copy.subtitle }}</p>
     </header>
 
-    <div class="booking-policy-details__rules">
+    <div v-if="includesPackage && !packageVisit" class="booking-policy-details__split">
+      <div class="booking-policy-detail-rule">
+        <svg class="booking-policy-detail-rule__icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8h16v11H4zM8 8V6a4 4 0 0 1 8 0v2" />
+        </svg>
+        <strong>{{ copy.packagePurchaseLabel }}</strong>
+        <span class="booking-policy-detail-rule__statuses">
+          <span class="booking-policy-detail-rule__status is-danger">{{ copy.packageNoRefund }}</span>
+        </span>
+      </div>
+      <p>{{ copy.mixedServiceScope }}</p>
+    </div>
+
+    <div v-if="!packageVisit" class="booking-policy-details__rules">
       <div v-for="rule in rules" :key="rule.key" class="booking-policy-detail-rule">
         <svg class="booking-policy-detail-rule__icon" viewBox="0 0 24 24" aria-hidden="true">
           <template v-if="rule.icon === 'clock'">
@@ -15,9 +28,6 @@
           <template v-else-if="rule.icon === 'alarm'">
             <circle cx="12" cy="13" r="7" />
             <path d="M12 9v4l2.5 1.5M7 4.5 4.5 7M17 4.5 19.5 7M9.5 3h5" />
-          </template>
-          <template v-else-if="rule.icon === 'refresh'">
-            <path d="M19 8V4.5L16.5 7A7 7 0 1 0 19 12" />
           </template>
           <template v-else>
             <circle cx="12" cy="12" r="8.5" />
@@ -44,8 +54,14 @@
         <path d="M12 11v5M12 8h.01" />
       </svg>
       <div>
-        <p>{{ copy.noticeFee }}</p>
-        <p>{{ copy.noticeReschedule }}</p>
+        <template v-if="packageVisit">
+          <p>{{ copy.packageGuide }}</p>
+          <p>{{ copy.packageForfeit }}</p>
+        </template>
+        <template v-else>
+          <p>{{ copy.noticeFee }}</p>
+          <p>{{ copy.noticeReschedule }}</p>
+        </template>
       </div>
     </div>
 
@@ -55,9 +71,9 @@
         <span class="booking-policy-details__checkbox" aria-hidden="true">
           <svg viewBox="0 0 16 16"><path d="m3 8 3 3 7-7" /></svg>
         </span>
-        <span>{{ copy.agreementLead }}</span>
+        <span>{{ packageVisit ? copy.packageAgree : includesPackage ? copy.mixedAgree : copy.agreementLead }}</span>
       </label>
-      <button type="button" @click="$emit('read-policy')">{{ copy.policyName }}</button>
+      <button v-if="!packageVisit" type="button" @click="$emit('read-policy')">{{ copy.policyName }}</button>
     </div>
   </section>
 </template>
@@ -70,9 +86,13 @@ withDefaults(defineProps<{
   agreed: boolean;
   compact?: boolean;
   showIntro?: boolean;
+  packageVisit?: boolean;
+  includesPackage?: boolean;
 }>(), {
   compact: false,
   showIntro: false,
+  packageVisit: false,
+  includesPackage: false,
 });
 
 const emit = defineEmits<{
@@ -91,6 +111,13 @@ const copy = computed(() => isAr.value ? {
   noticeReschedule: 'تعتمد إعادة الجدولة المجانية على الأوقات المتاحة وتوفر الفريق. يسري الوقت الجديد فقط بعد تأكيد HourX.',
   agreementLead: 'لقد قرأت وأوافق على',
   policyName: 'سياسة الإلغاء وإعادة الجدولة والاسترداد',
+  packageGuide: 'إذا لم يعد الوقت مناسباً، غيّر موعد هذه الزيارة.',
+  packageForfeit: 'إلغاء هذه الزيارة يُسقطها. تُحتسب مستخدمة، ولا تُسترد، ولا يمكن حجزها مرة أخرى. الزيارات الأخرى لا تتأثر.',
+  packageAgree: 'أفهم أنه يمكنني تغيير الموعد، وأن إلغاء هذه الزيارة يُسقطها.',
+  packagePurchaseLabel: 'الباقة',
+  packageNoRefund: 'لا استرداد بعد الشراء',
+  mixedServiceScope: 'قواعد إعادة الجدولة والاسترداد أدناه تنطبق فقط على الخدمات العادية التي تُدفع مع الباقة.',
+  mixedAgree: 'أفهم أن الباقة غير قابلة للاسترداد، وأن الخدمة العادية تخضع لـ',
 } : isZh.value ? {
   title: '确认前请知悉',
   subtitle: '如果您的计划有变，以下规则将适用。2 小时与 3 小时时段重叠时，以 2 小时规则为准。',
@@ -98,6 +125,13 @@ const copy = computed(() => isAr.value ? {
   noticeReschedule: '免费改期取决于可预约时段和人员安排。新服务时间经 HourX 确认后才生效。',
   agreementLead: '我已阅读并同意 HourX 的',
   policyName: '取消、改期与退款政策',
+  packageGuide: '时间不合适，请直接改期。',
+  packageForfeit: '如果取消这次上门，次数作废，视为已使用，不退回，也不退款，取消后不能再预约这一次。其他剩余次数不受影响。',
+  packageAgree: '我已了解：可以改期；取消这次上门将作废。',
+  packagePurchaseLabel: '套餐',
+  packageNoRefund: '购买后不退款',
+  mixedServiceScope: '下面的改期和退款规则只适用于一起结算的普通服务。',
+  mixedAgree: '我已了解：套餐购买后不退款；普通服务适用',
 } : {
   title: 'Before you confirm',
   subtitle: 'Here’s what happens if your plans change. If the two-hour and three-hour windows overlap, the two-hour rule applies.',
@@ -105,6 +139,13 @@ const copy = computed(() => isAr.value ? {
   noticeReschedule: 'Free rescheduling depends on open time slots and staffing. A new time applies only after HourX confirms it.',
   agreementLead: 'I’ve read & agree to HourX’s',
   policyName: 'cancellation, rescheduling & refund policy',
+  packageGuide: 'If the time no longer works, reschedule this visit.',
+  packageForfeit: 'Cancelling this visit forfeits it. It counts as used, is not refunded, and cannot be booked again. Your other visits are not affected.',
+  packageAgree: 'I understand I can reschedule, and cancelling this visit forfeits it.',
+  packagePurchaseLabel: 'Package',
+  packageNoRefund: 'No refund after purchase',
+  mixedServiceScope: 'The reschedule and refund rules below apply only to the regular services checked out with the package.',
+  mixedAgree: 'I understand the package is not refundable, and the regular service follows',
 });
 
 type PolicyStatus = { text: string; tone: 'success' | 'danger' };
@@ -127,12 +168,6 @@ const rules = computed(() => isAr.value ? [
       { text: 'إعادة جدولة مجانية', tone: 'success' },
       { text: 'بلا استرداد', tone: 'danger' },
     ] as PolicyStatus[],
-  },
-  {
-    key: 'service-unavailable',
-    icon: 'refresh',
-    label: 'لا يمكننا تقديم الخدمة كما حُجزت',
-    statuses: [{ text: 'استرداد كامل', tone: 'success' }] as PolicyStatus[],
   },
   {
     key: 'service-started',
@@ -160,12 +195,6 @@ const rules = computed(() => isAr.value ? [
     ] as PolicyStatus[],
   },
   {
-    key: 'service-unavailable',
-    icon: 'refresh',
-    label: '我们无法按约提供服务',
-    statuses: [{ text: '全额退款', tone: 'success' }] as PolicyStatus[],
-  },
-  {
     key: 'service-started',
     icon: 'blocked',
     label: '服务已经开始',
@@ -191,12 +220,6 @@ const rules = computed(() => isAr.value ? [
     ] as PolicyStatus[],
   },
   {
-    key: 'service-unavailable',
-    icon: 'refresh',
-    label: 'We cannot provide the service as booked',
-    statuses: [{ text: 'Full refund', tone: 'success' }] as PolicyStatus[],
-  },
-  {
     key: 'service-started',
     icon: 'blocked',
     label: 'Service has already started',
@@ -214,6 +237,7 @@ const updateAgreement = (event: Event) => {
 .booking-policy-details__intro h3 { margin: 0; color: #090909; font-size: 20px; line-height: 1.25; font-weight: 800; }
 .booking-policy-details__intro p { margin: 4px 0 0; color: #565656; font-size: 13px; line-height: 1.45; }
 .booking-policy-details__rules { border-top: 1px solid transparent; }
+.booking-policy-details__split p { margin: 8px 0 4px; color: #565656; font-size: 12px; line-height: 1.45; }
 .booking-policy-detail-rule { min-height: 69px; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 12px; border-bottom: 1px solid #e5e5e2; }
 .booking-policy-detail-rule__icon { width: 23px; height: 23px; overflow: visible; fill: none; stroke: #5b5b57; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .booking-policy-detail-rule strong { color: #262626; font-size: 16px; line-height: 1.35; font-weight: 650; }

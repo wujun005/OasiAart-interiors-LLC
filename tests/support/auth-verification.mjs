@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { compileScript, parse } from '@vue/compiler-sfc';
 import ts from 'typescript';
 import * as Vue from 'vue';
+import * as phoneMetadata from 'libphonenumber-js/min';
 
 const root = new URL('../../', import.meta.url);
 const source = (file) => readFileSync(new URL(file, root), 'utf8');
@@ -12,6 +13,7 @@ const transpile = (content) => ts.transpileModule(content, {
 }).outputText;
 const helperCode = transpile(source('src/modules/client/utils/verificationChannel.ts'));
 const accountsCode = transpile(source('src/utils/login-account.ts'));
+const phoneCode = transpile(source('src/modules/client/utils/auth-phone.ts'));
 const emailDomainsCode = transpile(source('src/modules/client/utils/emailDomainSuggestions.ts'));
 const renderer = Vue.createRenderer({
   createElement: () => ({}),
@@ -27,6 +29,19 @@ const renderer = Vue.createRenderer({
 });
 
 export const asLocal = (value) => JSON.parse(JSON.stringify(value));
+
+export function loadAuthPhone(preferences = new Map()) {
+  const exports = {};
+  runInNewContext(phoneCode, {
+    exports,
+    require: (name) => name === 'vue' ? Vue : phoneMetadata,
+    localStorage: {
+      getItem: (key) => preferences.get(key) ?? null,
+      setItem: (key, value) => preferences.set(key, value),
+    },
+  });
+  return exports;
+}
 
 export function mountAuthPage(t, filename, options = {}) {
   const { descriptor, errors } = parse(source(filename), { filename });
@@ -64,13 +79,13 @@ export function mountAuthPage(t, filename, options = {}) {
     '@/modules/client/api/login': options.api,
     '@/modules/client/components/EmailDomainSuggestions.vue': { default: {} },
     '@/modules/client/components/ForgotPasswordDialog.vue': { default: {} },
+    '@/modules/client/components/PhoneCountryPicker.vue': { default: {} },
     '@/modules/client/locales': { normalizeClientLocale: (value) => value },
     '@/modules/client/utils/verificationChannel': helper,
     '@/modules/client/utils/emailDomainSuggestions': emailDomains,
+    '@/modules/client/utils/auth-phone': loadAuthPhone(options.phonePreferences),
     '@/modules/client/utils/metaPixel': { trackCompleteRegistration() {} },
     '@/modules/h5/utils/auth': {
-      DEFAULT_H5_COUNTRY_CODE: '+971',
-      H5_COUNTRY_CODE_OPTIONS: [],
       saveClientToken: () => true,
     },
     '@/utils/auth-state': { clearStoredAuthState() {}, setClientAuthStorageValue() {} },

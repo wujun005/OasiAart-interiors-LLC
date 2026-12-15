@@ -21,7 +21,7 @@
         <p class="hero-panel__description">{{ t('admin.home.hero.desc') }}</p>
 
         <div class="hero-panel__actions">
-          <button class="hero-action hero-action--primary" type="button" @click="goTo('/admin/orders')">
+          <button v-if="canViewOrders" class="hero-action hero-action--primary" type="button" @click="goTo('/admin/orders')">
             <span>{{ t('admin.home.hero.primaryAction') }}</span>
             <ArrowRight aria-hidden="true" />
           </button>
@@ -220,6 +220,7 @@ import {
   Wallet,
 } from '@element-plus/icons-vue';
 import { page as getOrdersPage } from '@/modules/admin/api/order';
+import { resolveAllowedAdminPath } from '@/modules/admin/utils/menuPermission';
 import { onboardingPage } from '@/modules/admin/api/supplierWorkbench';
 import { page as getProductsPage } from '@/modules/admin/api/spu';
 import { getPage as getUsersPage } from '@/modules/admin/api/user';
@@ -232,6 +233,7 @@ type SignalState = 'ready' | 'loading' | 'warning';
 const router = useRouter();
 const route = useRoute();
 const { t, locale } = useI18n({ useScope: 'global' });
+const canViewOrders = computed(() => resolveAllowedAdminPath('/admin/orders') === '/admin/orders');
 
 const summary = reactive<Record<SummaryKey, SummaryState>>({
   orders: { value: null, loading: true, failed: false },
@@ -307,6 +309,7 @@ const loadSummary = async () => {
 
   await Promise.all((Object.keys(requests) as SummaryKey[]).map(async (key) => {
     try {
+      if (key === 'orders' && !canViewOrders.value) return;
       const total = extractTotal(await requests[key]());
       if (total === null) throw new Error(`Missing total for ${key}`);
       if (requestId !== summaryRequestId) return;
@@ -391,7 +394,7 @@ const metrics = computed(() => [
     displayValue: healthValue.value, loading: summaryLoading.value,
     state: healthSignal.value, path: '',
   },
-]);
+].filter(item => item.key !== 'orders' || canViewOrders.value));
 
 const quickEntries = computed(() => [
   {
@@ -414,7 +417,7 @@ const quickEntries = computed(() => [
     title: t('admin.home.quickEntry.basic.title'),
     description: t('admin.home.quickEntry.basic.desc'), cta: t('admin.home.quickEntry.basic.cta'),
   },
-]);
+].filter(item => item.key !== 'orders' || canViewOrders.value));
 
 const focusItems = computed(() => [
   {

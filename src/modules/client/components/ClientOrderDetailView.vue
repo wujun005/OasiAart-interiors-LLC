@@ -128,6 +128,7 @@
               <ul v-if="!mobile && packageItemViews.length && !singlePackageService" class="client-order-detail__package-items">
                 <li v-for="item in packageItemViews" :key="item.id">
                   <strong>{{ item.name }}</strong>
+                  <small v-if="item.spec">{{ item.spec }}</small>
                   <span>{{ item.times }}</span>
                 </li>
               </ul>
@@ -194,11 +195,11 @@
               >
                 <div class="client-order-detail__section-title client-order-detail__visits-header">
                   <h2>{{ packageVisitsHeading }}</h2>
-                  <p v-if="packageVisitPlan.total" class="client-order-detail__visit-count">
+                  <p v-if="packageVisitPlan.total || packageUsage.cancelledTimes" class="client-order-detail__visit-count">
                     {{ packageVisitTotalText }}
                   </p>
                 </div>
-                <div v-if="packageVisitPlan.total" class="client-order-detail__visit-progress">
+                <div v-if="showPackageVisitTrack" class="client-order-detail__visit-progress">
                   <ol
                     ref="packageVisitTrack"
                     class="client-order-detail__visit-track"
@@ -214,7 +215,7 @@
                       :aria-current="visit.number === packageVisitPlan.next ? 'step' : undefined"
                     >
                       <span class="client-order-detail__visit-step-marker" aria-hidden="true">
-                        {{ visit.state === "completed" ? "✓" : visit.number }}
+                        {{ visit.state === "completed" ? "✓" : visit.state === "cancelled" ? "×" : visit.number }}
                       </span>
                       <strong>{{ packageVisitLabel(visit.number) }}</strong>
                       <small>{{ visitStepLabel(visit) }}</small>
@@ -226,11 +227,7 @@
                     v-if="packagePreviousVisitOpen && packageBookableServices.length"
                     class="client-order-detail__visit-count"
                   >
-                    {{ orderCopy(
-                      "Finish the current visit before booking the next one.",
-                      "上一次预约完成后，才能预约下一次。",
-                      "أكمل الزيارة الحالية قبل حجز الزيارة التالية.",
-                    ) }}
+                    {{ packageNextVisitHint(locale) }}
                   </p>
                   <button
                     v-if="canBookPackageVisit && !showNextVisitInActions"
@@ -292,7 +289,10 @@
                       </span>
                     </div>
                     <div class="client-order-detail__fulfillment-identity">
-                      <h3>{{ visit.serviceName }}</h3>
+                      <h3>{{ visit.visitLabel || visit.serviceName }}</h3>
+                      <p v-if="visit.includedServices.length" class="client-order-detail__visit-includes">
+                        {{ orderCopy("This visit includes", "本次服务", "تشمل هذه الزيارة") }}：{{ visit.includedServices.join(locale.startsWith("zh") ? "、" : ", ") }}
+                      </p>
                       <small v-if="visit.fulfillmentNo">{{ visit.fulfillmentNo }}</small>
                     </div>
                   </header>
@@ -443,10 +443,21 @@
                 }}</span>
               </div>
               <dl class="client-order-detail__info-list">
-                <div>
+                <div v-if="paymentSummaryText">
                   <dt>{{ paymentSummaryLabel }}</dt>
                   <dd>{{ paymentSummaryText }}</dd>
                 </div>
+                <template v-if="serverPaymentSummary">
+                  <div v-for="row in serverPaymentSummary.rows" :key="row.key">
+                    <dt>{{ row.label }}</dt>
+                    <dd>{{ formatAed(row.amount) }}</dd>
+                  </div>
+                  <div v-if="serverPaymentSummary.savedAmount > 0" class="is-discount">
+                    <dt>{{ paymentVoucherLabel }}</dt>
+                    <dd>− {{ formatAed(serverPaymentSummary.savedAmount) }}</dd>
+                  </div>
+                </template>
+                <template v-else>
                 <div v-if="campaignCatalog != null">
                   <dt>{{ locale.startsWith('ar') ? "السعر قبل العرض غير شامل الضريبة" : locale.startsWith("zh") ? "活动前价格（不含税）" : "Price before deal excl. VAT" }}</dt>
                   <dd>{{ formatAed(campaignCatalog) }}</dd>
@@ -495,9 +506,10 @@
                   <dt>{{ locale.startsWith('ar') ? "المجموع الفرعي" : locale.startsWith("zh") ? "小计" : "Subtotal" }}</dt>
                   <dd>{{ formatAed(orderSubtotal) }}</dd>
                 </div>
-                <div>
+                </template>
+                <div v-if="displayedVat != null">
                   <dt>{{ locale.startsWith('ar') ? "ضريبة القيمة المضافة (5%)" : locale.startsWith("zh") ? "增值税（VAT 5%）" : "VAT (5%)" }}</dt>
-                  <dd>{{ formatAed(orderTax) }}</dd>
+                  <dd>{{ formatAed(displayedVat) }}</dd>
                 </div>
                 <div
                   class="is-total"
@@ -506,7 +518,7 @@
                   <dt>
                     {{ locale.startsWith("ar") ? (rawStatus === 1 || rawStatus === 2 ? "الإجمالي المدفوع شامل الضريبة" : "الإجمالي شامل الضريبة") : locale.startsWith("zh") ? "订单总计（含税）" : rawStatus === 1 || rawStatus === 2 ? "Total Paid" : "Total" }}
                   </dt>
-                  <dd>{{ formatAed(order.orderAmount) }}</dd>
+                  <dd>{{ formatAed(displayedOrderTotal) }}</dd>
                 </div>
                 <div v-if="showRefundBreakdown" class="is-refund-deduction">
                   <dt>{{ locale.startsWith('ar') ? "المبلغ المخصوم" : locale.startsWith("zh") ? "扣款金额" : "Deducted amount" }}</dt>
@@ -518,10 +530,10 @@
                 </div>
               </dl>
               <button
-                v-if="rawStatus !== 0"
                 class="client-order-detail__receipt-link"
                 type="button"
-                @click="openPaymentReceipt"
+                :disabled="receiptPreviewing"
+                @click="startReceiptEmail"
               >
                 {{ locale.startsWith('ar') ? "إيصال الدفع" : locale.startsWith("zh") ? "付款收据" : "Payment receipt" }}
               </button>
@@ -700,6 +712,46 @@
       </section>
     </div>
 
+    <div
+      v-if="receiptDialogOpen"
+      class="client-order-detail__review-backdrop"
+      role="presentation"
+      @click.self="closeReceiptDialog"
+    >
+      <section
+        class="client-order-detail__review-dialog"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="locale.startsWith('zh') ? '发送付款收据' : 'Send payment receipt'"
+      >
+        <button
+          class="client-order-detail__review-close"
+          type="button"
+          :disabled="receiptSending || receiptOpening"
+          :aria-label="locale.startsWith('zh') ? '关闭' : 'Close'"
+          @click="closeReceiptDialog"
+        >
+          ×
+        </button>
+        <h2>{{ locale.startsWith('zh') ? '发送付款收据' : locale.startsWith('ar') ? 'إرسال إيصال الدفع' : 'Send payment receipt' }}</h2>
+        <p>{{ locale.startsWith('zh') ? '收据会发到这个邮箱。' : locale.startsWith('ar') ? 'سيُرسل الإيصال إلى هذا البريد.' : 'The receipt will be emailed to this address.' }}</p>
+        <p v-if="receiptCount > 0">
+          {{ locale.startsWith('zh') ? `邮件里会附上 ${receiptCount} 份收据。` : locale.startsWith('ar') ? `سيُرفق ${receiptCount} إيصال في الرسالة.` : `${receiptCount} receipt will be attached.` }}
+        </p>
+        <label class="client-order-detail__receipt-email">
+          <span>{{ locale.startsWith('zh') ? '邮箱' : locale.startsWith('ar') ? 'البريد الإلكتروني' : 'Email' }}</span>
+          <input v-model="receiptEmail" type="email" :disabled="receiptSending || receiptOpening" />
+        </label>
+        <div class="client-order-detail__receipt-dialog-actions">
+          <button type="button" :disabled="receiptSending || receiptOpening" @click="openStripeReceipt">
+            {{ locale.startsWith('zh') ? '打开收据' : locale.startsWith('ar') ? 'فتح الإيصال' : 'Open receipt' }}
+          </button>
+          <button type="button" class="primary" :disabled="receiptSending || receiptOpening" @click="sendReceiptEmail">
+            {{ locale.startsWith('zh') ? '发送' : locale.startsWith('ar') ? 'إرسال' : 'Send' }}
+          </button>
+        </div>
+      </section>
+    </div>
     <RescheduleSuccessDialog
       v-if="rescheduleConfirmationOpen && latestReschedule"
       :appointment="latestReschedule"
@@ -714,6 +766,7 @@
       :visit-label="rescheduleForm.visitLabel"
       :date="rescheduleForm.serviceTime"
       :minimum-date="minRescheduleDate"
+      :maximum-date="isPackageOrder ? packageLastDate : ''"
       :time-range="rescheduleForm.timeRange"
       :slots="selectableRescheduleTimeOptions"
       :loading="isRescheduleTimeLoading"
@@ -819,12 +872,15 @@
           </label>
         </div>
 
+        <p v-if="isPackageOrder" class="client-order-detail__reschedule-note">
+          {{ packageChangeGuidance }}
+        </p>
         <p class="client-order-detail__reschedule-note">
-          {{
+          {{ rescheduleLeadHours >= 21 ? laterVisitLeadText : (
             locale.startsWith('ar') ? "يتم التحقق من التوفر والحد الأدنى لوقت الحجز المسبق عند الإرسال." : locale.startsWith("zh")
               ? "提交后系统会检查时段容量及服务开始前的时间限制。"
               : "Availability and the minimum advance-time rule are checked when you submit."
-          }}
+          ) }}
         </p>
 
         <div class="client-order-detail__reschedule-actions">
@@ -847,6 +903,7 @@
             }}
           </button>
           <button
+            v-if="!isPackageOrder && !serviceHasStarted(regularService)"
             class="client-order-detail__reschedule-cancel"
             type="button"
             :disabled="isRescheduleSubmitting"
@@ -855,6 +912,27 @@
             {{ locale.startsWith('ar') ? "إلغاء الحجز" : locale.startsWith("zh") ? "取消预订" : "Cancel Booking" }}
           </button>
         </div>
+      </section>
+    </div>
+
+    <div
+      v-if="cancelVisitTarget"
+      class="client-order-detail__review-backdrop"
+      role="presentation"
+      @click.self="cancelVisitTarget = null"
+    >
+      <section class="client-order-detail__cancel-visit" role="dialog" aria-modal="true">
+        <span>!</span>
+        <h2>{{ cancelVisitCopy.title }}</h2>
+        <p>{{ cancelVisitCopy.only }}</p>
+        <p>{{ cancelVisitCopy.remaining }}</p>
+        <p>{{ cancelVisitCopy.noReschedule }}</p>
+        <button type="button" :disabled="visitCancelling !== ''" @click="confirmCancelVisit">
+          {{ cancelVisitCopy.yes }}
+        </button>
+        <button type="button" class="is-quiet" :disabled="visitCancelling !== ''" @click="cancelVisitTarget = null">
+          {{ cancelVisitCopy.keep }}
+        </button>
       </section>
     </div>
 
@@ -933,6 +1011,8 @@
           </li>
         </ul>
 
+        <p v-if="isPackageOrder" class="client-order-detail__reschedule-note">{{ packageChangeGuidance }}</p>
+        <p v-if="bookLeadHours >= 21" class="client-order-detail__reschedule-note">{{ laterVisitLeadText }}</p>
         <div class="client-order-detail__reschedule-grid">
           <label>
             <span>{{ locale.startsWith('ar') ? "تاريخ الزيارة" : locale.startsWith("zh") ? "上门日期" : "Visit date" }}</span>
@@ -942,6 +1022,7 @@
               class="client-order-detail__native-date"
               type="date"
               :min="minRescheduleDate"
+              :max="packageLastDate || undefined"
               :disabled="bookVisitSubmitting"
             />
             <el-config-provider v-else :locale="rescheduleDatePickerLocale">
@@ -1114,7 +1195,9 @@ import {
   getAvailableSelectTime,
   getClientAddressList,
   getClientOrderDetail,
+  previewOrderReceipt,
   refreshOrderReceipt,
+  sendOrderReceipt,
   getClientProfile,
   getOrderByOrderNo,
   getOrderList,
@@ -1133,9 +1216,10 @@ import {
 import { useCart } from "@/modules/client/composables/useCart"
 import H5BookingRescheduleSheet from "@/modules/h5/components/H5BookingRescheduleSheet.vue"
 import { normalizeRichTextHtml } from "@/modules/client/utils/richText"
+import { isHiddenTabbyMethod } from "@/modules/client/utils/tabby-checkout"
 import { loadPackageBookingTimes } from "@/modules/client/utils/package-booking-times"
 import { buildPackageVisitProgress } from "@/modules/client/utils/package-visit-progress"
-import { customerOrderServiceProgress, customerPackageExpired, customerPackageVisits, customerServiceStageLabel, packageVisitHasStarted, serviceHasStarted, serviceStage, serviceStages } from "@/modules/client/utils/customer-fulfillment"
+import { customerOrderServiceProgress, customerPackageExpired, customerPackageQuota, customerPackageUsage, customerPackageVisitBlocked, customerPackageVisits, customerServiceStageLabel, packageNextVisitHint, packageSlotMeetsLead, packageVisitHasStarted, serviceHasStarted, serviceStage, serviceStages } from "@/modules/client/utils/customer-fulfillment"
 import { canAddPaidOrderAddons } from "@/modules/client/utils/order-addons"
 import {
   formatCreatedAt,
@@ -1165,6 +1249,9 @@ const { t, locale } = useI18n({ useScope: "global" })
 const { cartCount, refreshCart } = useCart()
 const loading = ref(true)
 const order = ref<OrderListRecord | null>(null)
+const packageRescheduleAllowed = ref<boolean | null>(null)
+const packageRescheduleReason = ref("")
+let packageRescheduleRequest = 0
 const profileEmail = ref("")
 const reviewDialogVisible = ref(false)
 const reviewSubmitting = ref(false)
@@ -1212,6 +1299,7 @@ const rescheduleForm = reactive({
   currentTimeText: "",
   serviceTime: "",
   timeRange: null as number | null,
+  sequence: 1,
 })
 const visitCancelling = ref("")
 const normalizeTimeSlot = (value: string) =>
@@ -1244,6 +1332,29 @@ const isPackageOrder = computed(() => {
     current.packageId != null
   )
 })
+const refreshPackageReschedule = async () => {
+  const request = ++packageRescheduleRequest
+  const orderNo = String(order.value?.orderNo || "").trim()
+  if (!orderNo || !isPackageOrder.value) {
+    packageRescheduleAllowed.value = null
+    packageRescheduleReason.value = ""
+    return
+  }
+  try {
+    const check = await checkOrderRefund(orderNo)
+    if (request !== packageRescheduleRequest) return
+    packageRescheduleAllowed.value = check?.canReschedule === true
+    packageRescheduleReason.value = i18nText(check?.cannotRescheduleReason)
+  } catch (error) {
+    if (request !== packageRescheduleRequest) return
+    packageRescheduleAllowed.value = null
+    packageRescheduleReason.value = ""
+    console.warn("package reschedule check failed:", error)
+  }
+}
+watch(order, () => {
+  void refreshPackageReschedule()
+})
 const orderImage = computed(
   () =>
     (order.value?.imageUrls || []).find((url) => String(url || "").trim()) ||
@@ -1272,6 +1383,8 @@ const serviceDescriptionHtml = computed(() =>
     ),
   ),
 )
+const sharedVisitQuota = computed(() => customerPackageQuota(order.value))
+const packageUsage = computed(() => customerPackageUsage(order.value, sharedVisitQuota.value))
 const packageItemViews = computed(() =>
   (order.value?.packageItems || []).map((item, index) => ({
     id: String(item.skuId ?? item.spuId ?? index),
@@ -1279,7 +1392,11 @@ const packageItemViews = computed(() =>
       item.spuNameI18n,
       locale.value.startsWith('ar') ? "الخدمة" : locale.value.startsWith("zh") ? "服务" : "Service",
     ),
-    times: t("client.home.packages.itemTimes", Number(item.redeemTimes) || 0),
+    times: t("client.home.packages.itemTimes", sharedVisitQuota.value?.visitNumber ?? (Number(item.redeemTimes) || 0)),
+    spec: (item.specI18n || [])
+      .map((spec) => i18nText(spec.specValueNameI18n))
+      .filter(Boolean)
+      .join(", "),
   })),
 )
 const singlePackageService = computed(() => {
@@ -1309,6 +1426,15 @@ const serviceCompletionTime = (progress: FulfillmentProgress, legacyProgress: Fu
     }
   }
   return time ? formatCreatedAt(time.text, locale.value, "") : ""
+}
+const packageServicesOnVisit = (visit: number) => {
+  const items = order.value?.packageItems ?? []
+  return items.flatMap((item) => {
+    const times = sharedVisitQuota.value?.visitNumber ?? Number(item.totalTimes ?? item.redeemTimes)
+    if (!Number.isFinite(times) || times < visit) return []
+    const name = i18nText(item.spuNameI18n, "")
+    return name ? [name] : []
+  })
 }
 const packageFulfillmentViews = computed(() =>
   packageVisits.value.map((item, index) => {
@@ -1353,20 +1479,23 @@ const packageFulfillmentViews = computed(() =>
 
     const visitNumber = packageVisitPlan.value.numberByFulfillment.get(index)
     const canChange = Boolean(fulfillmentNo) && scheduled && !completed && rawStatus.value === 1
+    const serverAllowsReschedule = !isPackageOrder.value || packageRescheduleAllowed.value !== false
     return {
       id: String(item.fulfillmentNo || `${item.skuId || "visit"}-${sequence}-${index}`),
       fulfillmentNo,
       sequence,
       spuId: String(item.spuId || "").trim(),
       serviceDate,
+      timeRange: Number(item.timeRange),
       currentTimeText: timeMatch?.[0] || "",
       canCancel: canChange,
-      canReschedule: canChange && !packageVisitHasStarted(item),
-      visitLabel: cancelled && sequence > 0
+      canReschedule: canChange && !packageVisitHasStarted(item) && serverAllowsReschedule,
+      visitLabel: cancelled && sequence > 0 && !sharedVisitQuota.value
         ? packageVisitLabel(sequence)
         : visitNumber != null
         ? packageVisitLabel(visitNumber)
         : locale.value.startsWith('ar') ? "زيارة باقة" : locale.value.startsWith("zh") ? "套餐上门" : "Package visit",
+      includedServices: packageServicesOnVisit(visitNumber ?? sequence),
       serviceName: i18nText(
         item.spuNameI18n,
         locale.value.startsWith('ar') ? "خدمة الباقة" : locale.value.startsWith("zh") ? "套餐服务" : "Package service",
@@ -1407,16 +1536,18 @@ const packageFulfillmentViews = computed(() =>
   }),
 )
 const packageVisitRemaining = (item: NonNullable<OrderListRecord["packageItems"]>[number]) => {
+  const shared = sharedVisitQuota.value
+  if (shared?.remainingTimes != null) return shared.remainingTimes
   const remaining = item.remainingTimes == null ? NaN : Number(item.remainingTimes)
   if (Number.isFinite(remaining)) return remaining
-  const redeem = Number(item.redeemTimes)
+  const redeem = shared?.visitNumber ?? Number(item.redeemTimes)
   const occupied = Number(item.occupiedTimes)
   if (Number.isFinite(redeem) && Number.isFinite(occupied)) return Math.max(0, redeem - occupied)
   return Number.isFinite(redeem) ? redeem : 0
 }
 const packageExpired = computed(() => customerPackageExpired(order.value?.validUntil))
 const packageBookableServices = computed(() =>
-  (order.value?.packageItems || [])
+  packageUsage.value.services
     .map((item, index) => {
       const spuId = String(item.spuId ?? "").trim()
       const spuBound = Number(item.bindType) === 1 || item.skuId == null
@@ -1461,7 +1592,7 @@ const packageBookableServices = computed(() =>
     .filter((item) => item.remaining > 0),
 )
 const packagePreviousVisitOpen = computed(() =>
-  packageVisits.value.some((visit) => Number(visit.scheduleStatus) === 1 && serviceStage(visit.serviceStatus) !== 2),
+  rawStatus.value === 1 && !packageExpired.value && customerPackageVisitBlocked(order.value),
 )
 const packageCanSchedule = computed(
   () =>
@@ -1473,9 +1604,10 @@ const packageCanSchedule = computed(
     packageBookableServices.value.length > 0,
 )
 const packageVisitPlan = computed(() => buildPackageVisitProgress(
-  order.value?.packageItems ?? [],
+  packageUsage.value.services,
   packageVisits.value,
   packageCanSchedule.value,
+  sharedVisitQuota.value,
 ))
 const canBookPackageVisit = computed(
   () => packageCanSchedule.value && !packageVisitRefreshNeeded.value,
@@ -1497,8 +1629,40 @@ const packageVisitsHeading = computed(() => {
   if (historyOnly) return orderCopy("Visits & fulfilment", "预约与履约记录", "سجل الزيارات")
   return orderCopy("Package Visits", "套餐预约", "زيارات الباقة")
 })
+const showPackageVisitTrack = computed(() => {
+  const { total, completed, rounds } = packageVisitPlan.value
+  if (!total) return false
+  const { completedTimes, cancelledTimes } = packageUsage.value
+  // A list fallback can include the counts without the corresponding visit numbers.
+  if ((completedTimes ?? 0) > completed || cancelledTimes > packageVisits.value.filter((visit) => Number(visit.scheduleStatus) === 2).length) return false
+  return rawStatus.value !== 2 || rounds.every(({ state }) => state === "completed" || state === "cancelled")
+})
 const packageVisitTotalText = computed(() => {
-  const { completed, total } = packageVisitPlan.value
+  const { total } = packageVisitPlan.value
+  const { completedTimes, cancelledTimes } = packageUsage.value
+  const completed = completedTimes ?? packageVisitPlan.value.completed
+  if (cancelledTimes > 0) {
+    if (!total) return t("client.orderList.cancelledVisits", cancelledTimes)
+    if (!sharedVisitQuota.value && packageUsage.value.services.length > 1) {
+      return orderCopy(
+        `${total} ${total === 1 ? "visit" : "visits"} · ${cancelledTimes} service ${cancelledTimes === 1 ? "cancellation" : "cancellations"}`,
+        `共 ${total} 次上门，子服务累计取消 ${cancelledTimes} 次。`,
+        `إجمالي الزيارات ${total} · إلغاءات الخدمات الفردية ${cancelledTimes}`,
+      )
+    }
+    if (completedTimes == null && packageVisits.value.length === 0 && cancelledTimes < total) {
+      return orderCopy(
+        `${total} total · ${cancelledTimes} cancelled`,
+        `共 ${total} 次 · 已取消 ${cancelledTimes} 次`,
+        `الإجمالي ${total} · الملغاة ${cancelledTimes}`,
+      )
+    }
+    return orderCopy(
+      `${total} total · ${completed} completed · ${cancelledTimes} cancelled`,
+      `共 ${total} 次 · 已完成 ${completed} 次 · 已取消 ${cancelledTimes} 次`,
+      `الإجمالي ${total} · المكتملة ${completed} · الملغاة ${cancelledTimes}`,
+    )
+  }
   if (completed > 0) {
     return orderCopy(
       `${completed} of ${total} ${total === 1 ? "visit" : "visits"} completed.`,
@@ -1516,6 +1680,7 @@ const visitStepLabel = (visit: ReturnType<typeof buildPackageVisitProgress>["rou
   switch (visit.state) {
     case "completed": return orderCopy("Completed", "已完成", "مكتمل")
     case "scheduled": return orderCopy("Scheduled", "已预约", "مجدول")
+    case "cancelled": return orderCopy("Cancelled", "已取消", "ملغى")
     case "partial": return orderCopy("Partly scheduled", "部分已预约", "مجدول جزئياً")
     case "pending": return orderCopy("Pending", "待确认", "بانتظار التأكيد")
     case "unavailable": return orderCopy("Unavailable", "不可预约", "غير متاح")
@@ -1529,12 +1694,15 @@ const packageVisitTrack = ref<HTMLOListElement | null>(null)
 const packageVisitLabels = {
   total: "client.orderList.visitTotal",
   completed: "client.orderList.visitCompleted",
+  cancelled: "client.orderList.visitCancelled",
   inProgress: "client.orderList.visitInProgress",
   remaining: "client.orderList.visitRemaining",
 } as const
 const packageServiceSummaries = computed(() =>
-  packageServiceLines(order.value?.packageItems, (map) =>
-    i18nText(map || undefined, ""),
+  packageServiceLines(
+    packageUsage.value.services,
+    (map) => i18nText(map || undefined, ""),
+    sharedVisitQuota.value?.visitNumber,
   ).map((line) => ({
     ...line,
     name:
@@ -1546,8 +1714,8 @@ const packageServiceSummaries = computed(() =>
   })),
 )
 const packageRemainingText = computed(() => {
-  const remaining = Number(order.value?.remainingTimes)
-  const total = Number(order.value?.redeemTimes)
+  const remaining = Number(sharedVisitQuota.value?.remainingTimes ?? order.value?.remainingTimes)
+  const total = Number(sharedVisitQuota.value?.visitNumber ?? order.value?.redeemTimes)
   if (Number.isFinite(remaining) && Number.isFinite(total)) {
     return t("client.home.packages.remaining", { remaining, total })
   }
@@ -1661,6 +1829,36 @@ const couponLabel = computed(() => {
   const prefix = locale.value.startsWith('ar') ? "قسيمة" : locale.value.startsWith("zh") ? "优惠券" : "Voucher"
   return [prefix, code, offer].filter(Boolean).join(" · ")
 })
+const serverPaymentSummary = computed(() => {
+  const raw = order.value?.paymentSummary
+  if (!raw || typeof raw !== "object") return null
+  const rows = (Array.isArray(raw.rows) ? raw.rows : []).flatMap((row, index) => {
+    if (!row || typeof row !== "object") return []
+    const amount = couponAmount(row.amount)
+    if (amount == null || amount < 0) return []
+    const name = String(row.name || "").trim()
+    const detail = String(row.detail || "").trim()
+    const label = [name, detail].filter(Boolean).join(" · ")
+    if (!label) return []
+    return [{ key: `pay-${index}`, label, amount }]
+  })
+  if (!rows.length) return null
+  return {
+    rows,
+    vat: couponAmount(raw.vat),
+    total: couponAmount(raw.total),
+    savedAmount: Math.max(0, couponAmount(raw.savedAmount) || 0),
+    voucherCode: String(raw.voucherCode || "").trim(),
+    voucherOffer: String(raw.voucherOffer || "").trim(),
+  }
+})
+const paymentVoucherLabel = computed(() => {
+  const summary = serverPaymentSummary.value
+  const prefix = locale.value.startsWith("ar") ? "قسيمة" : locale.value.startsWith("zh") ? "优惠券" : "Voucher"
+  return [prefix, summary?.voucherCode, summary?.voucherOffer].filter(Boolean).join(" · ")
+})
+const displayedVat = computed(() => serverPaymentSummary.value?.vat ?? orderTax.value)
+const displayedOrderTotal = computed(() => serverPaymentSummary.value?.total ?? orderTotal.value)
 const couponMatchesTotal = computed(() => {
   const payable = couponAmount(orderCoupon.value?.payableWithTax)
   return payable != null && Math.abs(orderTotal.value - payable) < 0.05
@@ -1963,24 +2161,92 @@ const orderEmail = computed(() => {
   ).trim()
 })
 const receiptOpening = ref(false)
-const openPaymentReceipt = async () => {
-  if (receiptOpening.value) return
+const receiptPreviewing = ref(false)
+const receiptSending = ref(false)
+const receiptDialogOpen = ref(false)
+const receiptEmail = ref("")
+const receiptCount = ref(1)
+const receiptTarget = () => {
   const current = order.value
   const orderNo = String(current?.orderNo || "").trim()
   const orderId = current?.orderId
-  if (!orderNo && (orderId == null || String(orderId).trim() === "")) return
+  if (!orderNo && (orderId == null || String(orderId).trim() === "")) return null
+  return { orderNo, orderId }
+}
+const closeReceiptDialog = () => {
+  if (receiptSending.value || receiptOpening.value) return
+  receiptDialogOpen.value = false
+}
+const receiptEmailProblem = (value: string) => {
+  const email = value.trim()
+  if (!email) {
+    return locale.value.startsWith("zh") ? "邮箱不能为空" : "Email is required"
+  }
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return locale.value.startsWith("zh") ? "邮箱格式不正确" : "Enter a valid email address."
+  }
+  return ""
+}
+const startReceiptEmail = async () => {
+  if (receiptPreviewing.value) return
+  const target = receiptTarget()
+  if (!target) return
+  receiptPreviewing.value = true
+  try {
+    const preview = await previewOrderReceipt(target.orderNo, target.orderId)
+    receiptEmail.value = preview.email
+    receiptCount.value = preview.receiptCount
+    receiptDialogOpen.value = true
+  } catch (error: any) {
+    ElMessage.error(error?.message || (locale.value.startsWith("zh") ? "暂时无法打开发送收据" : "The receipt email could not be opened."))
+  } finally {
+    receiptPreviewing.value = false
+  }
+}
+const openStripeReceipt = async () => {
+  if (receiptOpening.value) return
+  const target = receiptTarget()
+  if (!target) return
   receiptOpening.value = true
   try {
-    const url = await refreshOrderReceipt(orderNo, orderId)
+    const url = await refreshOrderReceipt(target.orderNo, target.orderId)
     if (!url) {
-      ElMessage.warning(locale.value.startsWith("zh") ? "暂时没有可打开的收据" : locale.value.startsWith("ar") ? "لا يوجد إيصال متاح" : "No receipt is available yet")
+      ElMessage.warning(locale.value.startsWith("zh") ? "暂时无法打开收据" : locale.value.startsWith("ar") ? "يتعذر فتح الإيصال حاليًا." : "The receipt can't be opened right now.")
       return
     }
     window.open(url, "_blank", "noopener")
-  } catch {
-    ElMessage.error(locale.value.startsWith("zh") ? "收据链接刷新失败" : locale.value.startsWith("ar") ? "تعذّر تحديث الإيصال" : "Could not refresh the receipt")
+  } catch (error: any) {
+    ElMessage.error(error?.message || (locale.value.startsWith("zh") ? "暂时无法打开收据" : "The receipt can't be opened right now."))
   } finally {
     receiptOpening.value = false
+  }
+}
+const sendReceiptEmail = async () => {
+  if (receiptSending.value) return
+  const problem = receiptEmailProblem(receiptEmail.value)
+  if (problem) {
+    ElMessage.warning(problem)
+    return
+  }
+  const target = receiptTarget()
+  if (!target) return
+  receiptSending.value = true
+  try {
+    const sent = await sendOrderReceipt({
+      orderNo: target.orderNo,
+      orderId: target.orderId,
+      email: receiptEmail.value.trim(),
+    })
+    receiptDialogOpen.value = false
+    ElMessage.success(
+      locale.value.startsWith("zh")
+        ? `付款收据已发送到 ${sent.email}`
+        : `Payment receipt sent to ${sent.email}`,
+    )
+  } catch (error: any) {
+    ElMessage.error(error?.message || (locale.value.startsWith("zh") ? "收据发送失败" : "The receipt could not be sent."))
+  } finally {
+    receiptSending.value = false
   }
 }
 const currentRegularSchedule = computed(() => {
@@ -2011,6 +2277,7 @@ const paymentSummaryText = computed(() => {
       })
     | null
   const detail = String(current?.paymentMethodDetail || "").trim()
+  if (isHiddenTabbyMethod(current?.paymentMethod) || isHiddenTabbyMethod(detail)) return ""
   if (detail) {
     return locale.value.startsWith('ar') ? `دُفع عبر ${detail}` : locale.value.startsWith("zh") ? `通过 ${detail} 支付` : `Paid via ${detail}`
   }
@@ -2134,11 +2401,18 @@ const minRescheduleDate = computed(() => {
   const d = String(today.getDate()).padStart(2, "0")
   return `${y}-${m}-${d}`
 })
+const packageLastDate = computed(() => {
+  const until = String(order.value?.validUntil || "").trim()
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(until)
+  return match?.[1] || ""
+})
 const isRescheduleDateDisabled = (date: Date) => {
   const y = date.getFullYear()
   const m = String(date.getMonth() + 1).padStart(2, "0")
   const d = String(date.getDate()).padStart(2, "0")
-  return `${y}-${m}-${d}` < minRescheduleDate.value
+  const day = `${y}-${m}-${d}`
+  if (day < minRescheduleDate.value) return true
+  return Boolean(isPackageOrder.value && packageLastDate.value && day > packageLastDate.value)
 }
 const selectableRescheduleTimeOptions = computed(() =>
   (rescheduleAvailableTimeRecords.value as AvailableTimeRecord[])
@@ -2149,7 +2423,8 @@ const selectableRescheduleTimeOptions = computed(() =>
       return {
         time,
         timeRange,
-        available: Boolean(item.avaiable ?? item.available ?? false),
+        available: Boolean(item.avaiable ?? item.available ?? false)
+          && (rescheduleLeadHours.value < 21 || packageSlotMeetsLead(rescheduleForm.serviceTime, timeRange, 21)),
         isCurrent:
           rescheduleForm.serviceTime === rescheduleForm.currentServiceDate &&
           normalizeTimeSlot(time) === normalizeTimeSlot(rescheduleForm.currentTimeText),
@@ -2179,8 +2454,9 @@ const rescheduleTimePlaceholder = computed(() => {
 const fetchRescheduleAvailableTimes = async () => {
   const serviceTime = rescheduleForm.serviceTime.trim()
   const spuId = String(rescheduleForm.spuId || order.value?.spuId || "").trim()
+  const fulfillmentNo = rescheduleForm.fulfillmentNo.trim()
   if (!serviceTime || !spuId) return
-  const cacheKey = `${spuId}:${serviceTime}`
+  const cacheKey = `${fulfillmentNo}:${spuId}:${serviceTime}`
   if (
     cacheKey === lastLoadedRescheduleKey.value &&
     rescheduleAvailableTimeRecords.value.length
@@ -2193,6 +2469,9 @@ const fetchRescheduleAvailableTimes = async () => {
     const payload = await getAvailableSelectTime({
       spuId: Number.isFinite(Number(spuId)) ? Number(spuId) : spuId,
       serviceTime,
+      ...(fulfillmentNo ? { fulfillmentNo } : {}),
+      ...(String(order.value?.orderNo || "").trim() ? { orderNo: String(order.value?.orderNo).trim() } : {}),
+      ...(String(order.value?.packageId || "").trim() ? { packageId: Number(order.value?.packageId) } : {}),
     })
     if (request !== rescheduleTimeRequest) return
     rescheduleAvailableTimeRecords.value = Array.isArray(payload) ? payload : []
@@ -2241,6 +2520,7 @@ const openReschedule = () => {
   rescheduleForm.summaryText = ""
   rescheduleForm.currentServiceDate = dateMatch?.[0] || ""
   rescheduleForm.currentTimeText = timeMatch?.[0] || ""
+  rescheduleForm.sequence = 1
   rescheduleForm.serviceTime = rescheduleForm.currentServiceDate >= minRescheduleDate.value || !props.mobile
     ? rescheduleForm.currentServiceDate
     : minRescheduleDate.value
@@ -2259,6 +2539,7 @@ const openVisitReschedule = ({ fulfillmentNo }: { fulfillmentNo: string }) => {
   rescheduleForm.summaryText = visit.scheduleText
   rescheduleForm.currentServiceDate = visit.serviceDate
   rescheduleForm.currentTimeText = visit.currentTimeText
+  rescheduleForm.sequence = visit.sequence
   rescheduleForm.serviceTime = visit.serviceDate >= minRescheduleDate.value || !props.mobile
     ? visit.serviceDate
     : minRescheduleDate.value
@@ -2268,14 +2549,72 @@ const openVisitReschedule = ({ fulfillmentNo }: { fulfillmentNo: string }) => {
   rescheduleDialogVisible.value = true
   void fetchRescheduleAvailableTimes()
 }
-const cancelVisit = async (visit: { fulfillmentNo: string; visitLabel: string }) => {
+const packageChangeGuidance = computed(() =>
+  locale.value.startsWith("ar")
+    ? "إذا لم يعد الوقت مناسباً، غيّر موعد هذه الزيارة. إلغاء هذه الزيارة يُسقطها: تُحتسب مستخدمة، ولا تُسترد، ولا يمكن حجزها مرة أخرى. الزيارات الأخرى لا تتأثر."
+    : locale.value.startsWith("zh")
+      ? "时间不合适，请直接改期。如果取消这次上门，次数作废，视为已使用，不退回，也不退款，取消后不能再预约这一次。其他剩余次数不受影响。"
+      : "If the time no longer works, reschedule this visit. Cancelling it forfeits the visit: it counts as used, is not refunded, and cannot be booked again. Your other visits are not affected.",
+)
+const laterVisitLeadText = computed(() =>
+  locale.value.startsWith("ar")
+    ? "من الزيارة الثانية فصاعداً، سواء عند الحجز أو تغيير الموعد، يجب أن يكون الوقت الجديد بعد 21 ساعة على الأقل من تقديم الطلب. طلب الساعة 3 مساء الاثنين يمكن حجزه من الساعة 12 ظهراً الثلاثاء. طلب الساعة 8 مساء الاثنين يمكن حجزه من الساعة 5 مساء الثلاثاء."
+    : locale.value.startsWith("zh")
+      ? "第 2 次及之后的服务，无论是预约还是改期，新的时间都必须在提出申请至少 21 小时之后。例如，周一下午 3 点申请，最早可约周二中午 12 点；周一晚上 8 点申请，最早可约周二下午 5 点。"
+      : "From visit 2 onward, whether you are booking or rescheduling, the new time must be at least 21 hours after you submit the request. A request at 3:00 PM on Monday can start from 12:00 PM on Tuesday. A request at 8:00 PM on Monday can start from 5:00 PM on Tuesday.",
+)
+const rescheduleLeadHours = computed(() => {
+  if (!isPackageOrder.value) return 0
+  const fulfillmentNo = rescheduleForm.fulfillmentNo
+  const visit = fulfillmentNo
+    ? packageFulfillmentViews.value.find((row) => row.fulfillmentNo === fulfillmentNo)
+    : packageFulfillmentViews.value.find((row) => row.canReschedule && row.sequence > 1)
+  const sequence = visit?.sequence || rescheduleForm.sequence || 1
+  return sequence > 1 ? 21 : 0
+})
+// Returned credits can restart the displayed numbering, but the server still sees a repeat booking.
+const bookLeadHours = computed(() =>
+  (packageVisitPlan.value.next ?? 1) > 1 || packageVisits.value.some((visit) => Number(visit.seqNo) >= 1) ? 21 : 0,
+)
+const cancelVisitTarget = ref<{ fulfillmentNo: string; visitLabel: string; sequence: number } | null>(null)
+const cancelVisitCopy = computed(() => {
+  const label = cancelVisitTarget.value?.visitLabel ?? ""
+  if (locale.value.startsWith("zh")) {
+    return {
+      title: `取消${label}上门？`,
+      only: `只会取消${label}。`,
+      remaining: "本次仍计为已使用，不退回次数，也不退款。其他剩余次数不受影响。",
+      noReschedule: "取消后不能再预约这次上门。",
+      yes: `确认取消${label}`,
+      keep: "保留这次上门",
+    }
+  }
+  if (locale.value.startsWith("ar")) {
+    return {
+      title: `إلغاء ${label}؟`,
+      only: `ستُلغى ${label} فقط.`,
+      remaining: "تُحتسب هذه الزيارة كمستخدمة ولا تُعاد إلى رصيدك ولا يُردّ مبلغها. لن تتأثر الزيارات المتبقية.",
+      noReschedule: "لا يمكن إعادة جدولة الزيارة بعد إلغائها.",
+      yes: `نعم، ألغِ ${label}`,
+      keep: "الإبقاء على زيارتي",
+    }
+  }
+  return {
+    title: `Cancel ${label}?`,
+    only: `Only ${label} will be cancelled.`,
+    remaining: "This visit still counts as used and is non-refundable. Your other visits are unaffected.",
+    noReschedule: "Cancelled visits cannot be rescheduled.",
+    yes: `Yes, cancel ${label}`,
+    keep: "Keep my visit",
+  }
+})
+const cancelVisit = (visit: { fulfillmentNo: string; visitLabel: string; sequence: number }) => {
   if (!visit.fulfillmentNo || visitCancelling.value) return
-  const confirmed = window.confirm(
-    locale.value.startsWith('ar') ? `إلغاء ${visit.visitLabel}؟ تُلغى هذه الزيارة فقط ويُتاح موعدها من جديد.` : locale.value.startsWith("zh")
-      ? `取消${visit.visitLabel}？只取消这一次，次数会退回。`
-      : `Cancel ${visit.visitLabel}? Only this visit is cancelled, and its booking is released.`,
-  )
-  if (!confirmed) return
+  cancelVisitTarget.value = visit
+}
+const confirmCancelVisit = async () => {
+  const visit = cancelVisitTarget.value
+  if (!visit?.fulfillmentNo || visitCancelling.value) return
   visitCancelling.value = visit.fulfillmentNo
   try {
     await cancelPackageFulfillment({
@@ -2287,6 +2626,7 @@ const cancelVisit = async (visit: { fulfillmentNo: string; visitLabel: string })
     )
     const orderNo = String(route.params.orderNo || "").trim()
     order.value = await loadOrderRecord(orderNo)
+    cancelVisitTarget.value = null
   } catch (error: any) {
     ElMessage.error(
       error?.message ||
@@ -2343,7 +2683,7 @@ const submitReschedule = async () => {
     : canRescheduleRegularOrder.value
   if (!canReschedule) {
     closeReschedule()
-    ElMessage.warning(orderCopy(
+    ElMessage.warning(packageRescheduleReason.value || orderCopy(
       "This booking can no longer be rescheduled.",
       "这次预约当前已无法改期。",
       "لم يعد من الممكن إعادة جدولة هذا الحجز.",
@@ -2679,9 +3019,16 @@ const fetchBookAvailableTimes = async () => {
   bookTimeError.value = ""
   bookTimeLoading.value = true
   try {
-    const slots = await loadPackageBookingTimes(bookServiceSpuIds.value, serviceTime)
+    const slots = await loadPackageBookingTimes(
+      bookServiceSpuIds.value,
+      serviceTime,
+      String(order.value?.orderNo || "").trim(),
+      String(order.value?.packageId || "").trim(),
+    )
     if (sequence !== bookTimesRequestSequence || cacheKey !== bookTimeContextKey.value) return
-    bookTimeOptions.value = slots
+    bookTimeOptions.value = bookLeadHours.value < 21
+      ? slots
+      : slots.filter((slot) => packageSlotMeetsLead(serviceTime, slot.timeRange, 21))
     lastBookTimeKey.value = cacheKey
   } catch (error) {
     if (sequence !== bookTimesRequestSequence || cacheKey !== bookTimeContextKey.value) return
@@ -3283,9 +3630,18 @@ onMounted(async () => {
   font: 700 var(--hourx-client-size-card)/1.3 var(--hourx-client-heading-font);
 }
 .client-order-detail__included-validity {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
   margin: 12px 0 0;
-  color: var(--hourx-client-muted);
-  font-size: 0.875rem;
+  padding: 6px 10px;
+  border: 1px solid #e4c48a;
+  border-radius: 8px;
+  background: #fff1d6;
+  color: #8a4b12;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 .client-order-detail__included-services {
@@ -3371,6 +3727,14 @@ onMounted(async () => {
   border-color: #80a8cc;
   background: #eef4fb;
   color: #245c86;
+}
+.client-order-detail__visit-step.is-cancelled .client-order-detail__visit-step-marker {
+  border-color: #e4b4ae;
+  background: #f8e8e6;
+  color: #b42318;
+}
+.client-order-detail__visit-step.is-cancelled small {
+  color: #b42318;
 }
 .client-order-detail__visit-step.is-next .client-order-detail__visit-step-marker {
   border: 2px solid var(--hourx-client-text);
@@ -3581,6 +3945,13 @@ onMounted(async () => {
 }
 .client-order-detail__fulfillment-identity {
   min-width: 0;
+}
+.client-order-detail__visit-includes {
+  margin: 4px 0 0;
+  color: #1a1a1a;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.4;
 }
 .client-order-detail__fulfillment-identity h3 {
   margin: 0;
@@ -4036,6 +4407,44 @@ onMounted(async () => {
   text-decoration: underline;
   cursor: pointer;
 }
+.client-order-detail__receipt-link:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.client-order-detail__receipt-email {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.client-order-detail__receipt-email input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--hourx-client-border, #d7dee7);
+  border-radius: 12px;
+  font: inherit;
+}
+.client-order-detail__receipt-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+.client-order-detail__receipt-dialog-actions button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid var(--hourx-client-border, #d7dee7);
+  background: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.client-order-detail__receipt-dialog-actions .primary {
+  border-color: transparent;
+  background: var(--hourx-client-text, #123);
+  color: #fff;
+}
 .client-order-detail__receipt-actions {
   justify-content: stretch;
 }
@@ -4141,6 +4550,55 @@ onMounted(async () => {
   place-items: center;
   background: rgba(5, 21, 43, 0.62);
   backdrop-filter: blur(4px);
+}
+.client-order-detail__cancel-visit {
+  width: min(360px, 100%);
+  padding: 22px 22px 18px;
+  border-radius: 22px;
+  background: #fff;
+  text-align: center;
+  box-shadow: 0 28px 80px rgba(5, 21, 43, 0.32);
+}
+.client-order-detail__cancel-visit > span {
+  width: 42px;
+  height: 42px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #f8e8e6;
+  color: #b42318;
+  font-size: 22px;
+  font-weight: 750;
+}
+.client-order-detail__cancel-visit h2 {
+  margin: 0 0 10px;
+  color: #1a1a1a;
+  font-size: 22px;
+}
+.client-order-detail__cancel-visit p {
+  margin: 0;
+  color: #6b6b66;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.client-order-detail__cancel-visit button {
+  width: 100%;
+  height: 48px;
+  margin-top: 18px;
+  border: 0;
+  border-radius: 12px;
+  background: #b42318;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.client-order-detail__cancel-visit button.is-quiet {
+  margin-top: 10px;
+  border: 1px solid #d7d7d2;
+  background: #fff;
+  color: #1a1a1a;
 }
 .client-order-detail__review-dialog {
   position: relative;

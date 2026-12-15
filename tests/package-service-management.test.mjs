@@ -582,19 +582,23 @@ test("package services retain SKU base-price editing and priced-spec additions",
     { specValueIds: [102], origin: 120, sale: 80 },
   ])
   assert.deepEqual(clone(state.priceTotalLines(state.priceRows[0])), [
-    { label: "Furnished", origin: 125, sale: 85, missingPrice: false },
-    { label: "Empty", origin: 100, sale: 60, missingPrice: false },
+    { label: "Furnished", origin: 125, sale: 0, missingPrice: false },
+    { label: "Empty", origin: 100, sale: 0, missingPrice: false },
   ])
 
-  state.priceRows[0].discountPrice = 0
-  state.priceRows[1].discountPrice = 75
+  // The editor now exposes only the base price. A legacy discount must not override it.
+  state.priceRows[1].originPrice = 75
+  assert.deepEqual(clone(state.priceTotalLines(state.priceRows[1])), [
+    { label: "Furnished", origin: 100, sale: 0, missingPrice: false },
+    { label: "Empty", origin: 75, sale: 0, missingPrice: false },
+  ])
   state.savePrice()
   await flush()
   assert.deepEqual(calls.prices, [{
     productId: 71,
     bases: [
       { specValueIds: [101], price: 100, originalPrice: 100 },
-      { specValueIds: [102], price: 75, originalPrice: 120 },
+      { specValueIds: [102], price: 75, originalPrice: 75 },
     ],
     skuValids: [
       { skuId: 1, valid: 1, supplierFulfillRemark: '' },
@@ -1289,7 +1293,7 @@ test("package services load subcategories and pricing methods from the package c
 
 test("service management exports one service as a supplier quote comparison", async (t) => {
   const source = read("src/modules/admin/pages/product/index.vue")
-  assert.match(source, /v-if="!isPackageService"[\s\S]{0,220}class="quote-compare-export"/)
+  assert.match(source, /v-if="!isPackageService && canAction\('btn:\/admin\/products:export-quote'\)"[^>]*class="quote-compare-export"[^>]*@click="exportSupplierQuoteCompare\(row\)"/)
   const { state, calls, controls, locale } = await harness(t)
   locale.value = "zh-CN"
 

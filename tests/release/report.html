@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HourX · 上线前回归</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#152942;font:15px/1.6 system-ui,-apple-system,sans-serif}main{max-width:1160px;margin:auto;padding:32px 24px 60px}header,section,.tools,article{border:1px solid #dce3e9;background:white;border-radius:15px}
+header{background:#081d36;color:#fff;padding:28px 32px;border:0}header div,.row,.tools,summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header div,.row{justify-content:space-between}header b{letter-spacing:2px}header span{font-size:13px;color:#c4d8e6}h1{font-size:clamp(25px,3.6vw,38px);line-height:1.3;margin:16px 0 8px}header p{color:#c8e0ea;margin:0}
+section{padding:16px;min-width:0}section strong{display:block;font-size:24px;margin:8px 0 0}small,.mute{font-size:13px;color:#53657a}a{color:#14599b}a:hover{text-decoration-thickness:2px}
+#suiteCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(222px,1fr));gap:12px;margin:16px 0}section p{margin:3px 0 9px}
+.badge{display:inline-block;padding:2px 9px;font-size:12px;font-weight:650;border-radius:8px;background:#e9eff6;color:#23476d;white-space:nowrap}.pass{background:#dcf5e9;color:#096144}.fail{background:#ffe7e6;color:#a32528}.skip{background:#fff1d6;color:#865000}.p0{color:#854f00;background:#fff1d6}
+.tools{margin-top:24px;padding:12px}button,select,input{font:inherit;color:inherit;border:1px solid #cdd7e0;background:white;border-radius:9px;min-height:39px;padding:5px 10px;min-width:0}button,select,summary{cursor:pointer}button[aria-pressed=true]{color:white;background:#113456;border-color:#113456}input{flex:1;min-width:150px}label{display:flex;align-items:center;gap:6px}label input{min-width:0;min-height:0;accent-color:#14599b}
+article{margin:8px 0}summary{list-style:none;padding:14px 18px}summary::-webkit-details-marker{display:none}summary:after{content:"＋";margin-left:auto}details[open]>summary:after{content:"－"}summary:hover{background:#f7fafe;border-radius:15px}summary b{overflow-wrap:anywhere}code{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}dl{display:grid;grid-template-columns:84px 1fr;gap:10px;margin:0;padding:8px 18px 16px}dt{font-weight:600;color:#52677b}dd{margin:0;min-width:0}dd button{font-size:13px;margin:0 5px 4px 0;min-height:28px;overflow-wrap:anywhere;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#fff3ef;color:#80251b;padding:12px}
+.test{border-top:1px solid #ebeff2;padding:9px 18px;overflow-wrap:anywhere}.test span{margin-right:8px}#info{padding:12px 3px 4px}#notice{margin:10px 0;padding:14px 16px;background:#e9eff5;border-radius:12px}.warn{color:#9d2525;overflow-wrap:anywhere}footer{margin-top:24px} [hidden]{display:none!important}
+@media(max-width:570px){main{padding:12px}header{padding:20px}#suiteCards{grid-template-columns:1fr 1fr;gap:7px}section{padding:12px}summary{padding:12px;gap:6px}summary .mute{width:100%}dl{grid-template-columns:1fr;gap:4px}dd{margin-bottom:6px}.tools{gap:6px}input{width:100%}section strong{font-size:21px}section .row{gap:4px}}
+</style>
+<main>
+<header><div><b>HOURX &nbsp; / &nbsp; QA</b><span id="date"></span></div><h1 id="title"></h1><p id="summary"></p></header>
+<div id="suiteCards"></div>
+<div id="notice">本地回归使用合成订单和模拟外部接口。发版前还要在隔离环境复核真实支付回调、MySQL 并发、锁屏推送以及 iOS / Android 安装包。</div>
+<div class="tools">
+<button id="biz">业务场景</button><button id="raw">测试明细</button>
+<select aria-label="筛选范围" id="scope"></select><input type="search" id="query" aria-label="搜索" placeholder="搜索场景、角色、文件或测试名">
+<label><input type="checkbox" id="failOnly">仅看异常</label>
+</div>
+<div id="info" class="mute" aria-live="polite"></div><div id="list"></div>
+<footer class="mute">每个场景关联一个或多个测试文件或方法。同一测试可支持多个场景，统计总数按实际运行记录计算。<a href="results.json">查看 JSON</a></footer>
+</main>
+<script id="data" type="application/json">__REPORT__</script>
+<script>
+const data = JSON.parse(document.getElementById('data').textContent)
+const $ = id => document.getElementById(id)
+const escape = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const marks = {pass:'通过', fail:'未通过', skip:'跳过'}
+const badge = status => '<span class="badge '+status+'">'+marks[status]+'</span>'
+const suites = Object.entries(data.suites)
+const tests = suites.flatMap(([key,s]) => s.tests.map(t => ({...t, key, ref:key+':'+t.file})))
+const count = s => tests.filter(t=>t.status===s).length
+$('title').textContent = (data.partial ? '单项目排查' : '上线前离线回归') + (data.ok ? '通过' : '未通过')
+$('date').textContent = data.started.replace('T',' ')+'  ·  '+data.seconds+' 秒'
+$('summary').textContent = (data.partial ? '只检查了所选项目。' : '业务场景 '+data.cases.filter(c=>c.ok).length+' / '+data.cases.length+' 通过。') +
+  '共执行 '+tests.length+' 项测试，通过 '+count('pass')+' 项，失败 '+count('fail')+' 项，跳过 '+count('skip')+' 项。'
+$('suiteCards').innerHTML = suites.map(([key,s]) =>
+  '<section><div class="row"><b>'+escape(s.label)+'</b>'+badge(s.ok?'pass':'fail')+'</div>'+
+  '<strong>'+(s.counts.pass||0)+' <small>/ '+s.tests.length+' 项</small></strong><p class="mute">'+s.seconds+' 秒 · '+escape(s.revision)+'</p>'+
+  s.issues.map(x=>'<div class="warn">'+escape(x)+'</div>').join('')+
+  '<div class="row"><a href="'+escape(s.log)+'">执行日志</a><code title="测试输入 SHA-256">'+escape((s.sha256||'').slice(0,12))+'</code></div></section>').join('')
+let raw = data.partial
+$('failOnly').checked = !data.ok
+function mode(next, ref=''){
+  raw=next
+  $('biz').hidden=data.partial
+  $('biz').setAttribute('aria-pressed',String(!raw))
+  $('raw').setAttribute('aria-pressed',String(raw))
+  const options = raw ? suites.map(([k,s])=>[k,s.label]) : ['P0','P1','P2'].map(p=>[p,p])
+  $('scope').replaceChildren(new Option(raw?'所有项目':'全部级别',''),...options.map(([k,v])=>new Option(v,k)))
+  $('query').value=ref
+  if(ref) $('failOnly').checked=false
+  render()
+}
+function render(){
+  const q=$('query').value.toLowerCase().trim(), scope=$('scope').value, fails=$('failOnly').checked
+  let html='', n=0
+  if(!raw){
+    for(const c of data.cases){
+      if((scope&&scope!==c.priority)||(fails&&c.ok)||!JSON.stringify(c).toLowerCase().includes(q)) continue
+      n++
+      const links=c.refs.map(ref=>'<button data-ref="'+escape(ref)+'" class="'+(c.failed.includes(ref)||c.missing.includes(ref)?'fail':'')+'">'+escape(ref)+'</button>').join('')
+      html+='<article><details><summary>'+badge(c.ok?'pass':'fail')+'<code>'+escape(c.id)+'</code><span class="badge '+c.priority.toLowerCase()+'">'+c.priority+'</span><b>'+escape(c.title)+'</b><span class="mute">'+escape(c.role)+'</span></summary>'+
+      '<dl><dt>前置条件</dt><dd>'+escape(c.given)+'</dd><dt>操作</dt><dd>'+escape(c.steps)+'</dd><dt>预期结果</dt><dd>'+escape(c.expect)+'</dd><dt>对应测试</dt><dd>'+links+
+      (c.missing.length?'<div class="warn">未执行 '+escape(c.missing.join(' '))+'</div>':'')+'</dd></dl></details></article>'
+    }
+  }else{
+    const groups=new Map()
+    for(const t of tests){
+      if((scope&&scope!==t.key)||(fails&&t.status==='pass')||!(t.ref+'#'+t.name+' '+(t.module||'')+' '+t.error).toLowerCase().includes(q))continue
+      n++
+      const id=t.ref+(t.module?' · '+t.module:'')
+      if(!groups.has(id)) groups.set(id,[])
+      groups.get(id).push(t)
+    }
+    for(const [id,rows] of groups){
+      const bad=rows.some(t=>t.status!=='pass')
+      html+='<article><details '+(bad||groups.size===1?'open':'')+'><summary>'+badge(bad?'fail':'pass')+'<code>'+escape(id)+'</code> · '+rows.length+' 项</summary>'+
+        rows.map(t=>'<div class="test">'+badge(t.status)+escape(t.name)+(t.error?'<pre>'+escape(t.error)+'</pre>':'')+'</div>').join('')+'</details></article>'
+    }
+  }
+  $('info').textContent = n ? '显示 '+n+' 项，点击展开查看'+(raw?'测试记录':'操作和预期结果') : '没有匹配项。运行中断或依赖异常请查看上方日志。'
+  $('list').innerHTML=html
+}
+$('biz').onclick=()=>mode(false)
+$('raw').onclick=()=>mode(true)
+$('list').onclick=e=>{ if(e.target.dataset.ref){mode(true,e.target.dataset.ref);$('raw').scrollIntoView({block:'center'})} }
+for(const id of ['query','scope','failOnly']) $(id).oninput=render
+mode(raw)
+</script>
+</html>

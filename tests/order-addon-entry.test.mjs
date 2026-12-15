@@ -1,3 +1,4 @@
+import { tabbyUtilsExports } from './support/client-checkout.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -112,6 +113,7 @@ function context(query = {}) {
     if (name === '@/modules/client/locales/supported') return supportedLocales
     if (name === '@/modules/client/utils/order-date-time') return dates
     if (name === '@/modules/client/utils/order-addons') return addons
+    if (name === '@/modules/client/utils/tabby-checkout') return tabbyUtilsExports
     if (name === '@/modules/client/utils/order-localization') return localization
     if (name === '@/modules/client/utils/metaPixel') return { trackPurchaseOnce() {} }
     if (name === '@/modules/client/components/AddExtraServiceButton.vue') return { __esModule: true, default: component(entry, require) }
@@ -273,6 +275,7 @@ async function detailHarness(t, mobile, statusFields = {}, apiOverrides = {}) {
   const require = name => {
     if (name === '@/modules/client/api') return api
     if (name === '@/modules/client/composables/useCart') return { useCart: () => ({ cartCount: Vue.ref(0), refreshCart: async () => {} }) }
+    if (name === '@/modules/client/utils/tabby-checkout') return tabbyUtilsExports
     if (name === '@/modules/client/utils/order-localization') return localization
     if (name === '@/modules/client/utils/order-list-page') return listPage
     if (name === '@/modules/client/utils/package-visit-progress') return visitProgress
@@ -292,6 +295,55 @@ async function detailHarness(t, mobile, statusFields = {}, apiOverrides = {}) {
 }
 
 for (const mobile of [false, true]) {
+  test(`${mobile ? 'H5' : 'web'} payment summary hides legacy Tabby without attributing it to a card`, async t => {
+    const { state } = await detailHarness(t, mobile)
+    const order = { ...state.order, cardLast4: '4242', cardBrand: 'Visa' }
+    for (const fields of [{ paymentMethod: 'tabbyhold' }, { paymentMethod: 'TABBY' }, { paymentMethodDetail: 'Tabby Pay in 4' }, { paymentMethodDetail: 'تابي' }]) {
+      state.order = { ...order, ...fields }
+      assert.equal(state.paymentSummaryText, '')
+    }
+    state.order = { ...order, paymentMethodDetail: 'Apple Pay' }
+    assert.match(state.paymentSummaryText, /Apple Pay/)
+  })
+
+  test(`${mobile ? 'H5' : 'web'} payment summary lists one tax-inclusive amount per item`, async t => {
+    const { state } = await detailHarness(t, mobile)
+    state.order = {
+      ...state.order,
+      orderAmount: '94.50',
+      paymentSummary: {
+        rows: [
+          { name: 'Home cleaning', detail: '3 hours', amount: '84.00' },
+          { name: 'Home Size', detail: '1 BHK', amount: '10.50' },
+          { name: '', detail: '', amount: '1' },
+        ],
+        vat: '4.50',
+        total: '94.50',
+        savedAmount: '10.50',
+        voucherCode: 'SAVE',
+        voucherOffer: '80% off',
+      },
+      coupon: {
+        couponCode: 'OLD',
+        amountBeforeDiscount: '105',
+        discountAmount: '10.50',
+        lines: [{ nameEn: 'Service fee', originalWithTax: '105', discountedWithTax: '94.50', discountAmount: '10.50' }],
+      },
+    }
+    assert.deepEqual(state.serverPaymentSummary.rows.map((row) => [row.label, row.amount]), [
+      ['Home cleaning · 3 hours', 84],
+      ['Home Size · 1 BHK', 10.5],
+    ])
+    assert.equal(state.serverPaymentSummary.savedAmount, 10.5)
+    assert.equal(state.serverPaymentSummary.vat, 4.5)
+    assert.equal(state.serverPaymentSummary.total, 94.5)
+    assert.equal(state.displayedVat, 4.5)
+    assert.equal(state.displayedOrderTotal, 94.5)
+    assert.match(state.paymentVoucherLabel, /SAVE/)
+    assert.match(state.paymentVoucherLabel, /80% off/)
+    assert.equal(state.couponPriceLines.length, 1)
+  })
+
   test(`${mobile ? 'H5' : 'web'} ordinary detail keeps service statuses and only shows completion time`, async t => {
     const { state } = await detailHarness(t, mobile)
     const paid = { ...state.order }

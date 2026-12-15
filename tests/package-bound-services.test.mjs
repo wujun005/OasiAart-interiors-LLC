@@ -218,6 +218,17 @@ test('package cards count shared visits once and do not repeat the scroll instru
   assert.equal(listed.visitCount, 4);
 });
 
+test('two services with two shared visits show both visits and the correct price per visit', async (t) => {
+  const { state } = await harness(t);
+  const card = state.toCard({
+    id: 11, displaySalePrice: 240, visitNumber: 2, redeemTimes: 2,
+    packageName: 'Massage + Maid', items: [], spus: [{ spuId: 7 }, { spuId: 8 }],
+  }, 'Home', 0);
+  assert.equal(card.visitCount, 2);
+  assert.equal(card.perVisit, '120.00');
+  assert.deepEqual(plain(card.services.map(({ detail }) => detail)), ['2', '2']);
+});
+
 test('catalog bundles use a different photo for each service and combine single redemptions', async (t) => {
   const { state } = await harness(t);
   const item = {

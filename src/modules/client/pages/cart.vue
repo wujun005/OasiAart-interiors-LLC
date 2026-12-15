@@ -82,6 +82,7 @@
               </div>
 
               <div class="cart-item__price" :data-label="t('client.cart.columns.unitPrice')">
+                <s v-if="item.originalPrice">{{ formatAed(item.originalPrice) }}</s>
                 {{ formatAed(item.unitPrice) }}
               </div>
 
@@ -191,6 +192,8 @@
         class="checkout-dialog__policy"
         compact
         show-intro
+        :package-visit="checkoutItems.length > 0 && checkoutItems.every((item) => item.isPackage)"
+        :includes-package="checkoutItems.some((item) => item.isPackage) && checkoutItems.some((item) => !item.isPackage)"
         :agreed="checkoutPolicyAgreed"
         @update:agreed="checkoutPolicyAgreed = $event"
         @read-policy="openLegal('terms')"
@@ -232,6 +235,7 @@ import { ArrowRight, ShoppingCart } from '@element-plus/icons-vue';
 import fallbackImage from '@/assets/images/client/kv.png';
 import { useCart, type CartItem, type CartLocalizedText } from '@/modules/client/composables/useCart';
 import { checkoutCart } from '@/modules/client/api';
+import { checkoutRedirectUrl } from '@/modules/client/utils/tabby-checkout';
 import CheckoutPromoRow from '@/modules/client/components/CheckoutPromoRow.vue';
 import { usePromoCode } from '@/modules/client/composables/usePromoCode';
 import { cartItemCouponBody } from '@/modules/client/utils/promo-code';
@@ -471,7 +475,7 @@ const confirmCheckout = async () => {
       scheduled: checkoutItems.value.length === 1 ? itemSchedule(checkoutItems.value[0]!) : '',
       amount: String(result?.totalAmount || payableTotal.value || ''),
     };
-    const approvalUrl = String(payment?.approvalUrl || '').trim();
+    const approvalUrl = checkoutRedirectUrl(payment?.approvalUrl);
     const clientSecret = String(payment?.clientSecret || '').trim();
     if (approvalUrl || clientSecret) {
       trackInitiateCheckout({

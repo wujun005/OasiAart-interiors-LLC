@@ -47,6 +47,64 @@ test("package remains in progress until every purchased visit is finished", () =
   assert.equal(exports.customerOrderStatus({ packageOrder: true }, 2, "en").label, "Package completed")
 })
 
+test("consumed cancellations close a finished order, while pending services and unused balances stay open", () => {
+  const view = {
+    packageOrder: true, visitNumber: 3, remainingTimes: 0, canFulfill: false,
+    packageItems: [{ completedTimes: 2, totalTimes: 3, remainingTimes: 0, inProgressTimes: 0 }],
+    fulfillmentList: [{ scheduleStatus: 2, serviceStatus: 0 }, ...[1, 2].map(() => ({ scheduleStatus: 1, serviceStatus: 2 }))],
+  }
+  const status = (record, code = 2) => exports.customerOrderStatus({ packageView: record }, code, "en").state
+  assert.equal(status(view), "package_completed")
+  assert.equal(status({ ...view, validUntil: '2020-12-31' }), "package_completed")
+  assert.equal(status({ ...view, fulfillmentList: [] }), "package_completed")
+  assert.equal(status({ ...view, remainingTimes: 1 }), "package_active")
+  assert.equal(status({ ...view, fulfillmentList: [{ scheduleStatus: 1, serviceStatus: 4 }] }), "package_active")
+  assert.equal(status({ ...view, packageItems: [{ inProgressTimes: 1 }] }), "package_active")
+  assert.equal(status(view, 1), "package_active")
+  assert.equal(status(view, 3), "cancelled")
+  assert.equal(status({ ...view, visitNumber: undefined, remainingTimes: undefined }), "package_completed")
+})
+
+test("shared balances use the purchase snapshot and the most occupied service without adding services", () => {
+  const record = { visitNumber: 6, packageSnapshot: { visitNumber: "3" }, packageItems: [{ occupiedTimes: 1 }, { occupiedTimes: 2 }] }
+  const quota = fulfillment.customerPackageQuota(record)
+  assert.equal(quota.visitNumber, 3)
+  assert.equal(quota.remainingTimes, 1)
+  assert.equal(fulfillment.packageHasRemainingVisit(record), true)
+  assert.equal(fulfillment.packageHasRemainingVisit({ ...record, remainingTimes: 0 }), false)
+  assert.equal(fulfillment.packageHasRemainingVisit({ ...record, occupiedTimes: 3 }), false)
+  assert.equal(fulfillment.packageHasRemainingVisit({ packageItems: [{ remainingTimes: 0 }, { remainingTimes: 1 }] }), true)
+  assert.match(fulfillment.packageNextVisitHint('zh-CN'), /完成或取消.*扣除一次/)
+  assert.match(fulfillment.packageNextVisitHint('en'), /completed or cancelled.*count towards/)
+  assert.match(fulfillment.packageNextVisitHint('ar'), /إلغائها.*تُخصم/)
+})
+
+test("list summaries keep cancelled counts separate and settle sparse completed or fully cancelled packages", () => {
+  const row = { totalTimes: "3", completedTimes: "2", cancelledTimes: "1", inProgressTimes: 0 }
+  const pkg = { packageOrder: true, visitNumber: 3, packageItems: [row, row], fulfillmentList: [] }
+  const status = (item) => exports.customerOrderStatus({ packageView: item }, 2, "en").state
+  const summary = fulfillment.customerPackageUsage(pkg)
+  assert.equal(summary.cancelledTimes, 1)
+  assert.equal(summary.completedTimes, 2)
+  assert.equal(summary.services[0].remainingTimes, 0)
+  assert.equal(status(pkg), "package_completed")
+  assert.equal(fulfillment.packageHasRemainingVisit(pkg), false)
+  const legacy = { ...pkg, visitNumber: null, redeemTimes: 6 }
+  assert.equal(fulfillment.customerPackageUsage(legacy).cancelledTimes, 2)
+  assert.equal(status(legacy), "package_completed")
+  assert.equal(status({ ...pkg, packageItems: [{ ...row, completedTimes: 0, cancelledTimes: 3 }] }), "package_completed")
+  assert.equal(status({ ...pkg, packageItems: [], cancelledTimes: 3, validUntil: "2020-12-31" }), "package_completed")
+  const incomplete = { ...pkg, packageItems: [{ ...row, completedTimes: 1 }] }
+  assert.equal(status(incomplete), "package_active")
+  assert.equal(fulfillment.packageHasRemainingVisit(incomplete), true)
+  assert.equal(status({ ...incomplete, validUntil: "2020-12-31" }), "package_expired")
+  assert.equal(status({ ...pkg, packageItems: [{ ...row, completedTimes: 1, inProgressTimes: 1 }] }), "package_active")
+  const returned = { ...pkg, remainingTimes: 1, cancelledTimes: 2 }
+  assert.equal(fulfillment.customerPackageUsage(returned).cancelledTimes, 2)
+  assert.equal(fulfillment.customerPackageUsage(returned).services[0].remainingTimes, 1)
+  assert.equal(fulfillment.packageHasRemainingVisit(returned), true)
+})
+
 test("package expiry distinguishes unused visits from booked or finished visits", () => {
   const order = {
     packageOrder: true, validUntil: "2020-12-31", redeemTimes: 3,

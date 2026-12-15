@@ -13,6 +13,8 @@ const filename = 'src/modules/admin/pages/supplier/index.vue'
 const read = (path) => readFileSync(new URL(path, root), 'utf8')
 const { descriptor, errors } = parse(read(filename), { filename })
 assert.deepEqual(errors, [])
+assert.match(descriptor.template.content, /v-for="file in group\.files"[\s\S]*openFilePreview\(file\.url\)/)
+assert.equal(descriptor.template.content.includes('openFilePreview(group.files[0].url)'), false)
 const script = compileScript(descriptor, { id: 'platform-supplier-hourly-review-test' })
 const transpile = (source) => ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -23,7 +25,7 @@ const loadModule = (path) => {
   runInNewContext(transpile(read(path)), { exports })
   return exports
 }
-const modules = Object.fromEntries(['supplierReviewState', 'supplierPortal', 'supplierQueue', 'supplierServiceCatalog', 'i18n'].map(name => [
+const modules = Object.fromEntries(['supplierReviewState', 'supplierPortal', 'supplierQueue', 'supplierServiceCatalog', 'documentPreview', 'i18n'].map(name => [
   `@/modules/admin/utils/${name}`, loadModule(`src/modules/admin/utils/${name}.ts`),
 ]))
 const messages = Object.fromEntries(['en', 'zh'].map(language => [

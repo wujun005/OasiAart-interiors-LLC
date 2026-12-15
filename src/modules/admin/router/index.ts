@@ -439,7 +439,7 @@ router.beforeEach(async (to) => {
 
   const permissionPath = to.path === ordersH5Path ? ordersPath : to.path;
   const targetPath = resolveAllowedAdminPath(permissionPath);
-  if (to.path === ordersH5Path && targetPath) return true;
+  if (to.path === ordersH5Path && targetPath === ordersPath) return true;
   if (targetPath) {
     if (targetPath !== to.path) {
       return { path: targetPath };

@@ -41,6 +41,7 @@ export interface PackageOrderItemRecord {
   remainingTimes?: number | string;
   totalTimes?: number | string;
   completedTimes?: number | string;
+  cancelledTimes?: number | string | null;
   inProgressTimes?: number | string;
   serviceAddress?: string;
   building?: string;
@@ -89,8 +90,8 @@ export interface PackageFulfillmentRecord extends FulfillmentProgress {
 
 const packageOrderDetailFields = [
   'orderType', 'packageOrder', 'packageId', 'packageNameI18n', 'packageDescI18n',
-  'originalPrice', 'salePrice', 'savedAmount', 'imageUrls', 'redeemTimes', 'occupiedTimes',
-  'remainingTimes', 'validUntil', 'canFulfill', 'packageItems', 'packageSnapshot', 'fulfillmentList',
+  'originalPrice', 'salePrice', 'savedAmount', 'imageUrls', 'visitNumber', 'redeemTimes', 'occupiedTimes',
+  'remainingTimes', 'cancelledTimes', 'validUntil', 'canFulfill', 'packageItems', 'packageSnapshot', 'fulfillmentList',
 ] as const;
 
 type CustomerPackageView = Pick<OrderListRecord, typeof packageOrderDetailFields[number]>;
@@ -147,9 +148,25 @@ export interface OrderCouponPriceLine {
   discountedWithTax?: number | string;
 }
 
+export interface OrderPaymentSummaryRow {
+  name?: string;
+  detail?: string;
+  amount?: number | string;
+}
+
+export interface OrderPaymentSummary {
+  rows?: OrderPaymentSummaryRow[];
+  vat?: number | string;
+  total?: number | string;
+  savedAmount?: number | string;
+  voucherCode?: string;
+  voucherOffer?: string;
+}
+
 export interface OrderListRecord {
   orderId?: number | string;
   orderAmount?: number | string;
+  paymentSummary?: OrderPaymentSummary | null;
   coupon?: OrderCouponInfo | null;
   campaign?: OrderCampaignInfo | null;
   refundHandlingFee?: number | string | null;
@@ -170,14 +187,17 @@ export interface OrderListRecord {
   salePrice?: number | string;
   savedAmount?: number | string;
   imageUrls?: string[];
+  visitNumber?: number | string | null;
   redeemTimes?: number | string;
   occupiedTimes?: number | string;
   remainingTimes?: number | string;
+  cancelledTimes?: number | string | null;
   validUntil?: string;
   canFulfill?: boolean;
   packageItems?: PackageOrderItemRecord[];
   packageSnapshot?: {
     packageId?: number | string;
+    visitNumber?: number | string | null;
     items?: PackageOrderSnapshotItem[];
   };
   fulfillmentList?: PackageFulfillmentRecord[];
@@ -912,6 +932,7 @@ export interface PackageCatalogCard {
   displaySavedPrice?: number | string | null;
   imageUrls?: string[];
   validDays?: number | null;
+  visitNumber?: number | string | null;
   redeemTimes?: number | null;
   categoryId?: number | string;
   categoryNameI18n?: Record<string, string>;
@@ -1077,11 +1098,42 @@ export async function getClientOrderDetailById(orderId: string | number) {
   return loadClientOrderDetail({ orderId });
 }
 
+function receiptIdentity(orderNo?: string, orderId?: string | number) {
+  const number = String(orderNo || '').trim();
+  const id = orderId == null || String(orderId).trim() === '' ? undefined : orderId;
+  return {
+    ...(number ? { orderNo: number } : {}),
+    ...(id != null ? { orderId: id } : {}),
+  };
+}
+
+export async function previewOrderReceipt(orderNo?: string, orderId?: string | number) {
+  const data = getEnvelopeData<{ email?: string | null; receiptCount?: number }>(
+    await http.post('/client/order/receipt/preview', receiptIdentity(orderNo, orderId)),
+  );
+  const email = typeof data?.email === 'string' ? data.email.trim() : '';
+  const count = Number(data?.receiptCount);
+  return { email, receiptCount: Number.isFinite(count) && count > 0 ? count : 1 };
+}
+
+export async function sendOrderReceipt(params: {
+  orderNo?: string;
+  orderId?: string | number;
+  email: string;
+}) {
+  const data = getEnvelopeData<{ email?: string | null; receiptCount?: number }>(
+    await http.post('/client/order/receipt/send', {
+      ...receiptIdentity(params.orderNo, params.orderId),
+      email: params.email.trim(),
+    }),
+  );
+  const email = typeof data?.email === 'string' ? data.email.trim() : params.email.trim();
+  const count = Number(data?.receiptCount);
+  return { email, receiptCount: Number.isFinite(count) && count > 0 ? count : 1 };
+}
+
 export async function refreshOrderReceipt(orderNo?: string, orderId?: string | number) {
-  const payload = await http.post('/client/order/receipt', {
-    ...(orderNo ? { orderNo } : {}),
-    ...(orderId != null && String(orderId).trim() ? { orderId } : {}),
-  });
+  const payload = await http.post('/client/order/receipt', receiptIdentity(orderNo, orderId));
   const data = getEnvelopeData<string>(payload);
   return typeof data === 'string' ? data.trim() : '';
 }

@@ -2,7 +2,7 @@ import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 import { getClientOrderDetailById, type OrderListRecord } from '@/modules/client/api';
 import { pickContentText } from '@/modules/client/locales/supported';
 import { toPlainText } from '@/modules/client/utils/plain-text';
-import { loadCartPackageAppointment } from '@/modules/client/utils/package-cart-appointment';
+import { loadCartPackageAppointment, loadPackagePurchaseServices } from '@/modules/client/utils/package-cart-appointment';
 
 export interface PackageFirstServiceOption {
   value: string;
@@ -23,6 +23,7 @@ export const usePackageFirstBooking = (
   locale: Readonly<Ref<string>>,
   getPackageId: () => string,
   getCartItemId: () => string | null = () => null,
+  getSelections: () => Array<{ packageItemId?: unknown; spuId?: unknown; skuId?: unknown }> | null = () => null,
 ) => {
   const order = ref<OrderListRecord | null>(null);
   const cart = ref<Awaited<ReturnType<typeof loadCartPackageAppointment>>>(null);
@@ -42,13 +43,14 @@ export const usePackageFirstBooking = (
     }));
     const items = order.value?.packageSnapshot?.items;
     if (!Array.isArray(items) || !items.length) return null;
+    const visitsPerService = positiveId(order.value?.packageSnapshot?.visitNumber) || positiveId(order.value?.visitNumber);
     const seen = new Set<string>();
     const services: PackageFirstServiceOption[] = [];
     for (const item of items) {
       if (!item || typeof item !== 'object') return null;
       const value = positiveId(Number(item.bindType) === 1 ? item.chosenSkuId : item.chosenSkuId ?? item.skuId);
       const spuId = positiveId(item.spuId);
-      const visits = Number(item.redeemTimes);
+      const visits = Number(visitsPerService || item.redeemTimes);
       if (!value || !spuId || !Number.isSafeInteger(visits) || visits <= 0) return null;
       const key = `${spuId}:${value}`;
       if (seen.has(key)) continue;
@@ -77,7 +79,8 @@ export const usePackageFirstBooking = (
     const orderId = positiveId(getOrderId());
     const packageId = positiveId(getPackageId());
     const cartItemId = getCartItemId();
-    if ((!orderId && !cartItemId) || !packageId) {
+    const selections = getSelections();
+    if ((!orderId && !cartItemId && selections == null) || !packageId) {
       failed.value = true;
       return;
     }
@@ -88,6 +91,15 @@ export const usePackageFirstBooking = (
         if (sequence !== requestSequence) return;
         cart.value = result;
         failed.value = !result;
+        return;
+      }
+      if (!orderId && selections != null) {
+        const services = await loadPackagePurchaseServices(packageId, selections);
+        if (sequence !== requestSequence) return;
+        cart.value = services?.length
+          ? { services } as NonNullable<typeof cart.value>
+          : null;
+        failed.value = !services?.length;
         return;
       }
       const result = await getClientOrderDetailById(orderId);
@@ -116,7 +128,7 @@ export const usePackageFirstBooking = (
       : 'The purchased package services are incomplete. Please return to the package details and try again.';
     return '';
   });
-  watch(() => [isPackageMode.value, getOrderId(), getPackageId(), getCartItemId()] as const, () => { void reload(); }, { immediate: true });
+  watch(() => [isPackageMode.value, getOrderId(), getPackageId(), getCartItemId(), JSON.stringify(getSelections())] as const, () => { void reload(); }, { immediate: true });
   onScopeDispose(() => { requestSequence += 1; });
   return { options, loading, error, reload, validationMessage };
 };

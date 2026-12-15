@@ -537,6 +537,9 @@ test("editing keeps a selected off-shelf service as a fallback option", async (t
   const block = state.spuBlocks[0]
   assert.equal(block.spuId, 99)
   assert.equal(block.redeemTimes, 3)
+  assert.equal(state.form.visitNumber, 3)
+  assert.doesNotMatch(descriptor.template.content, /v-model="block\.redeemTimes"/)
+  assert.match(descriptor.template.content, /v-model="form\.visitNumber"/)
   assert.equal(block.skus[0].skuId, 9901)
   const options = clone(state.spuOptionsFor(block))
   assert.deepEqual(options.find((item) => item.id === 99), {
@@ -546,6 +549,31 @@ test("editing keeps a selected off-shelf service as a fallback option", async (t
   assert.ok(options.some((item) => item.id === 1))
   assert.equal(options.filter((item) => item.id === 99).length, 1)
   assert.equal(calls.spuPages.length, 1)
+})
+
+test("package visit count is one number for every service", async (t) => {
+  const { state, calls } = await harness(t, {
+    packageDetail: async (id) => packageDetail(id, [
+      { spuId: 1, bindType: 1, redeemTimes: 1 },
+      { spuId: 2, bindType: 1, redeemTimes: 4 },
+    ]),
+  })
+  await state.openEdit({ id: 12, categoryId: 1, nameI18n: { en: "Package 12" } })
+  assert.equal(state.form.visitNumber, 4)
+  state.form.visitNumber = 5
+  await state.save()
+  assert.equal(calls.saves[0].visitNumber, 5)
+  assert.deepEqual(calls.saves[0].items.map((item) => item.redeemTimes), [5, 5])
+
+  const stored = await harness(t, {
+    packageDetail: async (id) => {
+      const response = packageDetail(id, [{ spuId: 1, bindType: 1, redeemTimes: 1 }])
+      response.data.visitNumber = 3
+      return response
+    },
+  })
+  await stored.state.openEdit({ id: 13 })
+  assert.equal(stored.state.form.visitNumber, 3)
 })
 
 test("clearing an SPU invalidates its pending SKU response", async (t) => {
@@ -694,7 +722,7 @@ test("an initial edit link waits for mounted metadata and opens a package outsid
   assert.equal(state.dialogVisible, true)
   assert.equal(state.isEdit, true)
   assert.equal(state.editingId, 91)
-  assert.equal(state.form.name, "Package 91")
+  assert.deepEqual(clone(state.nameRows), [{ lang: "en", value: "Package 91" }])
   assert.deepEqual(clone(state.tagPicker.selectedIds.value), [3])
 })
 
@@ -710,13 +738,13 @@ test("same-page edit link changes ignore an older detail response", async (t) =>
   second.resolve(packageDetail(22))
   await flush()
   assert.equal(state.editingId, 22)
-  assert.equal(state.form.name, "Package 22")
+  assert.deepEqual(clone(state.nameRows), [{ lang: "en", value: "Package 22" }])
 
   first.resolve(packageDetail(11))
   await flush()
   assert.deepEqual(calls.packageDetails, [11, 22])
   assert.equal(state.editingId, 22)
-  assert.equal(state.form.name, "Package 22")
+  assert.deepEqual(clone(state.nameRows), [{ lang: "en", value: "Package 22" }])
   assert.equal(state.detailLoading, false)
 })
 
@@ -819,6 +847,8 @@ test("linked save success clears editId while preserving the rest of the URL", a
   await state.save()
   await flush()
   assert.equal(calls.saves[0].id, 61)
+  assert.equal(calls.saves[0].visitNumber, 2)
+  assert.deepEqual(calls.saves[0].items.map((item) => item.redeemTimes), [2])
   assert.equal(state.dialogVisible, false)
   assert.deepEqual(clone(route.query), { filter: "keep" })
   assert.equal(route.hash, "#keep")

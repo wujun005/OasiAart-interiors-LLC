@@ -21,7 +21,7 @@
           {{ copy.reschedule }}
           <van-icon name="arrow" aria-hidden="true" />
         </button>
-        <button type="button" @click="emit('open-refund')">
+        <button v-if="allowCancel" type="button" @click="emit('open-refund')">
           {{ copy.refund }}
           <van-icon name="arrow" aria-hidden="true" />
         </button>
@@ -44,7 +44,7 @@
         </div>
         <details class="h5-booking-sheet__other-date" :key="view">
           <summary>{{ copy.otherDate }}</summary>
-          <input type="date" :aria-label="copy.date" :value="date" :min="minimumDate" :disabled="submitting" @change="setOtherDate" />
+          <input type="date" :aria-label="copy.date" :value="date" :min="minimumDate" :max="maximumDate || undefined" :disabled="submitting" @change="setOtherDate" />
         </details>
 
         <p v-if="loading" class="h5-booking-sheet__status" role="status">{{ copy.loading }}</p>
@@ -84,13 +84,15 @@ const props = withDefaults(defineProps<{
   visitLabel?: string
   date?: string
   minimumDate: string
+  maximumDate?: string
   timeRange?: number | null
   slots?: { time: string; timeRange: number; available: boolean; isCurrent: boolean }[]
   loading?: boolean
   failed?: boolean
   submitting?: boolean
   allowReschedule?: boolean
-}>(), { visitLabel: "", date: "", timeRange: null, slots: () => [], allowReschedule: true })
+  allowCancel?: boolean
+}>(), { visitLabel: "", date: "", maximumDate: "", timeRange: null, slots: () => [], allowReschedule: true, allowCancel: true })
 
 const emit = defineEmits<{
   close: []
@@ -118,8 +120,11 @@ const dateChips = computed(() => {
     const day = new Date(start)
     day.setUTCDate(day.getUTCDate() + index)
     return day.toISOString().slice(0, 10)
-  })
-  if (props.date > dates[dates.length - 1]) dates.push(props.date)
+  }).filter((key) => !props.maximumDate || key <= props.maximumDate)
+  const last = dates.at(-1)
+  if (props.date && last && props.date > last && (!props.maximumDate || props.date <= props.maximumDate)) {
+    dates.push(props.date)
+  }
   const short = new Intl.DateTimeFormat(language.value === "en" ? "en-US" : language.value, { month: "numeric", day: "numeric", timeZone: "UTC" })
   const full = new Intl.DateTimeFormat(language.value, { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })
   return dates.map((key) => {

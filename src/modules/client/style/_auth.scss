@@ -297,20 +297,11 @@
 
 .auth-prefix {
   flex: none;
-  padding: 0.25rem 0.5rem;
   border: 1px solid var(--hourx-client-border);
   border-radius: 0.5625rem;
   background: #f2efea;
-}
-
-.auth-prefix select {
-  max-width: 8.125rem;
-  border: 0;
-  background: transparent;
   color: var(--hourx-client-text);
   font-size: var(--hourx-client-size-body);
-  font-weight: 600;
-  cursor: pointer;
 }
 
 .auth-code-row {
@@ -508,17 +499,12 @@
   }
 
   .auth-input input,
-  .auth-input select,
-  .auth-prefix select {
+  .auth-input select {
     font-size: max(1rem, var(--hourx-client-size-body));
   }
 }
 
 @media (max-width: 360px) {
-  .auth-prefix select {
-    max-width: 6.25rem;
-  }
-
   .auth-code-btn {
     min-width: 0;
   }

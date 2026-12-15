@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import * as Vue from "vue"
-import { loadTabbyCheckout, tabbyUtilsExports } from "./support/client-checkout.mjs"
+import { tabbyConfig, loadTabbyCheckout, tabbyUtilsExports } from "./support/client-checkout.mjs"
 
 const url = "https://checkout.tabby.ai/session-42"
 const pending = { status: "pending", amount: "105.00", currency: "AED", checkoutUrl: url }
@@ -9,7 +9,7 @@ const renderer = Vue.createRenderer({
   createComment: () => ({}), insert() {}, remove() {}, parentNode: () => null, nextSibling: () => null,
 })
 
-async function harness(t, { query = { orderId: "42", total: "105.00" }, api = {}, stored = {}, userId = "20" } = {}) {
+async function harness(t, { enabled = true, surface = 'web', query = { orderId: "42", total: "105.00" }, api = {}, stored = {}, userId = "20" } = {}) {
   const route = Vue.reactive({ query })
   const destinations = []
   const replacements = []
@@ -32,12 +32,12 @@ async function harness(t, { query = { orderId: "42", total: "105.00" }, api = {}
       statusRequests.push(orderId)
       return api.getTabbyStatus ? api.getTabbyStatus(orderId) : pending
     },
-  }, async (target) => replacements.push(JSON.parse(JSON.stringify(target))), () => ({ isLoggedIn: true, userInfo: { userId: account.id } }))
+  }, async (target) => replacements.push(JSON.parse(JSON.stringify(target))), () => ({ isLoggedIn: true, userInfo: { userId: account.id } }), tabbyConfig(enabled))
   const context = Vue.ref(null)
   const total = Vue.computed(() => Number(route.query.total ?? context.value?.total ?? 0))
   let checkout
   const app = renderer.createApp({ setup() {
-    checkout = useTabbyCheckout(Vue.computed(() => Number(route.query.orderId)), 'web', context, total)
+    checkout = useTabbyCheckout(Vue.computed(() => Number(route.query.orderId)), surface, context, total)
     return () => null
   } })
   app.mount({})
@@ -113,4 +113,48 @@ test("a disabled backend leaves card payment available without creating a Tabby 
   assert.equal(checkout.blocked.value, false)
   assert.deepEqual(statusRequests, [])
   assert.deepEqual(destinations, [])
+})
+
+for (const [surface, routeName] of [['web', 'order-list'], ['h5', 'h5-orders']]) {
+  test(`${surface} blocks legacy Tabby returns and never starts a replacement payment`, async (t) => {
+    const attempts = []
+    const { checkout, statusRequests, destinations, replacements, context } = await harness(t, {
+      enabled: tabbyUtilsExports.TABBY_CHECKOUT_ENABLED,
+      surface,
+      query: { orderId: "42", tabbyReturn: "1", status: "paid" },
+      stored: { [`hourx.tabby.checkout.${surface}.20.42`]: JSON.stringify({ orderId: "42", mode: "package", total: "105.00" }) },
+      api: {
+        getTabbyAvailability: async () => { attempts.push('availability'); return { available: true } },
+        createTabbySession: async () => { attempts.push('create'); return pending },
+      },
+    })
+    await checkout.refreshAvailability()
+    await checkout.start()
+    await checkout.checkStatus()
+    await checkout.resume()
+    assert.equal(checkout.available.value, false)
+    assert.equal(checkout.selected.value, 'card')
+    assert.equal(context.value, null)
+    assert.equal(checkout.blocked.value, true)
+    assert.deepEqual(replacements, [{ name: routeName }])
+    assert.deepEqual([attempts, statusRequests, destinations], [[], [], []])
+  })
+}
+
+test("legacy payment errors retain instructions without promoting a disabled method", () => {
+  const { customerPaymentMessage } = tabbyUtilsExports
+  assert.equal(customerPaymentMessage("此订单正在等待 Tabby 支付确认"), "此订单正在等待支付确认")
+  assert.equal(customerPaymentMessage("Contact support for a refund on this Tabby order."), "Contact support for a refund on this order.")
+  assert.equal(customerPaymentMessage("تأكيد دفع تابي"), "تأكيد دفع")
+  assert.equal(customerPaymentMessage("Check the address on Tabby Street."), "Check the address on Tabby Street.")
+})
+
+test("disabled checkout filters legacy Tabby method labels and hosted links only", () => {
+  const disabled = tabbyConfig(false)
+  assert.equal(disabled.isHiddenTabbyMethod("Tabby Pay in 4"), true)
+  assert.equal(disabled.isHiddenTabbyMethod("تابي"), true)
+  assert.equal(disabled.isHiddenTabbyMethod("Apple Pay"), false)
+  assert.equal(disabled.checkoutRedirectUrl(url), "")
+  assert.equal(disabled.checkoutRedirectUrl("https://checkout.stripe.com/fixture"), "https://checkout.stripe.com/fixture")
+  assert.equal(tabbyConfig(true).checkoutRedirectUrl(url), url)
 })

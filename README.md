@@ -1,5 +1,9 @@
 # HourX Home Service
 
+## 上线前回归
+
+在本目录执行 `npm run test:release`，联跑服务端、Web/H5、客户端 App 和供应商 App。查看[运行说明](tests/release/README.md)和[中文业务用例](tests/release/cases.md)。完成后打开 `output/release-regression/latest/index.html`。
+
 ## Google Maps address search
 
 Address management and checkout use Google Maps/Places when a browser key is

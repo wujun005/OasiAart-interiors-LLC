@@ -11,6 +11,7 @@ export type PackageServiceSource = {
   remainingTimes?: unknown
   totalTimes?: unknown
   completedTimes?: unknown
+  cancelledTimes?: unknown
   inProgressTimes?: unknown
 }
 
@@ -20,6 +21,7 @@ export type PackageServiceLine = {
   spec: string
   total: number | null
   completed: number | null
+  cancelled: number | null
   inProgress: number | null
   remaining: number | null
 }
@@ -82,6 +84,7 @@ export function parseOrderListPage<T>(payload: unknown): OrderListPage<T> {
 export function packageServiceLines(
   items: PackageServiceSource[] | null | undefined,
   nameOf: (i18n?: Record<string, string> | null) => string,
+  visitNumber?: number,
 ): PackageServiceLine[] {
   if (!Array.isArray(items)) return []
   return items.flatMap((item, index) => {
@@ -94,7 +97,7 @@ export function packageServiceLines(
       )
       .filter(Boolean)
       .join(" / ")
-    const total = finite(item?.totalTimes) ?? finite(item?.redeemTimes)
+    const total = visitNumber ?? finite(item?.totalTimes) ?? finite(item?.redeemTimes)
     const occupied = finite(item?.occupiedTimes)
     const remaining =
       finite(item?.remainingTimes) ??
@@ -107,6 +110,7 @@ export function packageServiceLines(
         spec,
         total,
         completed: finite(item?.completedTimes),
+        cancelled: finite(item?.cancelledTimes),
         inProgress: finite(item?.inProgressTimes),
         remaining,
       },
@@ -157,13 +161,22 @@ export function narrowOrderList<T extends { packageOrder?: unknown; orderType?: 
   }
 }
 
+export function specTextBesidePackageServices(
+  specText: string,
+  packageServices: Array<{ spec?: string }>,
+) {
+  if (packageServices.some((line) => String(line.spec || "").trim())) return ""
+  return specText
+}
+
 export function packageTimesText(
-  line: Pick<PackageServiceLine, "total" | "completed" | "inProgress" | "remaining">,
-  label: (key: "total" | "completed" | "inProgress" | "remaining", count: number) => string,
+  line: Pick<PackageServiceLine, "total" | "completed" | "cancelled" | "inProgress" | "remaining">,
+  label: (key: "total" | "completed" | "cancelled" | "inProgress" | "remaining", count: number) => string,
 ) {
   const parts: string[] = []
   if (line.total != null) parts.push(label("total", line.total))
   if (line.completed != null) parts.push(label("completed", line.completed))
+  if (line.cancelled != null && line.cancelled > 0) parts.push(label("cancelled", line.cancelled))
   if (line.inProgress != null) parts.push(label("inProgress", line.inProgress))
   if (line.remaining != null) parts.push(label("remaining", line.remaining))
   return parts.join(" · ")

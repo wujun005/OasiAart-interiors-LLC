@@ -133,6 +133,42 @@ export function isSupplierPackageOrder(row: { packageOrder?: unknown; orderType?
   return row?.packageOrder === true || Number(row?.orderType) === 2
 }
 
+type SupplierCustomerContact = {
+  contactPhone?: unknown
+  customerPhoneTail?: unknown
+  orderType?: unknown
+  packageOrder?: unknown
+  fulfillmentId?: unknown
+  orderStatus?: unknown
+  serviceStatus?: unknown
+  supplierStage?: unknown
+  scheduleStatus?: unknown
+  declinedHistory?: unknown
+  completeTime?: unknown
+  cancelTime?: unknown
+}
+
+function canContactCustomer(row: SupplierCustomerContact | null | undefined): row is SupplierCustomerContact {
+  return !!row && positive(row.orderStatus) === 1 && [3, 1].includes(positive(row.serviceStatus) ?? 0)
+    && !row.completeTime && !row.cancelTime && !row.declinedHistory
+    && (row.scheduleStatus == null || positive(row.scheduleStatus) === 1)
+    && (!isSupplierPackageOrder(row) || positive(row.fulfillmentId) != null)
+    && (row.supplierStage == null || String(row.supplierStage).trim().toUpperCase() === "IN_PROGRESS")
+}
+
+/** Only the selected visit's top-level phone is callable. contactPhones belongs to the supplier. */
+export function supplierCustomerPhone(row: SupplierCustomerContact | null | undefined) {
+  if (!canContactCustomer(row)) return ""
+  const phone = String(row.contactPhone ?? "").replace(/[\s().-]/g, "")
+  return /^\+?\d{7,15}$/.test(phone) ? phone : ""
+}
+
+export function supplierCustomerPhoneTail(row: SupplierCustomerContact | null | undefined) {
+  if (!canContactCustomer(row)) return ""
+  const tail = String(row.customerPhoneTail ?? "").trim()
+  return /^\d{4}$/.test(tail) ? tail : ""
+}
+
 const MATERIAL_HOUR_QUOTE_MODE = 2
 
 const finiteNumber = (value: unknown) => {
@@ -197,6 +233,32 @@ export function packageVisitProgress(
   const total = positive(row?.totalTimes)
   if (seq == null && total == null) return null
   return { seq, total }
+}
+
+/** Show visit instructions on the assigned, accepted in-progress visit only. */
+export function activeSupplierPackageVisit(row: {
+  packageOrder?: unknown
+  orderType?: unknown
+  fulfillmentId?: unknown
+  orderStatus?: unknown
+  serviceStatus?: unknown
+  scheduleStatus?: unknown
+  supplierStage?: unknown
+  seqNo?: unknown
+  totalTimes?: unknown
+} | null | undefined) {
+  if (!isSupplierPackageOrder(row) || positive(row?.fulfillmentId) == null
+    || Number(row?.orderStatus) !== 1 || ![4, 3, 1].includes(Number(row?.serviceStatus))
+    || Number(row?.scheduleStatus) === 2 || String(row?.supplierStage || "").toUpperCase() === "CANCELLED") {
+    return null
+  }
+  const progress = packageVisitProgress(row)
+  const seq = progress?.seq ?? null
+  const total = progress?.total ?? null
+  return {
+    seq,
+    total: total != null && (seq == null || total >= seq) ? total : null,
+  }
 }
 
 const moneyAmount = (value: unknown) => {
@@ -324,21 +386,12 @@ const hasReadableSpecs = (row: { specs?: unknown; specDescription?: unknown; sku
 
 const fulfillRemark = (value: unknown) => String(value ?? "").trim().slice(0, 512)
 
-const withVisitSpecs = <T extends SupplierSkuLine>(line: T, row: { specs?: unknown; specDescription?: unknown } | null | undefined): T => {
-  if (hasReadableSpecs(line)) return line
-  const specs = Array.isArray(row?.specs) ? row.specs : []
-  const description = specPart(row?.specDescription)
-  if (!specs.length && !description) return line
-  return {
-    ...line,
-    specs: specs.length ? specs : line.specs,
-    specDescription: description || line.specDescription,
-  }
-}
-
-/** Every SKU the assigned-order detail returned, including a single-line order. */
+/** Ordinary orders can have several SKUs. A package visit uses its selected SKU. */
 export function supplierSkuLines(row: {
   lines?: unknown
+  packageOrder?: unknown
+  orderType?: unknown
+  fulfillmentId?: unknown
   skuId?: unknown
   skuCode?: unknown
   spuCode?: unknown
@@ -359,7 +412,12 @@ export function supplierSkuLines(row: {
   supplierFulfillRemark?: unknown
 } | null | undefined): SupplierSkuLine[] {
   const lines = Array.isArray(row?.lines) ? row.lines.filter((item) => item && typeof item === "object") : []
-  const source = lines.length ? lines : row?.skuId || row?.skuCode || row?.spuCode || row?.spuName ? [row] : []
+  const root = row?.skuId || row?.skuCode || row?.spuCode || row?.spuName ? [row] : []
+  const visitSku = String(row?.skuId ?? "").trim()
+  const packageVisit = isSupplierPackageOrder(row) && (visitSku !== "" || positive(row?.fulfillmentId) != null)
+  const match = packageVisit && visitSku ? lines.find((line) => String(line.skuId ?? "").trim() === visitSku) : null
+  let source = lines.length ? lines : root
+  if (packageVisit) source = match ? [match] : root
   const mapped = source.map((item, index) => {
     const record = item as Record<string, unknown>
     return {
@@ -384,19 +442,22 @@ export function supplierSkuLines(row: {
       supplierFulfillRemark: fulfillRemark(record.supplierFulfillRemark),
     }
   })
-  if (!isSupplierPackageOrder(row) || !mapped.length) return mapped
-  const visitSku = String(row?.skuId ?? "").trim()
-  const match = visitSku ? mapped.findIndex((line) => line.skuId === visitSku) : -1
-  const index = match >= 0 ? match : 0
-  mapped[index] = withVisitSpecs(mapped[index], row)
-  const visitRemark = fulfillRemark(row?.supplierFulfillRemark)
-  if (visitRemark) mapped[index] = { ...mapped[index], supplierFulfillRemark: visitRemark }
-  return mapped
+  if (!packageVisit || !mapped.length) return mapped
+  const [line] = mapped
+  return [{
+    ...line,
+    spuName: row?.spuName || line.spuName,
+    spuNameI18n: row?.spuNameI18n ?? line.spuNameI18n,
+    quantity: positive(row?.quantity) ?? line.quantity,
+    ...(hasReadableSpecs(row) ? { specs: row?.specs, specDescription: row?.specDescription } : {}),
+    supplierFulfillRemark: fulfillRemark(row?.supplierFulfillRemark) || line.supplierFulfillRemark,
+  }]
 }
 
 /** Notes the platform wrote on the SKUs in this visit. Package visits use the visit SKU. */
 export function supplierFulfillRemarks(row: {
   lines?: unknown
+  fulfillmentId?: unknown
   skuId?: unknown
   packageOrder?: unknown
   orderType?: unknown
@@ -533,13 +594,62 @@ export function supplierAttachEarning(row: { quotePrice?: unknown; quantity?: un
 }
 
 type SupplierSettlementOrder = NonNullable<Parameters<typeof supplierOrderGroups>[0]> & {
-  fulfillmentId?: unknown
   supplierSettlementAmount?: unknown
   settlementAmount?: unknown
+  settlementItems?: unknown
   settlementVisits?: Array<{ fulfillmentId?: unknown; amountWithTax?: unknown } | null>
   packageDetail?: {
-    fulfillmentList?: Array<{ id?: unknown; settlementAmountWithTax?: unknown } | null>
+    fulfillmentList?: Array<{ id?: unknown; settlementAmountWithTax?: unknown; settlementItems?: unknown } | null>
   } | null
+}
+
+function settlementVisit(row: SupplierSettlementOrder) {
+  const id = positive(row.fulfillmentId)
+  const visits = row.packageDetail?.fulfillmentList
+  if (id == null || !Array.isArray(visits)) return undefined
+  return visits.find((visit) => positive(visit?.id) === id)
+}
+
+export function supplierHasSettlement(row: SupplierSettlementOrder | null | undefined) {
+  return !!row && (isSupplierPackageOrder(row)
+    || Object.prototype.hasOwnProperty.call(row, "supplierSettlementAmount")
+    || Object.prototype.hasOwnProperty.call(row, "settlementAmount")
+    || (Array.isArray(row.settlementItems) && row.settlementItems.length > 0))
+}
+
+/** Package root items cover all visits. Only the selected fulfillment's split belongs here. */
+export function supplierSettlementLines(
+  row: SupplierSettlementOrder | null | undefined,
+  localize: (translations: unknown, plain: unknown) => string,
+) {
+  if (!row) return []
+  const isPackage = isSupplierPackageOrder(row)
+  const items = isPackage ? settlementVisit(row)?.settlementItems : row.settlementItems
+  if (!Array.isArray(items) || !items.length) return []
+  const attaches = Array.isArray(row.attaches) ? row.attaches : []
+  const skus = supplierSkuLines(row)
+  return items.flatMap((item) => {
+    if (!item || typeof item !== "object") return []
+    const attach = item.lineType === "attach" && item.attachValueId != null
+      ? attaches.find((entry) => String(entry?.attachValueId) === String(item.attachValueId))
+      : undefined
+    const sku = item.lineType === "sku"
+      ? skus.find((entry) => entry.skuId === String(item.skuId)) ?? (skus.length === 1 ? skus[0] : undefined)
+      : undefined
+    const name = localize(item.nameI18n ?? attach?.nameI18n ?? sku?.spuNameI18n,
+      item.name || attach?.name || sku?.spuName)
+    const unit = localize(item.unitI18n ?? attach?.unitI18n, item.unit || attach?.unit)
+    const count = positive(item.quantity) ?? positive(attach?.quantity)
+    // The amount already includes the quantity. Older payloads may only include the tax-specific fields.
+    const amount = isPackage
+      ? moneyAmount(item.amountWithTax ?? item.amount ?? item.amountWithoutTax)
+      : moneyAmount(item.amount ?? item.amountWithoutTax ?? item.amountWithTax)
+    return [{
+      name: name === "—" ? "" : name,
+      quantity: count == null ? "" : unit && unit !== "—" ? `${count} ${unit}` : String(count),
+      amount,
+    }]
+  })
 }
 
 /** Show the assigned visit's stored settlement for packages and the full supplier settlement otherwise. */
@@ -553,14 +663,21 @@ export function supplierOrderEarning(row: SupplierSettlementOrder | null | undef
       ? row.settlementVisits.find((visit) => positive(visit?.fulfillmentId) === fulfillmentId)
       : undefined
     if (share && Object.prototype.hasOwnProperty.call(share, "amountWithTax")) return moneyAmount(share.amountWithTax)
-    const visits = row.packageDetail?.fulfillmentList
-    const visit = Array.isArray(visits) ? visits.find((entry) => positive(entry?.id) === fulfillmentId) : undefined
-    return moneyAmount(visit?.settlementAmountWithTax)
+    return moneyAmount(settlementVisit(row)?.settlementAmountWithTax)
   }
 
   // The current API sends explicit null when the full amount is unavailable.
   if (Object.prototype.hasOwnProperty.call(row, "supplierSettlementAmount")) return moneyAmount(row.supplierSettlementAmount)
   if (Object.prototype.hasOwnProperty.call(row, "settlementAmount")) return moneyAmount(row.settlementAmount)
+  if (Array.isArray(row.settlementItems) && row.settlementItems.length) {
+    let cents = 0
+    for (const item of row.settlementItems) {
+      const amount = moneyAmount(item?.amount ?? item?.amountWithoutTax ?? item?.amountWithTax)
+      if (amount == null) return null
+      cents += Math.round(amount * 100)
+    }
+    return cents / 100
+  }
 
   // Older order responses only carried the original and add-on quotes.
   const groups = supplierOrderGroups(row)

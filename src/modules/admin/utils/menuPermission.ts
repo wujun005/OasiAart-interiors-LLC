@@ -638,7 +638,7 @@ const pinSuperAdminOverview = (roots: AdminMenuPermissionItem[]) => {
   }
 };
 
-const hydrateMenuState = (list: RawMenuItem[], pinOverview = false, pinStaff = false) => {
+const hydrateMenuState = (list: RawMenuItem[], pinOverview = false, pinStaff = false, supplierOnly = false) => {
   adminMenuState.buttonCodes = Array.from(new Set(collectButtonPaths(list)));
   const rawFlatItems = flattenRawMenus(withoutButtonMenus(list));
   const nodeMap = new Map<string, AdminMenuPermissionItem>();
@@ -702,6 +702,11 @@ const hydrateMenuState = (list: RawMenuItem[], pinOverview = false, pinStaff = f
     }
   });
 
+  if (supplierOnly) {
+    // A stale platform menu is not a grant to call the platform order endpoints.
+    removeMenuByPath(roots, '/admin/orders');
+    removeMenuByPath(roots, '/admin/orders/h5');
+  }
   if (pinOverview) {
     pinSuperAdminOverview(roots);
   }
@@ -814,6 +819,7 @@ export const loadAdminMenuPermissions = async (force = false) => {
       parseMenuList(res),
       superAdmin,
       roleCodes.includes('SUPPLIER'),
+      roleCodes.length > 0 && roleCodes.every((code) => code === 'SUPPLIER' || code === 'SUPPLIER_STAFF'),
     );
     adminMenuState.lastToken = token;
     adminMenuState.loaded = true;

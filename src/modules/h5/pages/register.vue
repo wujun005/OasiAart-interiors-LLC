@@ -32,6 +32,7 @@
                 id="register-email"
                 ref="emailInput"
                 v-model.trim="form.email"
+                :disabled="submitting"
                 type="email"
                 autocomplete="email"
                 :placeholder="t('client.login.register.emailPlaceholder')"
@@ -40,32 +41,33 @@
             <EmailDomainSuggestions :value="form.email" @select="selectEmailSuggestion" />
           </div>
 
-          <label class="auth-field">
-            <span>{{ t('client.login.verification.optionalPhone') }}</span>
+          <div class="auth-field">
+            <label for="register-phone">{{ t('client.login.verification.optionalPhone') }}</label>
             <div class="auth-account">
               <div class="auth-prefix">
-                <select
-                  v-model="form.countryCode"
-                  autocomplete="tel-country-code"
-                  :aria-label="t('client.login.password.countryCodeLabel')"
-                >
-                  <option v-for="item in countryCodeOptions" :key="item.value" :value="item.value">
-                    {{ item.label }}
-                  </option>
-                </select>
+                <PhoneCountryPicker
+                  :model-value="phoneRegion"
+                  :disabled="submitting"
+                  @update:model-value="setPhoneRegion"
+                />
               </div>
               <div class="auth-input">
                 <van-icon name="phone-o" />
                 <input
+                  id="register-phone"
                   v-model.trim="form.phone"
                   type="tel"
                   autocomplete="tel-national"
+                  dir="ltr"
+                  :disabled="submitting"
+                  @paste="onPhonePaste"
+                  @change="onPhoneChange"
                   :placeholder="t('client.login.register.phoneNumberPlaceholder')"
                 />
               </div>
             </div>
             <small class="auth-note">{{ t('client.login.verification.phoneCodeRequirement') }}</small>
-          </label>
+          </div>
 
           <div v-if="activeFallback" class="auth-note auth-note--action">
             <p role="status">
@@ -145,12 +147,11 @@ import EmailDomainSuggestions from '@/modules/client/components/EmailDomainSugge
 import { trackCompleteRegistration } from '@/modules/client/utils/metaPixel';
 import { localeShortLabel, nextClientLocale, setClientLocale } from '@/modules/client/locales';
 import {
-  DEFAULT_H5_COUNTRY_CODE,
-  H5_COUNTRY_CODE_OPTIONS,
   openClientLegalPage,
   saveClientToken,
 } from '@/modules/h5/utils/auth';
-import { resolveLoginAccount } from '@/utils/login-account';
+import { isAuthPhoneNumber, useAuthPhone } from '@/modules/client/utils/auth-phone';
+import PhoneCountryPicker from '@/modules/client/components/PhoneCountryPicker.vue';
 
 const languageIconUrl = new URL('@/assets/images/client/language-Icon.png', import.meta.url).href;
 
@@ -159,7 +160,6 @@ const router = useRouter();
 const route = useRoute();
 
 const form = reactive({
-  countryCode: DEFAULT_H5_COUNTRY_CODE,
   phone: '',
   email: '',
   password: '',
@@ -174,9 +174,11 @@ const codeCooldown = ref(0);
 const submitting = ref(false);
 let codeTimer: number | null = null;
 let codeRequest = 0;
+let submitRevision = 0;
 
 const email = computed(() => form.email.trim());
-const phone = computed(() => resolveLoginAccount(form.phone, form.countryCode));
+const phoneDraft = computed({ get: () => form.phone, set: (value: string) => { form.phone = value; } });
+const { phoneRegion, setPhoneRegion, resolvedPhone: phone, onPhonePaste, onPhoneChange } = useAuthPhone(phoneDraft);
 const activeFallback = computed(() => {
   const notice = fallbackNotice.value;
   return knownEmailVerificationFallback(phone.value, String(locale.value))
@@ -188,12 +190,6 @@ const localeButtonText = computed(() => {
   if (locale.value === 'ar') return t('client.header.languageAr');
   return t('client.header.languageEn');
 });
-const countryCodeOptions = computed(() =>
-  H5_COUNTRY_CODE_OPTIONS.map((item) => ({
-    value: item.value,
-    label: item.value,
-  })),
-);
 const codeBtnText = computed(() => {
   if (codeCooldown.value > 0) {
     return t('client.login.register.resendIn', { seconds: codeCooldown.value });
@@ -238,10 +234,16 @@ const stopCodeCountdown = () => {
 
 watch(email, () => {
   codeRequest++;
+  submitRevision++;
   sendingCode.value = false;
   stopCodeCountdown();
   codeEmail.value = '';
   form.code = '';
+}, { flush: 'sync' });
+
+watch(phone, () => {
+  submitRevision++;
+  fallbackNotice.value = null;
 }, { flush: 'sync' });
 
 const startCodeCountdown = () => {
@@ -265,7 +267,11 @@ const validateDestination = () => {
     showFailToast(t('client.login.register.emailInvalid'));
     return false;
   }
-  if (phone.value && !/^\+[1-9]\d{7,14}$/.test(phone.value)) {
+  if (!phone.value) {
+    showFailToast(t('client.login.verification.phoneRequired'));
+    return false;
+  }
+  if (!isAuthPhoneNumber(phone.value)) {
     showFailToast(t('client.login.password.accountInvalid'));
     return false;
   }
@@ -273,7 +279,7 @@ const validateDestination = () => {
 };
 
 const requestRegistrationCode = async () => {
-  if (sendingCode.value || codeCooldown.value > 0 || !validateDestination()) return;
+  if (submitting.value || sendingCode.value || codeCooldown.value > 0 || !validateDestination()) return;
   const destination = email.value;
   const phoneValue = phone.value;
   const request = ++codeRequest;
@@ -282,7 +288,9 @@ const requestRegistrationCode = async () => {
   const showEmailFallback = (result: unknown) => {
     const fallback = emailVerificationFallback(result, requestLocale, phoneValue);
     if (!fallback) return false;
-    if (isCurrentRequest()) fallbackNotice.value = { phone: phoneValue, message: fallback.message };
+    if (isCurrentRequest() && phoneValue === phone.value) {
+      fallbackNotice.value = { phone: phoneValue, message: fallback.message };
+    }
     return true;
   };
   sendingCode.value = true;
@@ -296,7 +304,7 @@ const requestRegistrationCode = async () => {
     codeEmail.value = destination;
     startCodeCountdown();
   } catch (error: any) {
-    if (!showEmailFallback(error) && isCurrentRequest()) {
+    if (!showEmailFallback(error) && isCurrentRequest() && phoneValue === phone.value) {
       showFailToast(error?.message || t('client.login.register.codeSendFailed'));
     }
   } finally {
@@ -327,21 +335,21 @@ const resolveAfterRegister = async () => {
 };
 
 const submitRegister = async () => {
-  if (!validateForm()) {
-    return;
-  }
+  if (submitting.value || !validateForm()) return;
 
   submitting.value = true;
+  const revision = submitRevision;
   const fullPhone = phone.value;
   const emailValue = email.value;
   const code = form.code.trim();
   try {
     const result = await registerByEmailPhone({
-      phone: fullPhone || undefined,
+      phone: fullPhone,
       email: emailValue,
       password: form.password,
       verifyCode: code,
     });
+    if (revision !== submitRevision) return;
     if (!saveClientToken(result, emailValue, { email: emailValue, phone: fullPhone || undefined })) {
       throw new Error(t('client.login.register.failed'));
     }
@@ -349,7 +357,7 @@ const submitRegister = async () => {
     showSuccessToast(t('client.login.register.success'));
     await resolveAfterRegister();
   } catch (error: any) {
-    showFailToast(error?.message || t('client.login.register.failed'));
+    if (revision === submitRevision) showFailToast(error?.message || t('client.login.register.failed'));
   } finally {
     submitting.value = false;
   }
@@ -357,6 +365,7 @@ const submitRegister = async () => {
 
 onBeforeUnmount(() => {
   codeRequest++;
+  submitRevision++;
   stopCodeCountdown();
 });
 </script>

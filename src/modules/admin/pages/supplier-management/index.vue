@@ -1933,6 +1933,7 @@
               </template>
             </el-table-column>
             <el-table-column
+              v-if="supplierOwnsOrders()"
               class-name="order-wrap"
               :label="t('admin.supplierPortal.amount')"
               min-width="95"
@@ -1995,7 +1996,8 @@
                     v-if="canAction('btn:/admin/supplier-management/orders:accept') && serviceStep(row) === 0 && !orderCancelled(row)"
                     link
                     type="primary"
-                    @click="acceptOrder(row)"
+                    :disabled="orderAccepting"
+                    @click="acceptOrder(row, true)"
                     >{{ t("admin.supplierOrders.acceptAction") }}</el-button
                   >
                   <el-button
@@ -2091,8 +2093,8 @@
                   {{ orderWhen(row) }}
                 </dd>
               </div>
-              <div>
-                <dt>{{ t("admin.supplierOrders.price") }}</dt>
+              <div v-if="supplierOwnsOrders()">
+                <dt>{{ orderPriceLabel(row) }}</dt>
                 <dd class="portal-numeric portal-numeric--money">AED {{ orderMoney(supplierOrderEarning(row)) }}</dd>
               </div>
               <div
@@ -2132,7 +2134,8 @@
               <el-button
                 v-if="canAction('btn:/admin/supplier-management/orders:accept') && serviceStep(row) === 0 && !orderCancelled(row)"
                 type="primary"
-                @click="acceptOrder(row)"
+                :disabled="orderAccepting"
+                @click="acceptOrder(row, true)"
                 >{{ t("admin.supplierOrders.acceptAction") }}</el-button
               >
               <el-button
@@ -3153,7 +3156,7 @@
                 width="min(960px, calc(100vw - 32px))"
                 append-to-body
               >
-              <div
+<div
                 v-if="hourlyQuote && !addonOnlyQuote && showOptionPrices && (personHourDetail || optionPrices.length)"
                 v-loading="personHourDetail && staffHourLoading"
                 class="option-prices"
@@ -4280,10 +4283,12 @@
               selectedOrder.orderNo || "—"
             }}</strong>
             <h2>{{ orderServiceTitle(selectedOrder) }}</h2>
-            <p v-if="packageOrderTitle(selectedOrder) || packageVisitText(selectedOrder)" class="order-package-visit">
+            <p v-if="packageOrderTitle(selectedOrder) || (!activePackageVisit && packageVisitText(selectedOrder))" class="order-package-visit">
               <template v-if="packageOrderTitle(selectedOrder)">{{ packageOrderTitle(selectedOrder) }}</template>
-              <template v-if="packageOrderTitle(selectedOrder) && packageVisitText(selectedOrder)"> · </template>
-              <template v-if="packageVisitText(selectedOrder)">{{ packageVisitText(selectedOrder) }}</template>
+              <template v-if="!activePackageVisit && packageVisitText(selectedOrder)">
+                <template v-if="packageOrderTitle(selectedOrder)"> · </template>
+                {{ packageVisitText(selectedOrder) }}
+              </template>
             </p>
             <p>{{ t("admin.supplierOrders.detailHint") }}</p>
             <p v-if="Number(selectedOrder.orderStatus) === 3" class="order-alert">
@@ -4313,9 +4318,9 @@
                   }}</strong></span
                 >
               </div>
-              <div>
+              <div v-if="supplierOwnsOrders()">
                 <Money /><span
-                  ><small>{{ t("admin.supplierOrders.price") }}</small
+                  ><small>{{ orderPriceLabel(selectedOrder) }}</small
                   ><strong class="portal-numeric portal-numeric--money"
                     >AED
                     {{ orderMoney(supplierOrderEarning(selectedOrder)) }}</strong
@@ -4325,7 +4330,13 @@
             </div>
           </header>
 
-          <div class="order-detail-grid">
+          <div v-if="orderDetailFailed" class="order-detail-retry" role="alert">
+            <p>{{ t('admin.supplierOrders.retryDetailHint') }}</p>
+            <el-button :disabled="orderDetailLoading" @click="openAssignedOrder(selectedOrder)">{{ t('admin.common.refresh') }}</el-button>
+          </div>
+          <SupplierPackageVisitSummary v-if="activePackageVisit" ref="packageVisitSummary" class="order-visit-summary" :visit="selectedOrder" />
+          <PackageVisitCounts v-if="supplierOrderKind(selectedOrder) === 'package'" :view="selectedOrder.packageDetail" />
+          <div v-if="!orderDetailFailed" class="order-detail-grid">
             <section class="order-panel order-panel--wide">
               <h3>
                 {{ t("admin.supplierOrders.serviceBlock") }}
@@ -4361,7 +4372,7 @@
                               <dt>{{ t("admin.supplierOrders.quantity") }}</dt>
                               <dd class="portal-numeric">{{ sku.quantity }}</dd>
                             </div>
-                            <div v-if="supplierLineEarning(sku) != null">
+                            <div v-if="showLegacyQuotes && supplierLineEarning(sku) != null">
                               <dt>{{ t("admin.supplierOrders.quotedAmount") }}</dt>
                               <dd class="portal-numeric portal-numeric--money">AED {{ orderMoney(supplierLineEarning(sku)) }}</dd>
                             </div>
@@ -4375,7 +4386,7 @@
                             <em>{{ attachQuantity(item) }}</em>
                           </p>
                           <dl>
-                            <div v-if="supplierAttachEarning(item) != null">
+                            <div v-if="showLegacyQuotes && supplierAttachEarning(item) != null">
                               <dt>{{ t("admin.supplierOrders.quotedAmount") }}</dt>
                               <dd>AED {{ orderMoney(supplierAttachEarning(item)) }}</dd>
                             </div>
@@ -4445,11 +4456,23 @@
               >
             </section>
 
-            <section class="order-panel">
-              <h3>{{ t("admin.supplierOrders.quoteBlock") }}</h3>
+            <section v-if="supplierOwnsOrders()" class="order-panel">
+              <h3>{{ settlementLines.length ? t("admin.supplierOrders.settlementBreakdown") : orderPriceLabel(selectedOrder) }}</h3>
+              <dl v-if="settlementLines.length" class="order-settlement-lines">
+                <div v-for="(line, index) in settlementLines" :key="index">
+                  <dt>
+                    {{ line.name || t("admin.supplierOrders.settlementLine", { number: index + 1 }) }}
+                    <span v-if="line.quantity">{{ line.quantity }}</span>
+                  </dt>
+                  <dd class="portal-numeric portal-numeric--money">
+                    <template v-if="line.amount != null">AED {{ orderMoney(line.amount) }}</template>
+                    <template v-else>—</template>
+                  </dd>
+                </div>
+              </dl>
               <div class="order-quote">
                 <div>
-                  <span>{{ t("admin.supplierOrders.price") }}</span>
+                  <span>{{ t("admin.supplierOrders.settlementTotal") }}</span>
                   <strong class="portal-numeric portal-numeric--money"
                     ><small>AED</small
                     >{{ orderMoney(supplierOrderEarning(selectedOrder)) }}</strong
@@ -4477,9 +4500,13 @@
                   </strong>
                   <strong v-else>—</strong>
                 </div>
-                <div v-if="selectedOrder.customerPhoneTail">
+                <div v-if="customerPhone">
+                  <span>{{ t("admin.supplierOrders.customerPhone") }}</span>
+                  <a class="portal-numeric" :href="'tel:' + customerPhone">{{ customerPhone }}</a>
+                </div>
+                <div v-else-if="customerPhoneTail">
                   <span>{{ t("admin.supplierOrders.customerTail") }}</span>
-                  <strong class="portal-numeric">{{ selectedOrder.customerPhoneTail }}</strong>
+                  <strong class="portal-numeric">{{ customerPhoneTail }}</strong>
                 </div>
               </div>
             </section>
@@ -4546,7 +4573,7 @@
         </template>
       </div>
       <template #footer>
-        <div v-if="selectedOrder" class="order-drawer-footer">
+        <div v-if="selectedOrder && !orderDetailFailed" class="order-drawer-footer">
           <div>
             <span>{{ t("admin.supplierOrders.serviceStatus") }}</span
             ><strong>{{ serviceStatusText(selectedOrder) }}</strong>
@@ -4571,6 +4598,7 @@
               serviceStep(selectedOrder) === 0 && !orderCancelled(selectedOrder)
             "
             type="primary"
+            :disabled="orderAccepting || orderDetailLoading"
             @click="acceptOrder(selectedOrder)"
             >{{ t("admin.supplierOrders.acceptAction") }}</el-button
           >
@@ -4775,6 +4803,8 @@ import { useRouter } from "vue-router"
 import AdminBreadcrumb from "@/modules/admin/components/AdminBreadcrumb.vue"
 import SupplierDocumentPreview from "@/modules/admin/components/SupplierDocumentPreview.vue"
 import SupplierRescheduleNotice from "@/modules/admin/components/SupplierRescheduleNotice.vue"
+import SupplierPackageVisitSummary from "@/modules/admin/components/SupplierPackageVisitSummary.vue"
+import PackageVisitCounts from "@/modules/admin/components/PackageVisitCounts.vue"
 import CompletionEvidenceGallery from "@/modules/admin/components/CompletionEvidenceGallery.vue"
 import CompletionEvidenceEditor from "@/modules/admin/components/CompletionEvidenceEditor.vue"
 import { completionEvidencePayload, emptyCompletionEvidenceGroup, type CompletionEvidenceGroup } from "@/modules/admin/utils/completion-evidence"
@@ -4824,17 +4854,22 @@ import {
   schedulePinKind,
   supplierVisitNotice,
   supplierAppointmentTimes,
+  supplierCustomerPhone,
+  supplierCustomerPhoneTail,
   supplierMineCounts,
   supplierScheduleNotices,
   supplierAttachEarning,
+  supplierHasSettlement,
   supplierLineEarning,
   supplierOrderEarning,
+  supplierSettlementLines,
   supplierOrderGroups,
   supplierOrderKind,
   supplierFulfillRemarks,
   supplierSpecSummary,
   materialHourServiceHours,
   materialHourStaffCount,
+  activeSupplierPackageVisit,
 } from "@/modules/admin/utils/supplier-mine"
 import { listBySpu, staffHourGroups } from "@/modules/admin/api/spu"
 import SupplierAvailability from "@/modules/admin/pages/supplier-management/availability.vue"
@@ -5841,7 +5876,13 @@ const orderCategory = ref<number | null>(null)
 const orderDateRange = ref<string[]>([])
 const orderDrawerVisible = ref(false)
 const orderDetailLoading = ref(false)
+const orderDetailFailed = ref(false)
+const orderAccepting = ref(false)
+const packageVisitSummary = ref<InstanceType<typeof SupplierPackageVisitSummary> | null>(null)
 const selectedOrder = ref<any>(null)
+const activePackageVisit = computed(
+  () => !orderDetailLoading.value && !orderDetailFailed.value && activeSupplierPackageVisit(selectedOrder.value),
+)
 const selectedVisitRescheduled = computed(
   () => supplierVisitNotice(selectedOrder.value, true).kind === "reschedule",
 )
@@ -5849,6 +5890,7 @@ const selectedAppointmentTime = computed(
   () => supplierAppointmentTimes(selectedOrder.value).current || "—",
 )
 let orderDetailRequest = 0
+let orderWorkbenchDisposed = false
 const orderMoney = (value: unknown) => {
   if (value === null || value === undefined || value === "") return "—"
   const amount = Number(value)
@@ -6009,7 +6051,7 @@ const openAssignedOrder = (row: any) => {
   selectedOrder.value = row
   orderDrawerVisible.value = true
   const ids = visitIds(row)
-  if (ids.orderId) loadOrderDetail(ids.orderId, ids.fulfillmentId)
+  if (ids.orderId) return loadOrderDetail(ids.orderId, ids.fulfillmentId)
 }
 const serviceStep = (row: any) => {
   const status = Number(row?.serviceStatus)
@@ -6099,6 +6141,12 @@ const serviceAction = reactive({
 const serviceCompletionGroups = computed(() =>
   completionEvidencePayload(serviceAction.groups, serviceAction.requiresVideo),
 )
+const contactVisit = computed(() =>
+  orderDrawerVisible.value && !orderDetailLoading.value && !orderDetailFailed.value
+    && !serviceAction.saving && visitIds(selectedOrder.value).orderId ? selectedOrder.value : null,
+)
+const customerPhone = computed(() => supplierCustomerPhone(contactVisit.value))
+const customerPhoneTail = computed(() => supplierCustomerPhoneTail(contactVisit.value))
 const openServiceAction = async (row: any, mode: "arrive" | "complete") => {
   let ids = visitIds(row)
   if (!ids.orderId || serviceAction.open || serviceAction.preparing) return
@@ -6196,34 +6244,47 @@ const rejectOrder = async (row: any) => {
     ElMessage.error(error?.message || t("admin.supplierOrders.actionFailed"))
   }
 }
-const acceptOrder = async (row: any) => {
-  const orderId = Number(row?.orderId)
-  if (!orderId || orderCancelled(row) || serviceStep(row) !== 0) return
+const acceptOrder = async (row: any, fromList = false) => {
+  const ids = visitIds(row)
+  const packageVisit = supplierOrderKind(row) === "package"
+  if (orderAccepting.value || !ids.orderId || (packageVisit && !ids.fulfillmentId)
+    || orderCancelled(row) || serviceStep(row) !== 0) return
+  orderAccepting.value = true
   try {
-    await ElMessageBox.confirm(
-      t("admin.supplierOrders.acceptAssignConfirm", {
-        orderNo: row?.orderNo || orderId,
-      }),
-      t("admin.supplierOrders.acceptTitle"),
-      {
-        type: "warning",
-        confirmButtonText: t("admin.supplierOrders.acceptAction"),
-      },
-    )
-  } catch {
-    return
-  }
-  try {
-    unwrap(await supplierAccept(visitIds(row)))
+    try {
+      await ElMessageBox.confirm(
+        t("admin.supplierOrders.acceptAssignConfirm", { orderNo: row?.orderNo || ids.orderId }),
+        t("admin.supplierOrders.acceptTitle"),
+        { type: "warning", confirmButtonText: t("admin.supplierOrders.acceptAction") },
+      )
+    } catch {
+      return
+    }
+    if (orderWorkbenchDisposed || section.value !== "orders") return
+    unwrap(await supplierAccept(ids))
+    if (orderWorkbenchDisposed || section.value !== "orders") return
     ElMessage.success(t("admin.supplierOrders.acceptSaved"))
-    await loadOrders()
-    if (
-      orderDrawerVisible.value &&
-      Number(selectedOrder.value?.orderId) === orderId
-    )
-      await loadOrderDetail(orderId, visitIds(row).fulfillmentId)
+    const list = loadOrders()
+    const showsAcceptedVisit = () => {
+      const current = visitIds(selectedOrder.value)
+      return orderDrawerVisible.value && current.orderId === ids.orderId
+        && (!packageVisit || current.fulfillmentId === ids.fulfillmentId)
+    }
+    if (fromList && packageVisit && !orderDrawerVisible.value) {
+      await openAssignedOrder({ ...row, serviceStatus: 4, serviceStatusI18n: undefined })
+    } else if (showsAcceptedVisit()) {
+      if (packageVisit) selectedOrder.value = { ...selectedOrder.value, serviceStatus: 4, serviceStatusI18n: undefined }
+      await loadOrderDetail(ids.orderId, ids.fulfillmentId)
+    }
+    if (packageVisit && !orderWorkbenchDisposed && showsAcceptedVisit() && activePackageVisit.value) {
+      await nextTick()
+      packageVisitSummary.value?.reveal()
+    }
+    await list
   } catch (error: any) {
-    ElMessage.error(error?.message || t("admin.supplierOrders.actionFailed"))
+    if (!orderWorkbenchDisposed) ElMessage.error(error?.message || t("admin.supplierOrders.actionFailed"))
+  } finally {
+    orderAccepting.value = false
   }
 }
 const departForService = async (row: any) => {
@@ -9432,6 +9493,12 @@ const orderSpecText = (row: any) =>
     return localized !== "—" ? localized : plain
   }) || "—"
 const orderGroups = (row: any) => supplierOrderGroups(row)
+const orderPriceLabel = (row: any) =>
+  t(supplierHasSettlement(row) ? "admin.supplierOrders.price" : "admin.supplierOrders.quotedAmount")
+const showLegacyQuotes = computed(() => supplierOwnsOrders() && !supplierHasSettlement(selectedOrder.value))
+const settlementLines = computed(() =>
+  supplierOwnsOrders() ? supplierSettlementLines(selectedOrder.value, localizedName) : [],
+)
 const groupTitle = (group: { source?: string; sourceI18n?: unknown }) =>
   attachSource({
     source: group.source,
@@ -12135,6 +12202,7 @@ const syncQuoteRoute = () => {
   })
 }
 const closeServiceQuote = async () => {
+  optionPricesOpen.value = false
   quoteDialog.visible = false
   packageBundle.active = false
   packageBundle.quoteDesc = ""
@@ -12263,11 +12331,13 @@ const submitServiceQuote = async () => {
 const loadOrderDetail = async (orderId: number, fulfillmentId?: number) => {
   const requestId = ++orderDetailRequest
   orderDetailLoading.value = true
+  orderDetailFailed.value = false
   try {
     const detail = unwrap(
       await supplierAssignedOrderDetail(orderId, fulfillmentId),
     )
     if (
+      orderWorkbenchDisposed ||
       requestId !== orderDetailRequest ||
       Number(selectedOrder.value?.orderId) !== orderId
     )
@@ -12298,7 +12368,8 @@ const loadOrderDetail = async (orderId: number, fulfillmentId?: number) => {
         ...detail,
       }
   } catch (error: any) {
-    if (requestId !== orderDetailRequest) return
+    if (orderWorkbenchDisposed || requestId !== orderDetailRequest) return
+    orderDetailFailed.value = true
     ElMessage.error(error?.message || t("admin.supplierOrders.detailFailed"))
   } finally {
     if (requestId === orderDetailRequest) orderDetailLoading.value = false
@@ -12572,6 +12643,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  orderWorkbenchDisposed = true
   shelfNoticeDisposed = true
   closeShelfNotice()
 })
@@ -16398,6 +16470,9 @@ watch(areaKeyword, (keyword) => {
   min-width: 0;
   min-height: 180px;
 }
+.order-visit-summary { margin-block-start: 14px; }
+.order-detail-retry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-block-start: 14px; }
+.order-detail-retry p { margin: 0; }
 .order-lead {
   position: relative;
   isolation: isolate;
@@ -16599,9 +16674,37 @@ watch(areaKeyword, (keyword) => {
   margin-top: 10px;
   font-size: 13px;
 }
+.order-settlement-lines {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #05152b;
+}
+.order-settlement-lines > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #e9decd;
+}
+.order-settlement-lines dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.order-settlement-lines dt span {
+  display: block;
+  margin-top: 3px;
+  color: #74685a;
+  font-size: 12px;
+}
+.order-settlement-lines dd {
+  margin: 0;
+  font-weight: 650;
+  white-space: nowrap;
+}
 .order-quote {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .order-quote > div {

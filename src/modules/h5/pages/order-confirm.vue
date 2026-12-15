@@ -386,7 +386,7 @@
         </label>
       </section>
 
-      <section v-if="tabbyAvailable || tabbyActive || tabbyFeedback" class="h5-order-card">
+      <section v-if="TabbyPaymentOptions && (tabbyAvailable || tabbyActive || tabbyFeedback)" class="h5-order-card">
         <TabbyPaymentOptions
           v-model="checkoutPaymentMethod"
           :available="tabbyAvailable"
@@ -651,6 +651,7 @@
       v-model:show="serviceDateCalendarVisible"
       :title="t('client.orderConfirm.fields.serviceDate')"
       :min-date="serviceDateMinDate"
+      :max-date="serviceDateMaxDate"
       :default-date="serviceDateDefaultDate"
       :show-confirm="false"
       @confirm="handleServiceDateConfirm"
@@ -659,6 +660,7 @@
     <BookingPolicyConfirm
       v-model="policyPopupVisible"
       :agreed="agreedPolicy"
+      :package-visit="isPackageMode"
       :submitting="isSubmitting"
       show-order-summary
       :order-summary-items="policySummaryItems"
@@ -751,15 +753,17 @@ import {
   type ClientAddressRecord,
   type LatestAddressRecord,
   getAvailableSelectTime,
+  getClientOrderDetailById,
+  packageDetail,
   createPay,
   applyOrderCoupon,
   type CartSkuDetail,
   type OrderCouponCheckoutResult,
 } from "@/modules/client/api"
 import CheckoutPromoRow from "@/modules/client/components/CheckoutPromoRow.vue"
-import TabbyPaymentOptions from "@/modules/client/components/TabbyPaymentOptions.vue"
 import { useCart } from "@/modules/client/composables/useCart"
-import { useTabbyCheckout } from "@/modules/client/composables/useTabbyCheckout"
+import { TabbyPaymentOptions, useTabbyCheckout } from "@/modules/client/composables/useTabbyCheckout"
+import { TABBY_CHECKOUT_ENABLED, checkoutRedirectUrl } from "@/modules/client/utils/tabby-checkout"
 import { normalizeClientLocale, setClientLocale } from "@/modules/client/locales"
 import { pickContentText } from "@/modules/client/locales/supported"
 import AgreementDialog from "@/modules/client/components/agreement-dialog.vue"
@@ -781,7 +785,7 @@ import {
 import { toPlainText } from "@/modules/client/utils/plain-text"
 import { trackAddToCart, trackInitiateCheckout } from "@/modules/client/utils/metaPixel"
 import { usePackageFirstBooking } from "@/modules/client/composables/usePackageFirstBooking"
-import { loadPackageBookingTimes } from "@/modules/client/utils/package-booking-times"
+import { dubaiCalendarDate, loadPackageBookingTimes, packageDeadlineDate, packageValidityLastDate } from "@/modules/client/utils/package-booking-times"
 
 type I18nText = Record<string, string>
 
@@ -837,8 +841,22 @@ const getQueryText = (key: string) => {
   return typeof raw === "string" ? raw.trim() : ""
 }
 const isPackageCartMode = computed(() => getQueryText("mode") === "cart-package-visit")
-const isPackageMode = computed(() => isPackageCartMode.value || getQueryText("mode") === "package")
-const packageBookingIdentity = () => isPackageCartMode.value ? getQueryText("cartItemId") : getQueryText("orderId")
+const isNewPackageCart = computed(() => getQueryText("mode") === "cart-package")
+const isPackageMode = computed(() => isPackageCartMode.value || isNewPackageCart.value || getQueryText("mode") === "package")
+const packageBookingIdentity = () => isPackageCartMode.value
+  ? getQueryText("cartItemId")
+  : isNewPackageCart.value
+    ? `new:${getQueryText("packageId")}`
+    : getQueryText("orderId")
+const packageCartSelections = () => {
+  if (!isNewPackageCart.value) return null
+  try {
+    const parsed = JSON.parse(getQueryText("packageSelections"))
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
 const {
   options: packageServiceOptions,
   loading: packageServicesLoading,
@@ -851,13 +869,14 @@ const {
   locale,
   () => getQueryText("packageId"),
   () => isPackageCartMode.value ? getQueryText("cartItemId") : null,
+  () => packageCartSelections(),
 )
 const packageServiceSpuIds = computed(() =>
   Array.from(new Set(packageServiceOptions.value
     .map((option) => String(option.spuId || "").trim())
     .filter(Boolean))).sort(),
 )
-const { addItem, refreshCart, removeItems, replacePackageVisit } = useCart({
+const { addItem, addPackageVisit, refreshCart, removeItems, replacePackageVisit } = useCart({
   initialize: !isPackageMode.value,
 })
 
@@ -1467,19 +1486,67 @@ const getDubaiDateText = (timestamp: number): string => {
 const bookingThreshold = () => Date.now() + bookingLeadMinutes * 60 * 1000
 const minServiceDate = computed(() => getDubaiDateText(bookingThreshold()))
 
+const packageLastDate = ref("")
+let packageWindowRequest = 0
+const refreshPackageWindow = async () => {
+  const request = ++packageWindowRequest
+  if (!isPackageMode.value) {
+    packageLastDate.value = ""
+    return
+  }
+  const apply = (value: string) => {
+    if (request !== packageWindowRequest) return
+    packageLastDate.value = value
+    if (value && form.serviceDate > value) form.serviceDate = ""
+  }
+  try {
+    const orderId = getQueryText("orderId")
+    if (orderId) {
+      const detail = await getClientOrderDetailById(orderId)
+      if (request !== packageWindowRequest) return
+      const until = packageDeadlineDate(detail?.validUntil)
+      if (until) {
+        apply(until)
+        return
+      }
+      const snapshot = detail?.packageSnapshot as { validDays?: number } | undefined
+      const days = Number(snapshot?.validDays)
+      apply(days > 0 ? packageValidityLastDate(dubaiCalendarDate(), days) : "")
+      return
+    }
+    const packageId = getQueryText("packageId")
+    if (!packageId) {
+      apply("")
+      return
+    }
+    const card = await packageDetail(packageId)
+    if (request !== packageWindowRequest) return
+    const days = Number(card?.validDays)
+    apply(days > 0 ? packageValidityLastDate(dubaiCalendarDate(), days) : "")
+  } catch {
+    apply("")
+  }
+}
+watch(isPackageMode, () => { void refreshPackageWindow() }, { immediate: true })
+watch(() => [getQueryText("orderId"), getQueryText("packageId")] as const, () => { void refreshPackageWindow() })
+
 const serviceDateMinDate = computed(() => {
   const parsed = new Date(`${minServiceDate.value}T00:00:00`)
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed
 })
+const serviceDateMaxDate = computed(() => {
+  if (!packageLastDate.value) return undefined
+  const parsed = new Date(`${packageLastDate.value}T00:00:00`)
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed
+})
 
 const serviceDateDefaultDate = computed(() => {
   const parsed = new Date(`${form.serviceDate}T00:00:00`)
-  if (Number.isNaN(parsed.getTime())) {
-    return serviceDateMinDate.value
-  }
-  return parsed.getTime() < serviceDateMinDate.value.getTime()
-    ? serviceDateMinDate.value
-    : parsed
+  const min = serviceDateMinDate.value
+  const max = serviceDateMaxDate.value
+  if (Number.isNaN(parsed.getTime()) || parsed.getTime() < min.getTime()) return min
+  if (max && parsed.getTime() > max.getTime()) return max
+  return parsed
 })
 
 const localizedServiceDate = computed(() => {
@@ -1690,7 +1757,12 @@ const fetchAvailableTimes = async (force = false) => {
   isTimeOptionsLoading.value = true
   try {
     const payload = isPackageMode.value
-      ? await loadPackageBookingTimes(packageSpuIds, serviceDate)
+      ? await loadPackageBookingTimes(
+          packageSpuIds,
+          serviceDate,
+          getQueryText("orderNo"),
+          getQueryText("packageId"),
+        )
       : await getAvailableSelectTime({
         spuId: Number.isFinite(Number(spuIdText)) ? Number(spuIdText) : spuIdText,
         serviceTime: serviceDate,
@@ -1863,7 +1935,7 @@ const packageId = computed(() => {
 const isCartEditMode = computed(() => isPackageCartMode.value || getQueryText("mode") === "cart-edit")
 const editingCartItemId = computed(() => getQueryText("cartItemId"))
 const isCartMode = computed(() =>
-  isPackageCartMode.value || ["cart", "cart-edit"].includes(getQueryText("mode")),
+  isNewPackageCart.value || isPackageCartMode.value || ["cart", "cart-edit"].includes(getQueryText("mode")),
 )
 const tabby = useTabbyCheckout(computed(() => isCartMode.value ? null : orderId.value), "h5", tabbyContext, computed(() => total.value))
 const {
@@ -2427,7 +2499,7 @@ const startStripePayment = async (targetOrderId: number) => {
     return
   }
 
-  const approvalUrl = normalizeText(
+  const approvalUrl = checkoutRedirectUrl(
     paymentData.approvalUrl ||
       paymentData.redirectUrl ||
       paymentData.checkoutUrl,
@@ -2448,7 +2520,7 @@ const getValidationMessage = (): string => {
   if (isPackageMode.value) {
     if (
       packageId.value === null ||
-      (!isPackageCartMode.value && orderId.value === null)
+      (!isPackageCartMode.value && !isNewPackageCart.value && orderId.value === null)
     ) {
       return locale.value.startsWith('ar') ? "طلب الباقة غير صالح. ارجع إلى تفاصيل الباقة ثم أعد المحاولة." : locale.value === "zh"
         ? "套餐订单信息无效，请返回套餐详情后重试"
@@ -2553,7 +2625,7 @@ const submitBooking = async () => {
       showFailToast(validationMessage)
       return
     }
-    if (!isPackageCartMode.value && !agreedPolicy.value) {
+    if (!isCartMode.value && !agreedPolicy.value) {
       showFailToast(t("client.orderConfirm.validation.policy"))
       return
     }
@@ -2569,7 +2641,7 @@ const submitBooking = async () => {
     return
   }
 
-  const useTabby = !isCartMode.value && tabbyAvailable.value && checkoutPaymentMethod.value === "tabby"
+  const useTabby = TABBY_CHECKOUT_ENABLED && !isCartMode.value && tabbyAvailable.value && checkoutPaymentMethod.value === "tabby"
   const addressPayload = {
     addressId: selectedAddressId.value as number,
     phoneCountryCode: normalizeText(form.countryCode) || DEFAULT_COUNTRY_CODE,
@@ -2591,6 +2663,28 @@ const submitBooking = async () => {
   const checkoutOrderId = orderId.value
   isSubmitting.value = true
   try {
+    if (isNewPackageCart.value) {
+      const selections = packageCartSelections()
+      if (!selections?.length) {
+        throw new Error(t("client.home.packages.chooseSkuRequired"))
+      }
+      await addPackageVisit({
+        ...addressPayload,
+        firstName: normalizeText(form.firstName),
+        lastName: normalizeText(form.lastName),
+        packageId: getQueryText("packageId"),
+        packageSelections: selections,
+      })
+      trackAddToCart({
+        contentId: getQueryText("packageId"),
+        contentName: summaryTitle.value,
+        contentType: "product_group",
+        value: getQueryNumber("total"),
+      })
+      showSuccessToast(t("client.home.packages.added"))
+      await router.replace({ name: "h5-cart" })
+      return
+    }
     if (isPackageCartMode.value) {
       const originalRoute = route.fullPath
       const cartItemId = editingCartItemId.value

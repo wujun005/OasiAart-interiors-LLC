@@ -70,7 +70,7 @@ function routerHarness({ mobileDevice = true, staffOnly = false, grants = SUPPLI
         ADMIN_NO_ACCESS_PATH: '/admin/no-access', adminMenuState: { allowedPaths: grants },
         getFirstAllowedAdminPath: () => grants[0] || '/admin/no-access',
         isSupplierStaffOrdersOnly: () => staffOnly, loadAdminMenuPermissions: async () => {},
-        resolveAllowedAdminPath: (path) => grants.includes(path) ? path : '',
+        resolveAllowedAdminPath: (path) => grants.includes(path) ? path : grants.includes('/admin') ? '/admin' : '',
       };
       if (name === '@/utils/auth-state') return { clearAdminAuthState() {}, getAdminAuthSnapshot: () => ({ isExpired: false, isLoggedIn: loggedIn }) };
       if (name === '@/utils/device') return { isMobileDevice: () => mobileDevice };
@@ -100,6 +100,13 @@ test('the actual router returns owners to desktop and keeps staff in their mobil
   assert.deepEqual(plain(await staff.guard(location(supplierDesktopPath('pricing')))), { path: supplierMobilePath('pricing'), query: {}, hash: '', replace: true });
   assert.deepEqual(plain(await staff.guard(location(supplierMobilePath('staff')))), { path: supplierMobilePath('orders'), replace: true });
   assert.equal(await staff.guard(location(supplierMobilePath('orders'))), true);
+});
+
+test('a dashboard fallback cannot grant access to the platform mobile order page', async () => {
+  const dashboard = routerHarness({ grants: ['/admin', supplierDesktopPath('orders')] });
+  assert.deepEqual(plain(await dashboard.guard(location('/admin/orders/h5'))), { path: '/admin' });
+  const platform = routerHarness({ grants: ['/admin', '/admin/orders'] });
+  assert.equal(await platform.guard(location('/admin/orders/h5')), true);
 });
 
 test('unauthorized owner modules fall back to an actual grant without showing the forbidden content', async () => {

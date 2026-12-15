@@ -86,6 +86,13 @@ test('multiple purchased services are included once each with fixed SKUs and exa
   assert.equal(state.validationMessage.value, '')
 })
 
+test('a shared visitNumber in the purchased snapshot allows a first visit without legacy item counts', async (t) => {
+  const items = [item(201, { redeemTimes: undefined }), item(202, { redeemTimes: null })]
+  const { state } = await harness(t, { load: async () => order(items, { packageSnapshot: { packageId: 2, visitNumber: 3, items } }) })
+  assert.equal(state.options.value.length, 2)
+  assert.equal(state.validationMessage.value, '')
+})
+
 test('obsolete package responses cannot overwrite a newly selected package', async (t) => {
   const old = deferred()
   const next = deferred()
