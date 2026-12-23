@@ -178,9 +178,18 @@ for (const platform of Object.keys(pages)) {
     assert.equal(pending.orders.length, 0)
 
     const free = await mount(t, platform, {
-      initialQuote: { valid: 1, totalPrice: 0, totalTaxPrice: 0 },
+      initialQuote: { valid: 1, totalPrice: 0, totalTaxPrice: 0, originalPrice: 100, totalOriginalPrice: 120, totalOriginalPriceWithTax: 126 },
     })
     assert.equal(free.state.canStartBooking, true)
+    assert.equal(free.state.freeQuote, true)
     assert.equal(free.state.totalPrice, 0)
+    await free.state.startBooking('cart')
+    await free.state.startBooking('book')
+    for (const { query } of free.checkout) {
+      assert.equal(query.originalSubtotal, '120')
+      assert.equal(query.originalTotal, '126')
+      assert.equal(query.total, '0.00')
+    }
+    assert.equal(free.checkout.length, 2)
   })
 }

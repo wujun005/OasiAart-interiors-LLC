@@ -144,7 +144,10 @@
                 </span>
               </div>
               <div class="booking-price-card__row">
-                <div class="booking-price-card__main">
+                <div v-if="view.saleAmount === 0" class="booking-price-card__main">
+                  <strong><ZeroPrice :original="view.originalAmount" /></strong>
+                </div>
+                <div v-else class="booking-price-card__main">
                   <span v-if="priceReady">AED</span>
                   <strong>{{ view.saleAmount == null ? '—' : view.saleAmount.toFixed(2) }}</strong>
                   <template v-if="view.original">
@@ -162,6 +165,8 @@
                 <button v-if="priceError" type="button" @click="loadPrice">{{ t('client.home.packages.retryPrice') }}</button>
               </div>
             </div>
+
+            <PackageHowItWorks :days="view.validityDays" />
 
             <PackageSharedSpecs
               v-if="view.hasSharedSpecs"
@@ -206,7 +211,7 @@
               </div>
             </div>
             <p v-else class="booking-card__empty">{{ t('client.productDetail.emptyDesc') }}</p>
-            <p class="package-visit-note">{{ t('client.home.packages.visitLater') }}</p>
+            <p class="package-visit-note">{{ t(view.saleAmount === 0 ? 'client.home.packages.freeVisitGuide' : 'client.home.packages.visitLater') }}</p>
 
             <div class="booking-summary">
               <div class="booking-summary__caption">{{ t('client.productDetail.booking.summaryTitle') }}</div>
@@ -233,7 +238,8 @@
               </div>
               <div class="booking-summary__row booking-summary__row--total">
                 <span>{{ t('client.productDetail.booking.total') }}</span>
-                <strong>{{ formatAed(summaryTotal) }}</strong>
+                <strong v-if="summaryTotal === 0"><ZeroPrice /></strong>
+                <strong v-else>{{ formatAed(summaryTotal) }}</strong>
               </div>
             </div>
 
@@ -259,7 +265,7 @@
                 <rect x="4" y="5" width="16" height="15" rx="2" />
                 <path d="M8 3v4M16 3v4M4 10h16" />
               </svg>
-              {{ t('client.home.packages.checkoutHint') }}
+              {{ t(summaryTotal === 0 ? 'client.orderConfirm.summary.noPayment' : 'client.home.packages.checkoutHint') }}
             </p>
             </div>
           </section>
@@ -353,6 +359,7 @@
 </template>
 
 <script setup lang="ts">
+import ZeroPrice from '@/modules/client/components/ZeroPrice.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { bizTagLabels } from '@/modules/client/utils/biz-tag'
 import { toPlainText as plainText } from '@/modules/client/utils/plain-text'
@@ -370,6 +377,7 @@ import { useCart } from '@/modules/client/composables/useCart'
 import PackageDetailMobile, { type PackageBookingMode } from '@/modules/h5/components/PackageDetailMobile.vue'
 import PackageContentPreview from '@/modules/client/components/PackageContentPreview.vue'
 import PackageSharedSpecs from '@/modules/client/components/PackageSharedSpecs.vue'
+import PackageHowItWorks from '@/modules/client/components/PackageHowItWorks.vue'
 import { getStoredAuthSnapshot, clearStoredAuthState } from '@/utils/auth-state'
 import { trackViewContent } from '@/modules/client/utils/metaPixel'
 
@@ -461,7 +469,7 @@ const asHtml = (value: string) => {
 }
 
 const amount = (value: unknown) => {
-  if (value == null || (typeof value === 'string' && !value.trim())) return null
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null
   const number = Number(value)
   return Number.isFinite(number) ? number : null
 }
@@ -534,7 +542,8 @@ const loadPrice = async () => {
     if (!isCurrent()) return
     const fields = ['originalPrice', 'salePrice', 'savedPrice', 'taxPrice', 'totalPriceWithTax', 'discount'] as const
     const values = Object.fromEntries(fields.map((key) => [key, amount(result?.[key])]))
-    if (fields.some((key) => values[key] == null || values[key] < 0) || !(Number(values.discount) > 0)) {
+    const zeroQuote = values.totalPriceWithTax === 0 && values.salePrice === 0 && values.discount === 0
+    if (fields.some((key) => values[key] == null || values[key] < 0) || !(Number(values.discount) > 0 || zeroQuote)) {
       throw new Error(t('client.home.packages.priceFailed'))
     }
     const pricing = values as Omit<PriceQuote, 'campaign'>
@@ -656,8 +665,9 @@ const view = computed(() => {
     aboutHtml: asHtml(pickRaw(card.serviceContentTextI18n)),
     noticeHtml: asHtml(pickRaw(card.bookingNoticeI18n)),
     saleAmount: sale,
+    originalAmount: original,
     original: original != null && sale != null && original > sale ? money(original) : '',
-    perVisit: sale != null && visits > 1
+    perVisit: sale != null && sale > 0 && visits > 1
       ? t('client.home.packages.perVisitTimes', { price: money(sale / visits), count: visits })
       : '',
     campaign: campaign ? {
@@ -882,6 +892,8 @@ const addToCart = async () => {
         specSummary: locale.value.startsWith('ar') ? 'اختر موعد الزيارة الأولى' : locale.value === 'zh' ? '请选择首次上门时间' : 'Choose the first visit time',
         imageUrls: JSON.stringify(selectedPackage.images),
         subtotal: String(selectedPackage.saleAmount),
+        ...(selectedPackage.saleAmount === 0 && selectedPackage.originalAmount
+          ? { originalSubtotal: String(selectedPackage.originalAmount) } : {}),
         tax: String(summaryVat.value),
         total: String(summaryTotal.value),
       },
@@ -925,6 +937,8 @@ const openCheckout = async () => {
         specSummary: locale.value.startsWith('ar') ? 'احجز زيارتك الأولى عند الدفع' : locale.value === 'zh' ? '下单时预约首次服务' : 'Book your first visit at checkout',
         imageUrls: JSON.stringify(selectedPackage.images),
         subtotal: String(selectedPackage.saleAmount),
+        ...(selectedPackage.saleAmount === 0 && selectedPackage.originalAmount
+          ? { originalSubtotal: String(selectedPackage.originalAmount) } : {}),
         tax: String(summaryVat.value),
         total: String(summaryTotal.value),
       },
@@ -1050,6 +1064,7 @@ onBeforeUnmount(() => {
 
 .package-shared-applied { display: block; margin-top: 6px; color: var(--hourx-client-muted); font-size: 11px; line-height: 1.5; }
 .booking-card__scroll > .package-shared-specs { margin: 8px 16px; }
+.booking-card__scroll > .package-how { margin: 14px 16px 0; }
 
 .booking-side .booking-card__hero { padding: 20px 20px 12px; }
 .booking-side .booking-card__hero h1 { margin-top: 0.5rem; }

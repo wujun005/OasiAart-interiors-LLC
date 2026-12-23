@@ -32,6 +32,11 @@ export function quoteModes() {
   return http.get('/api/productSpu/quoteModes');
 }
 
+// 报价类型枚举 /api/productSpu/quoteTypes
+export function quoteTypes() {
+  return http.get('/api/productSpu/quoteTypes');
+}
+
 // 启动 /api/productSpu/enable/{id}
 export function enable(id) {
     return http.post(`/api/productSpu/enable/${id}`);

@@ -25,7 +25,7 @@ const loadModule = (path) => {
   runInNewContext(transpile(read(path)), { exports })
   return exports
 }
-const modules = Object.fromEntries(['supplierReviewState', 'supplierPortal', 'supplierQueue', 'supplierServiceCatalog', 'documentPreview', 'i18n'].map(name => [
+const modules = Object.fromEntries(['supplierReviewState', 'supplierPortal', 'supplierQueue', 'supplierServiceCatalog', 'documentPreview', 'i18n', 'productQuoteType'].map(name => [
   `@/modules/admin/utils/${name}`, loadModule(`src/modules/admin/utils/${name}.ts`),
 ]))
 const messages = Object.fromEntries(['en', 'zh'].map(language => [
@@ -126,6 +126,12 @@ async function harness(t, quote = hourly, query = { id: '10' }, extras = {}) {
       if (name === '@/modules/admin/components/SupplierDocumentPreview.vue') return {}
       if (name === '@/modules/admin/api/spu') return {
         listBySpu: async () => ({ data: { specTypes: extras.specTypes || [], skus: extras.catalogSkus || [], attaches: extras.attaches || [] } }),
+        detial: async (id) => ({
+          data: {
+            spu: { id, quoteType: extras.quoteType ?? 3 },
+            quoteTypeI18n: extras.quoteTypeI18n || { en: 'Quote SKU only', zh: '只对SKU报价' },
+          },
+        }),
         listSpuAttachCatalog: async () => [],
         page: async (payload) => {
           calls.productPages.push(clone(payload))
@@ -351,6 +357,8 @@ test('a quantity quote is reviewed as one price and a fixed quote adopts the ser
   }
   const { state, locale, translate } = await harness(t, quantity)
   await state.openSkus(service)
+  assert.equal(state.skuQuoteType, 3)
+  assert.equal(state.quoteTypeText, 'Quote SKU only')
   assert.equal(state.skuQuoteMode, 4)
   assert.equal(state.quantityQuote, true)
   assert.equal(state.hourlyQuoteReview, true)

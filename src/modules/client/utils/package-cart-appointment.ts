@@ -56,6 +56,8 @@ export const cartPackageBookingRoute = (item: CartItem, title: string, spec: str
       titleI18n: JSON.stringify(item.titleI18n),
       imageUrls: JSON.stringify(item.image ? [item.image] : []),
       subtotal: item.unitPrice.toFixed(2),
+      ...(item.free && item.originalPrice ? { originalSubtotal: item.originalPrice.toFixed(2) } : {}),
+      ...(item.free && item.originalPriceWithTax ? { originalTotal: item.originalPriceWithTax.toFixed(2) } : {}),
       tax: (item.priceWithTax - item.unitPrice).toFixed(2),
       total: item.priceWithTax.toFixed(2),
     },

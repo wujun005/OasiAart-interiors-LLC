@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory, RouteRecordRaw } from 'vue-router';
 import { clearStoredAuthState, getStoredAuthSnapshot } from '@/utils/auth-state';
 import { trackPageView } from '@/modules/client/utils/metaPixel';
+import { preparePaymentReturn } from '@/modules/client/utils/payment-return';
 
 const routes: RouteRecordRaw[] = [
   {
@@ -106,6 +107,7 @@ const routes: RouteRecordRaw[] = [
   },
 ];
 
+preparePaymentReturn(true);
 const router = createRouter({
   history: createWebHashHistory('/h5/'),
   routes,

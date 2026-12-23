@@ -48,14 +48,15 @@
         <section class="h5-detail-card h5-detail-card--summary">
           <div class="h5-detail-card__title-row">
             <h1>{{ view.title }}</h1>
-            <strong v-if="view.saleAmount !== null">{{ formatAed(view.saleAmount) }}</strong>
+            <strong v-if="view.saleAmount === 0"><ZeroPrice :original="view.originalAmount" stack /></strong>
+            <strong v-else-if="view.saleAmount !== null">{{ formatAed(view.saleAmount) }}</strong>
           </div>
           <p v-if="view.visitCount || view.validityDays" class="h5-package-per-visit">
             <template v-if="view.visitCount">{{ t('client.home.packages.cardVisits', view.visitCount) }}</template>
             <template v-if="view.visitCount && view.validityDays">, </template>
             <template v-if="view.validityDays">{{ t('client.home.packages.validDays', { days: view.validityDays }) }}</template>
           </p>
-          <div class="h5-package-price-meta">
+          <div v-if="view.saleAmount !== 0" class="h5-package-price-meta">
             <span>{{ t(view.campaign ? 'client.home.packages.campaignPrice' : 'client.home.packages.dealPrice') }}</span>
             <del v-if="view.original">
               {{ t('client.home.packages.detailOriginalPrice') }} AED {{ view.original }}
@@ -66,7 +67,7 @@
             <span v-if="view.campaign.name">{{ view.campaign.name }}</span>
             <strong>{{ t('client.home.packages.campaignSavings', { price: formatAed(view.campaign.savings) }) }}</strong>
           </p>
-          <p v-if="view.saleAmount !== null && view.visitCount > 1" class="h5-package-per-visit">
+          <p v-if="view.saleAmount !== null && view.saleAmount > 0 && view.visitCount > 1" class="h5-package-per-visit">
             {{ t('h5.productDetail.perVisit', { price: formatAed(view.saleAmount / view.visitCount) }) }}
           </p>
           <div v-if="!priceReady" class="package-price-status" :class="{ 'is-error': !!priceError }" :aria-busy="priceLoading" role="status">
@@ -74,6 +75,8 @@
             <button v-if="priceError" type="button" @click="emit('retry-price')">{{ t('client.home.packages.retryPrice') }}</button>
           </div>
         </section>
+
+        <PackageHowItWorks :days="view.validityDays" />
 
         <section
           v-if="view.hasSharedSpecs || configurableItems.length"
@@ -140,7 +143,7 @@
           <div class="h5-detail-card__heading">
             <h3>{{ t('h5.productDetail.packageOrderSummary') }}</h3>
           </div>
-          <p class="h5-package-booking-note">{{ t('client.home.packages.visitLater') }}</p>
+          <p class="h5-package-booking-note">{{ t(view.saleAmount === 0 ? 'client.home.packages.freeVisitGuide' : 'client.home.packages.visitLater') }}</p>
           <dl v-if="priceReady" class="h5-package-price-breakdown">
             <template v-if="view.campaign">
               <div>
@@ -162,7 +165,8 @@
             </div>
             <div class="h5-package-price-breakdown__total">
               <dt>{{ t('client.productDetail.booking.total') }}</dt>
-              <dd>{{ formatAed(summaryTotal) }}</dd>
+              <dd v-if="summaryTotal === 0"><ZeroPrice /></dd>
+              <dd v-else>{{ formatAed(summaryTotal) }}</dd>
             </div>
           </dl>
         </section>
@@ -207,7 +211,8 @@
           <div>
             <span v-if="selectionSummary" class="h5-detail-selection" :title="selectionSummary">{{ selectionSummary }}</span>
             <span>{{ t('client.productDetail.booking.total') }}</span>
-            <strong>{{ priceLoading ? t('client.home.packages.priceLoading') : formatAed(summaryTotal) }}</strong>
+            <strong v-if="!priceLoading && summaryTotal === 0"><ZeroPrice /></strong>
+            <strong v-else>{{ priceLoading ? t('client.home.packages.priceLoading') : formatAed(summaryTotal) }}</strong>
           </div>
         </div>
         <div class="h5-detail-bottom__actions">
@@ -250,6 +255,7 @@ export interface PackageDetailView {
   aboutHtml: string
   noticeHtml: string
   saleAmount: number | null
+  originalAmount: number | null
   original: string
   perVisit: string
   save: string
@@ -281,11 +287,13 @@ export interface PackageDetailView {
 </script>
 
 <script setup lang="ts">
+import ZeroPrice from '@/modules/client/components/ZeroPrice.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon as VanIcon } from 'vant'
 import PackageContentPreview from '@/modules/client/components/PackageContentPreview.vue'
 import PackageSharedSpecs from '@/modules/client/components/PackageSharedSpecs.vue'
+import PackageHowItWorks from '@/modules/client/components/PackageHowItWorks.vue'
 import DetailContentTabs from './DetailContentTabs.vue'
 import DetailGallery from './DetailGallery.vue'
 const props = defineProps<{
@@ -378,6 +386,10 @@ watch([bookingSection, () => props.resumeOptions], ([section, mode]) => {
 
 .h5-package-detail-page .h5-detail-main {
   max-width: 48rem;
+}
+
+.h5-package-detail-page :deep(.package-how) {
+  margin-top: 0.75rem;
 }
 
 .h5-package-per-visit {

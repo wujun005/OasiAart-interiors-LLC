@@ -142,7 +142,7 @@ watch([() => route.path, categoryKey], async ([path, category], _, onCleanup) =>
     hide();
   });
 
-  if (/login|register/.test(path)) return;
+  if (/login|register/.test(path) || path === '/orders/success') return;
   const nextHome = await loadWebsitePromotion(promotionPage(path, category));
   if (!active) return;
   home.value = nextHome;

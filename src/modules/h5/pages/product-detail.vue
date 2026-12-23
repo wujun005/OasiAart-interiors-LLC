@@ -30,7 +30,10 @@
       <section class="h5-detail-card h5-detail-card--summary">
         <div class="h5-detail-card__title-row">
           <h1>{{ displayTitle }}</h1>
-          <div v-if="displayStartingPrice !== null" class="h5-detail-card__price">
+          <div v-if="freeQuote" class="h5-detail-card__price">
+            <strong><ZeroPrice :original="skuPrice?.originalPrice" stack /></strong>
+          </div>
+          <div v-else-if="displayStartingPrice !== null" class="h5-detail-card__price">
             <s v-if="startingPriceStrike !== null">{{ formatAed(startingPriceStrike) }}</s>
             <strong>{{ t('h5.productDetail.fromPrice', { price: formatAed(displayStartingPrice) }) }}</strong>
           </div>
@@ -183,15 +186,9 @@
             class="h5-detail-html"
             v-html="serviceContentHtml"
           />
-          <p v-else-if="!includedPriceLines.length" class="h5-detail-card__empty">
+          <p v-else class="h5-detail-card__empty">
             {{ t("client.productDetail.emptyDesc") }}
           </p>
-          <dl v-if="includedPriceLines.length" class="h5-detail-included-prices">
-            <div v-for="line in includedPriceLines" :key="line.key">
-              <dt><small>{{ line.type }}</small>{{ line.name }}</dt>
-              <dd>{{ line.price }}</dd>
-            </div>
-          </dl>
         </template>
         <template #notice>
           <div
@@ -294,10 +291,12 @@
             <strong v-else-if="quoteFailed || (skuAvailabilityReady && !skuOffered)">
               {{ displayStartingPrice === null ? t("client.serviceList.card.priceConsult") : "—" }}
             </strong>
+            <strong v-else-if="freeQuote"><ZeroPrice :original="skuPrice?.totalOriginalPriceWithTax" /></strong>
             <strong v-else :aria-label="detailPrice.amount === null ? undefined : `${t(detailPrice.label)} ${formatAed(detailPrice.amount)}`">
               {{ detailPrice.amount === null ? (productDetail ? t("client.serviceList.card.priceConsult") : "—") : formatAed(detailPrice.amount) }}
             </strong>
-            <small v-if="!skuQuoteLoading && !quoteFailed && (detailPrice.hint || savedAmount !== null)">
+            <small v-if="freeQuote">{{ t('client.orderConfirm.summary.noPayment') }}</small>
+            <small v-else-if="!skuQuoteLoading && !quoteFailed && (detailPrice.hint || savedAmount !== null)">
               {{ detailPrice.hint }}<b v-if="savedAmount !== null">{{ detailPrice.hint ? " · " : "" }}{{ t("client.home.packages.save", { price: savedAmount.toFixed(2) }) }}</b>
             </small>
           </div>
@@ -327,7 +326,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import ZeroPrice from "@/modules/client/components/ZeroPrice.vue"
+import { computed, onMounted, onScopeDispose, ref, watch } from "vue"
 import { bizTagLabels } from "@/modules/client/utils/biz-tag"
 import { attachShownAt } from "@/modules/client/utils/order-addons"
 import { trackViewContent } from "@/modules/client/utils/metaPixel"
@@ -445,6 +445,7 @@ type ProductSkuRecord = {
   totalPrice?: number | string
   totalOriginalPriceWithTax?: number | string
   totalPriceWithTax?: number | string
+  payableWithTax?: number | string
   attachTotalPrice?: number | string
   attachTotalPriceWithTax?: number | string
   totalTaxPrice?: number | string
@@ -644,12 +645,12 @@ const resolveNumber = (value: unknown): number => {
 }
 
 const resolveOptionalNumber = (value: unknown): number | null => {
-  if (value === undefined || value === null || value === "") return null
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null
   const numeric = Number(value)
   if (!Number.isFinite(numeric)) {
     return null
   }
-  return numeric >= 0 ? numeric : 0
+  return numeric >= 0 ? numeric : null
 }
 
 const normalizeIdForApi = (value: string): number | string => {
@@ -897,21 +898,6 @@ const bookingOptionLabel = (option: BookingSpecOption) => (
   option.price === null ? option.label : `${option.label} · +${formatAed(option.price)}`
 )
 
-const includedPriceLines = computed(() => [
-  ...bookingSpecGroups.value.filter((group) => group.priced).flatMap((group) => group.options.map((option) => ({
-    key: `spec-${group.typeId}-${option.id}`,
-    type: t('client.productDetail.pricedAddon'),
-    name: [group.label, option.label].filter(Boolean).join(' / '),
-    price: option.price === null ? '—' : `+${formatAed(option.price)}`,
-  }))),
-  ...bookingAttachGroups.value.flatMap((group) => group.options.map((option) => ({
-    key: `attach-${group.typeId}-${option.id}`,
-    type: t('client.productDetail.regularAddon'),
-    name: [group.label, option.label].filter(Boolean).join(' / '),
-    price: attachOptionPriceMap.value[option.id] === undefined ? '—' : [formatAed(option.price), option.unit].filter(Boolean).join(' / '),
-  }))),
-])
-
 const selectedSpecValueIds = computed(() =>
   bookingSpecGroups.value
     .map((group) => selectedSpecValues.value[group.typeId])
@@ -971,6 +957,8 @@ const skuPrice = computed(() =>
   quotedSku.value?.signature === skuRequestSignature.value ? quotedSku.value.price : null,
 )
 const taxInclusiveQuote = computed(() => {
+  const payable = resolveOptionalNumber(skuPrice.value?.payableWithTax)
+  if (payable !== null) return payable
   const total = resolveOptionalNumber(skuPrice.value?.totalPriceWithTax)
   if (total !== null) return total
   const subtotal = resolveOptionalNumber(skuPrice.value?.totalPrice)
@@ -997,7 +985,7 @@ const selectedAttachLines = computed(() => {
     group.options.flatMap((option) => {
       const quantity = Math.max(0, Number(attachQuantities.value[option.id] || 0))
       if (!quantity) return []
-      const unitPrice = Number(option.price) || 0
+      const unitPrice = taxInclusiveQuote.value === 0 ? 0 : Number(option.price) || 0
       return [{
         id: option.id,
         label: option.label,
@@ -1051,6 +1039,7 @@ const vatPrice = computed(() => {
 })
 
 const totalPrice = computed(() => taxInclusiveQuote.value ?? subtotalPrice.value)
+const freeQuote = computed(() => taxInclusiveQuote.value === 0 && subtotalPrice.value === 0)
 
 const displayStartingPrice = computed(() =>
   resolveOptionalNumber(productDetail.value?.minPrice ?? productDetail.value?.price)
@@ -1316,6 +1305,29 @@ watch(
   { immediate: true },
 )
 
+const skuQuoteSession = () => {
+  const auth = getStoredAuthSnapshot()
+  return auth.isLoggedIn ? String(auth.token || auth.userInfo?.userId || "") : ""
+}
+let activeSkuSession = skuQuoteSession()
+const refreshSkuForSession = () => {
+  const next = skuQuoteSession()
+  if (next === activeSkuSession) return
+  activeSkuSession = next
+  const payload = skuRequestPayload.value
+  if (payload) void loadSkuPrice(payload)
+}
+onMounted(() => {
+  if (typeof window === "undefined") return
+  window.addEventListener("storage", refreshSkuForSession)
+  window.addEventListener("focus", refreshSkuForSession)
+})
+onScopeDispose(() => {
+  if (typeof window === "undefined") return
+  window.removeEventListener("storage", refreshSkuForSession)
+  window.removeEventListener("focus", refreshSkuForSession)
+})
+
 watch(
   () => locale.value,
   () => {
@@ -1427,6 +1439,10 @@ const bookingDetailsForCheckout = () => ({
   specValueNameI18n: JSON.stringify(productDetail.value?.specValueNameI18n || {}),
   ...attachCheckoutQuery(),
   subtotal: subtotalPrice.value.toFixed(2),
+  ...(freeQuote.value && skuPrice.value?.totalOriginalPrice
+    ? { originalSubtotal: String(skuPrice.value.totalOriginalPrice) } : {}),
+  ...(freeQuote.value && skuPrice.value?.totalOriginalPriceWithTax
+    ? { originalTotal: String(skuPrice.value.totalOriginalPriceWithTax) } : {}),
 })
 
 const startBooking = async (mode: BookingMode) => {

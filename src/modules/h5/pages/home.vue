@@ -118,6 +118,7 @@
 
     <main class="h5-home-main">
       <HomeHero compact @select="selectHomeBanner" />
+      <HomeAppDownload ref="downloads" />
 
       <section id="services" class="h5-section">
         <header class="h5-home-intro">
@@ -355,6 +356,7 @@ import { useAuth } from "@/modules/h5/composables/useAuth"
 import { normalizeClientLocale, pickContentText, setClientLocale, type ClientLocale } from "@/modules/client/locales"
 import { useCart } from "@/modules/client/composables/useCart"
 import HomeBookingGuide from "@/modules/client/components/HomeBookingGuide.vue"
+import HomeAppDownload from "@/modules/client/components/HomeAppDownload.vue"
 import HomeHero from "@/modules/client/components/HomeHero.vue"
 import WebsitePromotions from "@/modules/client/components/WebsitePromotions.vue"
 import PackageShowcase from "@/modules/client/components/PackageShowcase.vue"
@@ -569,12 +571,14 @@ const openServiceList = (item: ServiceTile) => {
   })
 }
 
+const downloads = ref<InstanceType<typeof HomeAppDownload> | null>(null)
 const selectHomeBanner = (topic: 'cleaning' | 'ac' | 'app') => {
+  if (topic === 'app') return downloads.value?.showStores()
   const categoryName = {
     cleaning: /home cleaning|daily cleaning|日常清洁|家庭清洁|居家清洁/,
     ac: /\bac\b|air conditioning|空调/i,
   }
-  const category = topic === 'app' ? undefined : mobileServiceTiles.value.find(item => {
+  const category = mobileServiceTiles.value.find(item => {
     const names = [item.title, ...Object.values(item.source.nameI18n || {})]
     return names.some(name => categoryName[topic].test(name.toLowerCase()))
   })
@@ -642,6 +646,10 @@ onMounted(() => {
   background: #fff;
   border-bottom: 1px solid #f1f5f9;
   backdrop-filter: blur(12px);
+}
+
+.h5-home-page[data-festival-theme] .h5-topbar {
+  background: var(--festival-header-bg);
 }
 
 .h5-topbar__main {
@@ -868,6 +876,11 @@ onMounted(() => {
   margin: 0 auto;
   background: var(--hourx-client-canvas);
   min-height: calc(100vh - 4rem);
+}
+
+.h5-home-page[data-festival-theme],
+.h5-home-page[data-festival-theme] .h5-home-main {
+  background: var(--festival-ambient-bg), var(--hourx-client-canvas);
 }
 
 .h5-home-main :deep(.website-promos__grid button) {
@@ -1363,7 +1376,7 @@ onMounted(() => {
   max-width: 26.875rem;
   margin-inline: auto;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border-top: 1px solid #e5e7eb;
   background: rgba(255, 255, 255, 0.98);
   box-shadow: 0 -10px 30px rgba(15, 23, 42, 0.08);

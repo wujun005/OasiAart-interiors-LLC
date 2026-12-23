@@ -1,6 +1,7 @@
 <template>
   <div id="home" class="home-page">
     <HomeHero @select="selectHomeBanner" />
+    <HomeAppDownload ref="downloads" />
 
     <button
       class="contact-card"
@@ -114,6 +115,7 @@ import { useI18n } from "vue-i18n"
 import { pickContentText } from "@/modules/client/locales/supported"
 import { useRouter } from "vue-router"
 import HomeBookingGuide from "@/modules/client/components/HomeBookingGuide.vue"
+import HomeAppDownload from "@/modules/client/components/HomeAppDownload.vue"
 import HomeHero from "@/modules/client/components/HomeHero.vue"
 import WebsitePromotions from "@/modules/client/components/WebsitePromotions.vue"
 import PackageShowcase from "@/modules/client/components/PackageShowcase.vue"
@@ -252,12 +254,14 @@ const openServiceList = (item: ServiceTile) => {
   })
 }
 
+const downloads = ref<InstanceType<typeof HomeAppDownload> | null>(null)
 const selectHomeBanner = (topic: 'cleaning' | 'ac' | 'app') => {
+  if (topic === 'app') return downloads.value?.showStores()
   const categoryName = {
     cleaning: /home cleaning|daily cleaning|日常清洁|家庭清洁|居家清洁/,
     ac: /\bac\b|air conditioning|空调/i,
   }
-  const category = topic === 'app' ? undefined : serviceTiles.value.find(item => {
+  const category = serviceTiles.value.find(item => {
     const names = [item.title, ...Object.values(item.source?.nameI18n || {})]
     return names.some(name => categoryName[topic].test(name.toLowerCase()))
   })

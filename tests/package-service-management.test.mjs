@@ -98,7 +98,7 @@ const skuCatalog = {
 }
 
 async function harness(t, { packageService, wrapper = false, route: initialRoute = {}, ...overrides } = {}) {
-  const calls = { pages: [], saves: [], details: [], prices: [], skuIds: [], tags: [], messages: [], events: [], replaces: [], catalogs: [], fetches: [], downloads: [], quoteModes: 0 }
+  const calls = { pages: [], saves: [], details: [], prices: [], skuIds: [], tags: [], messages: [], events: [], replaces: [], catalogs: [], fetches: [], downloads: [], quoteModes: 0, quoteTypes: 0 }
   const route = Vue.reactive({
     path: packageService === 1 || wrapper ? "/admin/package/services" : "/admin/products",
     query: {},
@@ -170,6 +170,17 @@ async function harness(t, { packageService, wrapper = false, route: initialRoute
           { code: 1, nameI18n: { zh: "一口价", en: "Fixed price" } },
           { code: 2, nameI18n: { zh: "带材料/不带材料按人小时报价", en: "Hourly rate with/without materials" } },
           { code: 3, nameI18n: { zh: "接口按人小时", en: "API person-hour" } },
+        ],
+      }
+    },
+    quoteTypes: async () => {
+      calls.quoteTypes += 1
+      if (typeof controls.quoteTypes === "function") return controls.quoteTypes()
+      return {
+        data: [
+          { code: 1, nameI18n: { zh: "附加项和SKU都要报价", en: "Quote both SKU and add-ons" } },
+          { code: 2, nameI18n: { zh: "接口只报附加项", en: "API add-ons only" } },
+          { code: 3, nameI18n: { zh: "只对SKU报价", en: "Quote SKU only" } },
         ],
       }
     },
@@ -289,6 +300,7 @@ async function harness(t, { packageService, wrapper = false, route: initialRoute
       }
       if (name === "@/modules/admin/utils/i18n") return i18n
       if (name === "@/modules/admin/utils/productQuote") return realModule("src/modules/admin/utils/productQuote.ts")
+      if (name === "@/modules/admin/utils/productQuoteType") return realModule("src/modules/admin/utils/productQuoteType.ts")
       if (name === "@/modules/admin/utils/skuPriceTable") return pricing
       if (name === "@/modules/admin/utils/bizTagPicker") return { useBizTagPicker: () => tagPicker }
       if (name === "@/modules/client/utils/biz-tag") return { bizTagLabels: () => [] }
@@ -368,6 +380,7 @@ for (const packageService of [0, 1]) {
     state.openCreate()
     assert.equal(state.form.product.isOnSale, packageService === 0)
     assert.equal(state.form.product.quoteMode, 1)
+    assert.equal(state.form.product.quoteType, 1)
     state.form.productI18nList = [{ langCode: "en", name: "New cleaning" }]
     state.form.descI18nList = [{ lang: "en", value: "<p>Description</p>" }]
     state.form.serviceContentI18nList = [{ lang: "en", value: "<p>Cleaning</p>" }]
@@ -382,6 +395,7 @@ for (const packageService of [0, 1]) {
     assert.equal(calls.saves.length, 1)
     assert.equal(calls.saves[0].packageService, packageService)
     assert.equal(calls.saves[0].quoteMode, 1)
+    assert.equal(calls.saves[0].quoteType, packageService === 1 ? undefined : 1)
     assert.equal(calls.saves[0].status, packageService === 1 ? undefined : 1)
     assert.equal(calls.saves[0].id, undefined)
     assert.equal(calls.saves[0].spuName, "New cleaning")
@@ -398,6 +412,7 @@ for (const packageService of [0, 1]) {
     assert.deepEqual(calls.details, [71])
     assert.equal(state.isEdit, true)
     assert.equal(state.form.product.quoteMode, 2)
+    assert.equal(state.form.product.quoteType, 1)
     assert.deepEqual(clone(state.form.specGroups), [
       { specTypeId: 10, specIds: [101, 102] },
       { specTypeId: 11, specIds: [111, 112] },
@@ -411,6 +426,7 @@ for (const packageService of [0, 1]) {
     assert.equal(saved.id, 71)
     assert.equal(saved.packageService, packageService)
     assert.equal(saved.quoteMode, 2)
+    assert.equal(saved.quoteType, packageService === 1 ? undefined : 1)
     assert.equal(saved.status, packageService === 1 ? undefined : 0)
     assert.deepEqual(saved.nameI18n, { en: "Updated cleaning", "zh-CN": "清洁服务" })
     assert.deepEqual(saved.descI18n, { en: "<p>Description</p>" })
@@ -470,6 +486,88 @@ test("service form loads quote modes from the API and keeps the selected code", 
   state.save()
   await flush()
   assert.equal(calls.saves.at(-1).quoteMode, 1)
+})
+
+test("service form loads quote types, saves the selected code, and keeps it editable after quotes", async (t) => {
+  const { state, calls, locale, controls } = await harness(t)
+  assert.equal(calls.quoteTypes, 1)
+  assert.deepEqual(clone(state.quoteTypeOptions.map((item) => item.code)), [1, 2, 3])
+  locale.value = "zh-CN"
+  await flush()
+  assert.equal(state.quoteTypeOptionLabel(state.quoteTypeOptions[1]), "接口只报附加项")
+  locale.value = "en"
+  await flush()
+  assert.equal(state.quoteTypeOptionLabel(state.quoteTypeOptions[1]), "API add-ons only")
+
+  state.openCreate()
+  state.form.product.quoteType = 2
+  state.form.productI18nList = [{ langCode: "en", name: "Add-on cleaning" }]
+  state.form.descI18nList = [{ lang: "en", value: "<p>Description</p>" }]
+  state.form.serviceContentI18nList = [{ lang: "en", value: "<p>Cleaning</p>" }]
+  state.form.bookingNoticeI18nList = [{ lang: "en", value: "<p>Book ahead</p>" }]
+  state.form.specGroups = [{ specTypeId: 10, specIds: [101] }]
+  state.form.addonGroups = [{ categoryId: 20, addonIds: [201] }]
+  state.save()
+  await flush()
+  assert.equal(calls.saves.at(-1).quoteType, 2)
+
+  controls.detail = async (id) => ({
+    data: {
+      spu: { id, packageService: 0, status: 1, currency: "CNY", quoteMode: 1, quoteType: 3 },
+      hasSupplierQuote: true,
+      categoryIds: ["2", "21"],
+      nameI18n: { en: "SKU cleaning" },
+      descI18n: { en: "<p>Description</p>" },
+      serviceContentI18n: { en: "<p>Cleaning</p>" },
+      bookingNoticeI18n: { en: "<p>Book ahead</p>" },
+      imageUrls: [],
+      specBindings: [{ specTypeId: 10, specValueIds: [101] }],
+      attachBindings: [],
+    },
+  })
+  await state.openEdit({ id: 82 })
+  await flush()
+  assert.equal(state.quoteLocked, true)
+  assert.equal(state.form.product.quoteType, 3)
+  state.form.product.quoteType = 2
+  state.save()
+  await flush()
+  assert.equal(calls.saves.at(-1).quoteType, 2)
+  assert.equal(calls.messages.filter((item) => item.type === "error").length, 0)
+})
+
+test("service form keeps fallback quote types when the enum request fails", async (t) => {
+  const { state, calls, locale } = await harness(t, {
+    quoteTypes: async () => {
+      throw new Error("types down")
+    },
+  })
+  assert.equal(calls.quoteTypes, 1)
+  assert.deepEqual(clone(state.quoteTypeOptions.map((item) => item.code)), [1, 2, 3])
+  locale.value = "zh-CN"
+  await flush()
+  assert.equal(state.quoteTypeOptionLabel(state.quoteTypeOptions[1]), "只对附加项报价")
+  assert.deepEqual(calls.messages.at(-1), { type: "error", message: "types down" })
+})
+
+test("service list shows quote type next to quote progress", async (t) => {
+  const { state } = await harness(t, {
+    page: async () => pageResult([{
+      spu: { id: 9, status: 1, currency: "AED", quoteMode: 1, quoteType: 2 },
+      quoteModeI18n: { en: "Fixed price", zh: "一口价" },
+      quoteTypeI18n: { en: "Quote add-ons only", zh: "只对附加项报价" },
+      nameI18n: { en: "Cleaning" },
+      quotedSupplierCount: 1,
+      fullyApprovedSupplierCount: 0,
+      reviewingSupplierCount: 1,
+      pendingQuoteSupplierCount: 0,
+      specBindings: [],
+      imageUrls: [],
+    }]),
+  })
+  await flush()
+  assert.equal(state.products[0].quoteType, 2)
+  assert.equal(state.products[0].quoteTypeLabel, "Quote add-ons only")
 })
 
 test("service form keeps fallback quote modes when the enum request fails", async (t) => {

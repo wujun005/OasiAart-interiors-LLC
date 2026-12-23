@@ -2,10 +2,10 @@
   <section class="booking-policy-details" :class="{ 'is-compact': compact }">
     <header v-if="showIntro" class="booking-policy-details__intro">
       <h3>{{ copy.title }}</h3>
-      <p>{{ copy.subtitle }}</p>
+      <p v-if="!freeBooking">{{ copy.subtitle }}</p>
     </header>
 
-    <div v-if="includesPackage && !packageVisit" class="booking-policy-details__split">
+    <div v-if="!freeBooking && includesPackage && !packageVisit" class="booking-policy-details__split">
       <div class="booking-policy-detail-rule">
         <svg class="booking-policy-detail-rule__icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 8h16v11H4zM8 8V6a4 4 0 0 1 8 0v2" />
@@ -18,7 +18,7 @@
       <p>{{ copy.mixedServiceScope }}</p>
     </div>
 
-    <div v-if="!packageVisit" class="booking-policy-details__rules">
+    <div v-if="!freeBooking && !packageVisit" class="booking-policy-details__rules">
       <div v-for="rule in rules" :key="rule.key" class="booking-policy-detail-rule">
         <svg class="booking-policy-detail-rule__icon" viewBox="0 0 24 24" aria-hidden="true">
           <template v-if="rule.icon === 'clock'">
@@ -48,13 +48,18 @@
       </div>
     </div>
 
-    <div class="booking-policy-details__notice">
+    <div class="booking-policy-details__notice" :class="{ 'is-free': freeBooking }">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="8.5" />
         <path d="M12 11v5M12 8h.01" />
       </svg>
       <div>
-        <template v-if="packageVisit">
+        <template v-if="freeBooking">
+          <p v-if="!packageVisit">{{ freePolicy.serviceChanges }}</p>
+          <p v-if="packageVisit || includesPackage">{{ freePolicy.packageForfeit }}</p>
+          <p>{{ copy.noticeReschedule }}</p>
+        </template>
+        <template v-else-if="packageVisit">
           <p>{{ copy.packageGuide }}</p>
           <p>{{ copy.packageForfeit }}</p>
         </template>
@@ -71,9 +76,12 @@
         <span class="booking-policy-details__checkbox" aria-hidden="true">
           <svg viewBox="0 0 16 16"><path d="m3 8 3 3 7-7" /></svg>
         </span>
-        <span>{{ packageVisit ? copy.packageAgree : includesPackage ? copy.mixedAgree : copy.agreementLead }}</span>
+        <span v-if="freeBooking">{{ copy.agreementLead }}</span>
+        <span v-else>{{ packageVisit ? copy.packageAgree : includesPackage ? copy.mixedAgree : copy.agreementLead }}</span>
       </label>
-      <button v-if="!packageVisit" type="button" @click="$emit('read-policy')">{{ copy.policyName }}</button>
+      <button v-if="freeBooking || !packageVisit" type="button" @click="$emit('read-policy')">
+        {{ freeBooking ? freePolicy.name : copy.policyName }}
+      </button>
     </div>
   </section>
 </template>
@@ -84,11 +92,13 @@ import { useI18n } from 'vue-i18n';
 
 withDefaults(defineProps<{
   agreed: boolean;
+  freeBooking?: boolean;
   compact?: boolean;
   showIntro?: boolean;
   packageVisit?: boolean;
   includesPackage?: boolean;
 }>(), {
+  freeBooking: false,
   compact: false,
   showIntro: false,
   packageVisit: false,
@@ -103,6 +113,20 @@ const emit = defineEmits<{
 const { locale } = useI18n({ useScope: 'global' });
 const isZh = computed(() => String(locale.value).startsWith('zh'));
 const isAr = computed(() => String(locale.value).startsWith('ar'));
+
+const freePolicy = computed(() => isAr.value ? {
+  serviceChanges: 'راجع تفاصيل الحجز لمعرفة خيارات الإلغاء وتغيير الموعد. لا يمكن إلغاء الخدمة أو تغيير موعدها بعد بدئها.',
+  packageForfeit: 'إذا ألغيت زيارة من الباقة، تُحتسب مستخدمة ولا يمكنك حجزها مجدداً. لا تتأثر الزيارات الأخرى.',
+  name: 'سياسة الإلغاء وإعادة الجدولة',
+} : isZh.value ? {
+  serviceChanges: '可在预约详情中查看取消和改期选项。服务开始后无法取消或改期。',
+  packageForfeit: '取消套餐上门后，该次服务视为已使用，不能重新预约。其他次数不受影响。',
+  name: '取消与改期政策',
+} : {
+  serviceChanges: 'Check your booking for cancellation and rescheduling options. Once the service starts, you can no longer cancel or reschedule.',
+  packageForfeit: 'A cancelled package visit counts as used and cannot be booked again. Your other visits are unaffected.',
+  name: 'cancellation and rescheduling policy',
+});
 
 const copy = computed(() => isAr.value ? {
   title: 'قبل التأكيد',
@@ -249,6 +273,7 @@ const updateAgreement = (event: Event) => {
 .booking-policy-details__notice > svg { width: 18px; height: 18px; flex: 0 0 auto; margin-top: 1px; fill: none; stroke: #777771; stroke-linecap: round; stroke-width: 1.7; }
 .booking-policy-details__notice p { margin: 0; font-size: 13px; line-height: 1.45; }
 .booking-policy-details__notice p + p { margin-top: 6px; }
+.booking-policy-details__notice.is-free + .booking-policy-details__agreement { margin-top: 12px; }
 .booking-policy-details__agreement { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px; margin-bottom: 17px; color: #3d3d3b; font-size: 13px; line-height: 22px; }
 .booking-policy-details__agreement label { display: inline-flex; align-items: flex-start; gap: 9px; cursor: pointer; }
 .booking-policy-details__agreement input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }

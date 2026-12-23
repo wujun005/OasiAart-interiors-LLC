@@ -28,6 +28,7 @@
       </div>
 
       <template v-else-if="view === 'reschedule'">
+        <p v-if="guidance" class="h5-booking-sheet__guidance">{{ guidance }}</p>
         <div ref="dateTrack" class="h5-booking-sheet__dates" role="group" :aria-label="copy.date">
           <button
             v-for="day in dateChips"
@@ -82,6 +83,7 @@ const props = withDefaults(defineProps<{
   view: "manage" | "reschedule" | null
   locale: string
   visitLabel?: string
+  guidance?: string
   date?: string
   minimumDate: string
   maximumDate?: string
@@ -173,6 +175,12 @@ const setOtherDate = (event: Event) => {
   overflow-wrap: anywhere;
 }
 .h5-booking-sheet__content button { font-family: inherit; }
+.h5-booking-sheet__guidance {
+  margin: 0 0 0.875rem;
+  color: #475569;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
 .h5-booking-sheet__close {
   display: grid;
   place-items: center;

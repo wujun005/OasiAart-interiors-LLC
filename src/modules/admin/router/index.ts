@@ -86,6 +86,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/modules/admin/pages/marketing/banners/index.vue'),
       },
       {
+        path: 'marketing/festival-themes',
+        name: 'admin-marketing-festival-themes',
+        component: () => import('@/modules/admin/pages/marketing/festival-themes/index.vue'),
+      },
+      {
         path: 'marketing/promotions',
         name: 'admin-marketing-promotions',
         component: () => import('@/modules/admin/pages/marketing/promotions/index.vue'),

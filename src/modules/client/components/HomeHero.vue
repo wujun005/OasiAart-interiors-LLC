@@ -76,6 +76,12 @@
         />
       </div>
     </div>
+    <HomeFestivalOverlay
+      :host="carousel"
+      :compact="compact"
+      :has-controls="banners.length > 1 || !compact"
+      :image-only="active.imageOnly"
+    />
   </section>
 </template>
 
@@ -84,6 +90,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import CompactHomeBanner from './CompactHomeBanner.vue'
+import HomeFestivalOverlay from './HomeFestivalOverlay.vue'
 import cleaningImage from '@/assets/images/client/home-hero-cleaning.webp'
 import acImage from '@/assets/images/client/home-hero-ac.webp'
 import appImage from '@/assets/images/client/home-hero-app.webp'
@@ -264,6 +271,7 @@ onUnmounted(() => {
 <style scoped>
 .home-hero {
   --hero-navy: #091a30;
+  --hero-fade-angle: 90deg;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -271,6 +279,8 @@ onUnmounted(() => {
   color: #fff;
   touch-action: pan-y;
 }
+
+.home-hero:dir(rtl) { --hero-fade-angle: 270deg; }
 
 .home-hero__media {
   position: absolute;
@@ -299,7 +309,7 @@ onUnmounted(() => {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, var(--hero-navy), rgb(9 26 48 / 72%) 13%, rgb(9 26 48 / 13%) 37%, transparent 53%);
+  background: linear-gradient(var(--hero-fade-angle), var(--hero-navy), rgb(9 26 48 / 72%) 13%, rgb(9 26 48 / 13%) 37%, transparent 53%);
 }
 
 

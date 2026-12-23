@@ -27,17 +27,18 @@
           :placeholder="t('client.orderConfirm.summary.promoPlaceholder')"
           :disabled="loading"
           :aria-invalid="error ? true : undefined"
+          :aria-describedby="error ? errorId : undefined"
           @input="onInput"
         />
         <button type="submit" :disabled="loading || !modelValue.trim()">
           {{ loading ? t('client.profile.actions.submitting') : t('client.orderConfirm.summary.promoApply') }}
         </button>
       </label>
+      <p v-if="error" :id="errorId" class="pay-promo__error" role="alert">{{ error }}</p>
+      <p v-else-if="notice" class="pay-promo__notice">{{ notice }}</p>
       <button class="pay-promo__dismiss" type="button" :disabled="loading" @click="close">
         {{ t('client.orderConfirm.summary.promoCancel') }}
       </button>
-      <p v-if="error" class="pay-promo__error" role="alert">{{ error }}</p>
-      <p v-else-if="notice" class="pay-promo__notice">{{ notice }}</p>
     </form>
 
     <div v-else class="pay-promo__closed">
@@ -70,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
@@ -90,13 +91,15 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n({ useScope: 'global' })
+const errorId = useId()
 const open = ref(false)
 const inputRef = ref<HTMLInputElement>()
 const entryButton = ref<HTMLButtonElement>()
 
-watch(() => props.appliedCode, (code) => {
+watch([() => props.appliedCode, () => props.error], ([code, error]) => {
   if (code) open.value = false
-})
+  else if (error) open.value = true
+}, { immediate: true })
 
 const formatAed = (value: number) => `AED ${Number(value || 0).toFixed(2)}`
 
@@ -261,6 +264,11 @@ const submit = () => {
 
 .pay-promo__error {
   color: #b42318;
+  overflow-wrap: anywhere;
+}
+
+.pay-promo__field:has(input[aria-invalid="true"]) {
+  border-color: #b42318;
 }
 
 .pay-promo__notice {

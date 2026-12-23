@@ -232,7 +232,14 @@ async function harness(t, section = 'pricing', mobile = false) {
       if (name === '@/modules/admin/api/supplierWorkbench') return api
       if (name === '@/modules/admin/api/spu') return {
         listBySpu: async () => calls.catalogDetail || { skus: [] },
+        detial: async (id) => ({
+          data: {
+            spu: { id, quoteType: 2 },
+            quoteTypeI18n: { en: 'Quote add-ons only', zh: '只对附加项报价' },
+          },
+        }),
       }
+      if (name === '@/modules/admin/utils/productQuoteType') return loadModule('src/modules/admin/utils/productQuoteType.ts')
       if (name === '@/modules/admin/stores/session') return { useAdminSessionStore: () => session }
       if (name === '@/modules/admin/utils/features') return { supplierOperationsApiEnabled: true }
       if (name === '@/modules/admin/utils/supplierPortal') return portal
@@ -817,6 +824,8 @@ test('addon-only quotes keep SKUs enabled and submit a null specification price'
     skus: [],
   }]
   await state.openServiceQuote({ spuId: 501, name: 'Curtain Cleaning', category: 'Home' })
+  assert.equal(state.quoteDialog.quoteType, 2)
+  assert.equal(state.quoteTypeText, 'Quote add-ons only')
   assert.equal(state.quoteDialog.onlyAddonPrice, true)
   assert.equal(state.quoteDialog.attachModuleTitle, 'Curtain extras')
   await readyQuote(context, {

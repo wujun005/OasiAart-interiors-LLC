@@ -834,6 +834,7 @@ const menuLabelKeyByPath: Record<string, string> = {
   '/admin/marketing/coupons': 'admin.layout.coupons',
   '/admin/marketing/campaigns': 'admin.layout.campaigns',
   '/admin/marketing/banners': 'admin.layout.banners',
+  '/admin/marketing/festival-themes': 'admin.layout.festivalThemes',
   '/admin/orders': 'admin.layout.order',
   '/admin/products': 'admin.layout.product',
   '/admin/packages': 'admin.layout.packages',

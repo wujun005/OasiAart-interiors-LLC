@@ -49,7 +49,20 @@
       </aside>
     </div>
     <div v-if="!loading && gate === 'allowed' && groups.length" class="order-addons__mobile-basket" :inert="isCompact && reviewOpen"><div class="order-addons__basket-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 7h12l2 14H4L6 7Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg><span>{{ selectedCount }}</span></div><div><small>{{ t('client.orderAddons.selectedItems', { count: selectedCount }) }}</small><strong>AED {{ totals.withTax.toFixed(2) }}</strong></div><button ref="reviewTrigger" type="button" :disabled="!selectedLines.length || editingLocked" @click="openReview">{{ t('client.orderAddons.reviewBasket') }}</button></div>
-    <StripePaymentModal :visible="stripeVisible" :client-secret="stripeClientSecret" :customer-session-client-secret="stripeCustomerSession" :locale="locale" :subtotal="totals.without" :tax="totals.tax" :total="totals.withTax" @close="handleStripeClose" @paid="handlePaid" @error="handlePayError" />
+    <StripePaymentModal
+      v-if="checkoutDestination"
+      :destination="checkoutDestination"
+      :visible="stripeVisible"
+      :client-secret="stripeClientSecret"
+      :customer-session-client-secret="stripeCustomerSession"
+      :locale="locale"
+      :subtotal="totals.without"
+      :tax="totals.tax"
+      :total="totals.withTax"
+      @close="handleStripeClose"
+      @submitted="openPaymentResult"
+      @error="handlePayError"
+    />
   </main>
 </template>
 
@@ -58,6 +71,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
 import { useRoute, useRouter } from "vue-router"
 import { ElMessage } from "element-plus"
+import { checkoutResult, type CheckoutResultRoute } from "@/modules/client/utils/checkout-result"
 import StripePaymentModal from "@/modules/client/components/StripePaymentModal.vue"
 import {
   createOrderAddonPayment,
@@ -97,7 +111,8 @@ const quantities = ref<Record<string, number>>({})
 const stripeVisible = ref(false)
 const stripeClientSecret = ref("")
 const stripeCustomerSession = ref("")
-const paymentCompleted = ref(false)
+const checkoutDestination = ref<CheckoutResultRoute | null>(null)
+const paymentSubmitted = ref(false)
 const search = ref("")
 const activeGroup = ref("")
 const reviewOpen = ref(false)
@@ -106,9 +121,8 @@ const reviewPanel = ref<HTMLElement | null>(null)
 const reviewTrigger = ref<HTMLButtonElement | null>(null)
 const closeReviewButton = ref<HTMLButtonElement | null>(null)
 const isCompact = computed(() => props.mobile || narrowViewport.value)
-const editingLocked = computed(() => paying.value || stripeVisible.value || paymentCompleted.value)
+const editingLocked = computed(() => paying.value || stripeVisible.value || paymentSubmitted.value)
 let requestSequence = 0
-let paidRedirectTimer: number | null = null
 let mediaQuery: MediaQueryList | null = null
 let previousOverflow: string | null = null
 
@@ -247,10 +261,6 @@ const restoreBodyScroll = () => {
     previousOverflow = null
   }
 }
-const clearPaidRedirect = () => {
-  if (paidRedirectTimer != null) window.clearTimeout(paidRedirectTimer)
-  paidRedirectTimer = null
-}
 watch([reviewOpen, isCompact], ([open, compact]) => {
   if (open && compact && typeof document !== "undefined") {
     if (previousOverflow == null) previousOverflow = document.body.style.overflow
@@ -300,8 +310,8 @@ const goBack = () => {
 
 const load = async () => {
   const ticket = ++requestSequence
-  clearPaidRedirect()
-  paymentCompleted.value = false
+  checkoutDestination.value = null
+  paymentSubmitted.value = false
   loading.value = true
   attachOptions.value = []
   quantities.value = {}
@@ -366,7 +376,14 @@ const startPayment = async () => {
     })
     if (ticket !== requestSequence || String(order.value?.orderId || "").trim() !== orderId) return
     const clientSecret = String(result?.clientSecret || "").trim()
-    if (!clientSecret) throw new Error(t("client.orderAddons.payFailed"))
+    const addonPaymentId = singleOrderKey(result?.addonPaymentId) || ""
+    if (!clientSecret || !/^[1-9]\d*$/.test(addonPaymentId)) throw new Error(t("client.orderAddons.payFailed"))
+    checkoutDestination.value = checkoutResult(props.mobile, {
+      orderId,
+      orderNo: order.value?.orderNo,
+      kind: "addon",
+      addonPaymentId,
+    })
     stripeClientSecret.value = clientSecret
     stripeCustomerSession.value = String(result?.customerSessionClientSecret || "").trim()
     reviewOpen.value = false
@@ -380,8 +397,9 @@ const startPayment = async () => {
 }
 
 const handleStripeClose = () => {
-  if (paymentCompleted.value) return
+  if (paymentSubmitted.value) return
   stripeVisible.value = false
+  checkoutDestination.value = null
   if (isCompact.value && selectedLines.value.length) {
     reviewOpen.value = true
     void nextTick(() => closeReviewButton.value?.focus?.())
@@ -392,30 +410,12 @@ const handlePayError = (message: string) => {
   ElMessage.error(message || t("client.orderAddons.payFailed"))
 }
 
-const handlePaid = async () => {
-  if (paymentCompleted.value || !stripeVisible.value || !order.value) return
-  const ticket = requestSequence
-  const orderId = String(order.value.orderId || "").trim()
-  const orderNo = String(order.value.orderNo || "").trim()
-  paymentCompleted.value = true
+const openPaymentResult = async () => {
+  if (paymentSubmitted.value || !stripeVisible.value || !checkoutDestination.value) return
+  paymentSubmitted.value = true
   stripeVisible.value = false
   reviewOpen.value = false
-  ElMessage.success(t("client.orderAddons.paid"))
-  clearPaidRedirect()
-  paidRedirectTimer = window.setTimeout(() => {
-    paidRedirectTimer = null
-    if (ticket !== requestSequence || !paymentCompleted.value
-      || String(order.value?.orderId || "").trim() !== orderId
-      || String(order.value?.orderNo || "").trim() !== orderNo) return
-    if (orderNo) {
-      void router.replace({
-        name: props.mobile ? "h5-order-detail" : "order-detail",
-        params: { orderNo },
-      })
-      return
-    }
-    void router.replace({ name: props.mobile ? "h5-orders" : "order-list" })
-  }, 900)
+  await router.replace(checkoutDestination.value)
 }
 
 onMounted(() => {
@@ -429,7 +429,7 @@ const updateViewport = () => { narrowViewport.value = mediaQuery?.matches || fal
 watch(() => [route.query.orderId, route.query.orderNo], () => { void load() }, { immediate: true })
 onBeforeUnmount(() => {
   ++requestSequence
-  clearPaidRedirect()
+  checkoutDestination.value = null
   mediaQuery?.removeEventListener("change", updateViewport)
   restoreBodyScroll()
 })

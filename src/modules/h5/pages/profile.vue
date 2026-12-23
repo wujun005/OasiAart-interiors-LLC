@@ -161,7 +161,7 @@
                     <summary>{{ item.question }}</summary>
                     <p>
                       <template v-for="(part, partIndex) in item.answer" :key="partIndex">
-                        <RouterLink v-if="part.to" :to="part.to">{{ part.text }}</RouterLink>
+                        <a v-if="part.to" :href="part.to">{{ part.text }}</a>
                         <a
                           v-else-if="part.href"
                           :href="part.href"

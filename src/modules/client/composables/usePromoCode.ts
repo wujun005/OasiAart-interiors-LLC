@@ -1,5 +1,5 @@
 import { computed, ref, watch } from 'vue'
-import { quoteCoupon, type CouponQuote, type CouponVerifyBody } from '@/modules/client/utils/promo-code'
+import { couponRejectText, promoRequestFailure, quoteCoupon, type CouponQuote, type CouponVerifyBody } from '@/modules/client/utils/promo-code'
 
 export function usePromoCode(signature: () => string) {
   const pendingCoupon = typeof sessionStorage === 'undefined'
@@ -12,27 +12,44 @@ export function usePromoCode(signature: () => string) {
   const quote = ref<CouponQuote | null>(null)
   const signed = ref('')
   const dropped = ref(false)
+  let verification = 0
 
   const active = computed(() => (
     quote.value && signed.value === signature() ? quote.value : null
   ))
 
-  watch(() => signature(), (next) => {
+  watch(code, () => {
+    error.value = ''
+    dropped.value = false
+  }, { flush: 'sync' })
+
+  watch(signature, (next) => {
+    error.value = ''
     if (!quote.value || next === signed.value) return
     quote.value = null
     signed.value = ''
     code.value = ''
-    error.value = ''
     dropped.value = true
   })
 
   const reset = () => {
+    verification++
     code.value = ''
     loading.value = false
     error.value = ''
     quote.value = null
     signed.value = ''
     dropped.value = false
+  }
+
+  const rejectCheckout = (failure: unknown, locale: string) => {
+    if (!active.value || !failure || typeof failure !== 'object'
+      || !('code' in failure) || failure.code !== 'COUPON_UNUSABLE') return false
+    quote.value = null
+    signed.value = ''
+    const message = 'message' in failure && typeof failure.message === 'string' ? failure.message : ''
+    error.value = couponRejectText({ message }, locale)
+    return true
   }
 
   const apply = async (
@@ -56,9 +73,11 @@ export function usePromoCode(signature: () => string) {
       return null
     }
     const requestedSignature = signature()
+    const request = ++verification
     loading.value = true
     try {
       const result = await quoteCoupon({ ...body, couponCode }, locale)
+      if (request !== verification) return null
       if (requestedSignature !== signature()) {
         dropped.value = true
         return null
@@ -74,22 +93,15 @@ export function usePromoCode(signature: () => string) {
       code.value = result.quote.couponCode
       return result.quote
     } catch (caught) {
-      if (requestedSignature !== signature()) return null
+      if (request !== verification || requestedSignature !== signature()) return null
       quote.value = null
       signed.value = ''
-      const message = caught && typeof caught === 'object' && 'message' in caught
-        ? String((caught as { message?: unknown }).message || '')
-        : ''
-      error.value = message || (locale.toLowerCase().startsWith('ar')
-        ? 'لا يمكن استخدام رمز القسيمة'
-        : locale.toLowerCase().startsWith('zh')
-        ? '券码无法使用'
-        : 'This coupon code cannot be used')
+      error.value = promoRequestFailure(caught, locale)
       return null
     } finally {
-      loading.value = false
+      if (request === verification) loading.value = false
     }
   }
 
-  return { code, loading, error, quote, signed, dropped, active, apply, reset }
+  return { code, loading, error, quote, signed, dropped, active, apply, rejectCheckout, reset }
 }

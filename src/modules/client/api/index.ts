@@ -85,6 +85,10 @@ export interface PackageFulfillmentRecord extends FulfillmentProgress {
   remark?: string;
   suppliers?: FulfillmentProgress[];
   scheduleStatus?: number | string;
+  rescheduled?: boolean;
+  rescheduleUsed?: boolean;
+  canReschedule?: boolean;
+  cannotRescheduleReason?: Record<string, string>;
   cancelTime?: string;
 }
 
@@ -166,6 +170,8 @@ export interface OrderPaymentSummary {
 export interface OrderListRecord {
   orderId?: number | string;
   orderAmount?: number | string;
+  originalAmountWithoutTax?: number | string;
+  originalAmountWithTax?: number | string;
   paymentSummary?: OrderPaymentSummary | null;
   coupon?: OrderCouponInfo | null;
   campaign?: OrderCampaignInfo | null;
@@ -362,6 +368,7 @@ export interface ClientCartItemRecord {
   skuCode?: string;
   amountWithoutTax?: number | string;
   amountWithTax?: number | string;
+  originalPriceWithTax?: number | string;
   orderType?: number | string;
   packageId?: number | string;
   nameI18n?: Record<string, string>;
@@ -669,6 +676,7 @@ export type CreatePayResponse = {
   clientSecret?: string;
   customerSessionClientSecret?: string;
   paymentIntentId?: string;
+  paid?: boolean;
 };
 
 export function createPay(payload: CreatePayRequest) {

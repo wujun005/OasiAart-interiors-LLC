@@ -51,7 +51,8 @@
             </div>
             <div>
               <dt>{{ copy.subtotal }}</dt>
-              <dd>{{ subtotalText }}</dd>
+              <dd v-if="freeBooking && !originalTotal && originalSubtotal"><ZeroPrice :original="originalSubtotal" stack /></dd>
+              <dd v-else>{{ subtotalText }}</dd>
             </div>
             <div>
               <dt>{{ copy.vat }}</dt>
@@ -59,11 +60,13 @@
             </div>
             <div class="is-total">
               <dt>{{ copy.total }}</dt>
-              <dd>{{ totalText }}</dd>
+              <dd v-if="freeBooking"><ZeroPrice :original="originalTotal" stack /></dd>
+              <dd v-else>{{ totalText }}</dd>
             </div>
           </dl>
 
           <BookingPolicyDetails
+            :free-booking="freeBooking && context === 'payment'"
             :agreed="agreed"
             :package-visit="packageVisit"
             @update:agreed="$emit('update:agreed', $event)"
@@ -89,7 +92,7 @@
             @click="$emit('continue')"
           >
             <span v-if="submitting" class="booking-policy-card__spinner" />
-            {{ submitting ? copy.processing : copy.continue }}
+            {{ submitting ? copy.processing : freeBooking ? t('client.orderConfirm.summary.confirmBooking') : copy.continue }}
           </button>
         </section>
       </div>
@@ -100,6 +103,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
+import ZeroPrice from "@/modules/client/components/ZeroPrice.vue"
 import BookingPolicyDetails from "@/modules/client/components/booking-policy-details.vue"
 
 const props = withDefaults(
@@ -112,6 +116,9 @@ const props = withDefaults(
     showRefundSummary?: boolean
     handlingFeeText?: string
     refundAmountText?: string
+    freeBooking?: boolean
+    originalTotal?: number | null
+    originalSubtotal?: number | null
     showOrderSummary?: boolean
     orderSummaryItems?: Array<{
       title: string
@@ -144,15 +151,28 @@ const emit = defineEmits<{
   continue: []
 }>()
 
-const { locale } = useI18n({ useScope: "global" })
+const { locale, t } = useI18n({ useScope: "global" })
 const panelRef = ref<HTMLElement | null>(null)
 const titleId = `booking-policy-${Math.random().toString(36).slice(2)}`
 let previousOverflow = ""
 
 const isZh = computed(() => String(locale.value).startsWith("zh"))
 const copy = computed(() =>
-  isZh.value
+  props.freeBooking && String(locale.value).startsWith("ar")
     ? {
+        title: props.packageVisit ? "تغيير موعد الزيارة" : "قبل التأكيد",
+        subtitle: props.packageVisit ? "إذا لم يعد الوقت مناسباً، غيّر موعد هذه الزيارة." : "هذا ما يحدث إذا تغيّرت خططك.",
+        close: "إغلاق",
+        processing: "جارٍ التنفيذ...",
+        handlingFee: "رسوم معالجة الاسترداد",
+        refundAmount: "المبلغ المتوقع استرداده",
+        refundHint: "سيُعاد المبلغ إلى وسيلة الدفع الأصلية. تعتمد مدة المعالجة على جهة إصدار بطاقتك.",
+        subtotal: "المجموع الفرعي",
+        vat: "ضريبة القيمة المضافة (5%)",
+        total: "الإجمالي",
+        continue: props.packageVisit || props.context === "cancellation" ? "الموافقة والمتابعة" : "الموافقة والمتابعة للدفع",
+      }
+    : isZh.value ? {
         title: props.packageVisit ? "改这次上门" : "确认前请知悉",
         subtitle: props.packageVisit
           ? "时间不合适，请直接改期。"

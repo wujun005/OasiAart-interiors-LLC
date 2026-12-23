@@ -15,6 +15,7 @@ import {
   formatOrderSpecs,
 } from '@/modules/client/utils/order-localization';
 import { packageAppointmentTime, replaceCartPackageAppointment } from '@/modules/client/utils/package-cart-appointment';
+import { cartLineAmounts } from '@/modules/client/utils/zero-price';
 
 export type CartLocalizedText = Record<string, string>;
 
@@ -46,6 +47,9 @@ export interface CartItem {
   unitPrice: number;
   /** Catalog price before the package or campaign discount, when it is higher. */
   originalPrice?: number;
+  originalPriceWithTax?: number;
+  /** Only an explicit zero quote is free. Missing prices do not qualify. */
+  free: boolean;
   /** Amount charged for the line item after VAT. */
   priceWithTax: number;
   detailPath?: string;
@@ -130,25 +134,7 @@ const normalizeRecord = (record: ClientCartItemRecord): CartItem => {
     : Object.keys(packageNameI18n).length
       ? packageNameI18n
       : { en: title, zh: title };
-  const salePrice = Number(record.salePrice);
-  const amountWithoutTax = Number(record.amountWithoutTax);
-  const amountWithTax = Number(record.amountWithTax);
-  const unitPrice = roundMoney(
-    Number.isFinite(salePrice) && salePrice > 0
-      ? salePrice
-      : Number.isFinite(amountWithoutTax) && amountWithoutTax > 0
-        ? amountWithoutTax
-        : (Number.isFinite(amountWithTax) ? amountWithTax : 0) / (1 + TAX_RATE),
-  );
-  const priceWithTax = roundMoney(
-    Number.isFinite(amountWithTax) && amountWithTax > 0
-      ? amountWithTax
-      : unitPrice * (1 + TAX_RATE),
-  );
-  const catalogPrice = Number(record.originalPrice);
-  const originalPrice = Number.isFinite(catalogPrice) && catalogPrice > unitPrice + 0.009
-    ? roundMoney(catalogPrice)
-    : undefined;
+  const { unitPrice, priceWithTax, originalPrice, originalPriceWithTax, free } = cartLineAmounts(record, TAX_RATE);
   const packageImage = (record.imageUrls || []).find((url) => String(url || '').trim());
   return {
     id: String(record.cartItemId || ''),
@@ -177,6 +163,8 @@ const normalizeRecord = (record: ClientCartItemRecord): CartItem => {
     packageSelections: Array.isArray(record.packageSelections) ? record.packageSelections : [],
     unitPrice,
     originalPrice,
+    originalPriceWithTax,
+    free,
     priceWithTax,
     detailPath: isPackage && packageId
       ? `/packages/${packageId}`

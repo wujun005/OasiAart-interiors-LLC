@@ -1,4 +1,5 @@
 import { verifyCoupon, type CouponVerifyResult, type PackageSkuSelection } from '@/modules/client/api'
+import { localeText, pickPromotionText } from '@/modules/client/locales/supported'
 
 export interface CouponQuote {
   couponCode: string
@@ -25,25 +26,32 @@ const money = (value: unknown) => {
 export const couponRejectText = (
   result: Pick<CouponVerifyResult, 'message' | 'messageI18n'> | null | undefined,
   locale: string,
-) => {
-  const map = result?.messageI18n
-  if (map) {
-    if (locale.toLowerCase().startsWith('zh')) {
-      return map.zh || map['zh-CN'] || map.en || result?.message || ''
-    }
-    return map.en || map.zh || result?.message || ''
+) => pickPromotionText(result?.messageI18n, locale, result?.message) || localeText(locale, {
+  en: 'This coupon code cannot be used',
+  zh: '券码无法使用',
+  ar: 'لا يمكن استخدام رمز القسيمة',
+})
+
+// Only replace transport errors. Different business reasons share COUPON_UNUSABLE.
+export function promoRequestFailure(error: unknown, locale: string, retryText?: string) {
+  const message = error && typeof error === 'object' && 'message' in error
+    ? pickPromotionText(null, locale, error.message)
+    : ''
+  if (!message || /^(?:request failed|network error|timeout|failed to fetch|unknown request error)/i.test(message)) {
+    return retryText || localeText(locale, {
+      en: 'We couldn’t check your promo code. Please try again.',
+      zh: '暂时无法验证优惠码，请稍后重试。',
+      ar: 'تعذر التحقق من الرمز الترويجي. يرجى المحاولة مرة أخرى.',
+    })
   }
-  return result?.message || ''
+  return message
 }
 
 export async function quoteCoupon(body: CouponVerifyBody, locale: string) {
   const couponCode = String(body.couponCode || '').trim()
   const result = await verifyCoupon({ ...body, couponCode })
   if (!result?.usable) {
-    const fallback = locale.toLowerCase().startsWith('zh')
-      ? '券码无法使用'
-      : 'This coupon code cannot be used'
-    return { quote: null as CouponQuote | null, message: couponRejectText(result, locale) || fallback }
+    return { quote: null as CouponQuote | null, message: couponRejectText(result, locale) }
   }
   return {
     quote: {

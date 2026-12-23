@@ -5,18 +5,32 @@ import { runInNewContext } from "node:vm"
 import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
-import { tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports } from "./support/client-checkout.mjs"
+import { scheduleClock, loadCheckoutSchedule, checkSchedule, loadCheckoutResult, tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports, promoUtils, checkFreeQuote, checkPromoFeedback } from "./support/client-checkout.mjs"
 
 // Exercise the actual H5 confirmation SFC with local API/router mocks. These
 // tests never send cart, order, address, availability, or payment requests.
 const root = new URL("../", import.meta.url)
 const filename = "src/modules/h5/pages/order-confirm.vue"
+const zeroPriceStub = {
+  ZERO_PRICE_PAYMENT_METHOD: "ZERO_PRICE",
+  isZeroAmount(amount) {
+    if (amount == null || (typeof amount === "string" && !String(amount).trim())) return false
+    const value = Number(amount)
+    return Number.isFinite(value) && value === 0
+  },
+  moneyAmount(amount) {
+    if (amount == null || (typeof amount === "string" && !String(amount).trim())) return null
+    const value = Number(amount)
+    return Number.isFinite(value) ? value : null
+  },
+  isOrderPaid: (status) => Number(status) === 1,
+  isPaidPayment: (payment) => payment?.paid === true,
+}
 const source = readFileSync(new URL(filename, root), "utf8")
 const { descriptor, errors } = parse(source, { filename })
 assert.deepEqual(errors, [])
 const script = compileScript(descriptor, { id: "package-direct-checkout-h5" })
 const scriptSource = script.content
-  .replaceAll("import.meta.env.VITE_BOOKING_LEAD_MINUTES", "undefined")
   .replaceAll("import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY", '""')
 const code = ts.transpileModule(scriptSource, {
   compilerOptions: {
@@ -159,7 +173,8 @@ async function harness(t, overrides = {}) {
     throw new Error(`Unexpected booking dependency: ${name}`)
   } })
   const packageTimesExports = {}
-  runInNewContext(packageTimesCode, { exports: packageTimesExports, require: (name) => {
+  const clock = scheduleClock(overrides.now)
+  runInNewContext(packageTimesCode, { Date: clock, exports: packageTimesExports, require: (name) => {
     if (name === "@/modules/client/api") return { getAvailableSelectTime: loadAvailableTimes }
     throw new Error(`Unexpected availability dependency: ${name}`)
   } })
@@ -174,11 +189,14 @@ async function harness(t, overrides = {}) {
       if (name === "vue") return Vue
       if (name === "@/modules/client/utils/plain-text") return plainTextExports
       if (name === "@/modules/client/locales/supported") return supportedLocaleExports
+      if (name === "@/modules/client/utils/checkout-result") return loadCheckoutResult(browser)
       if (name === "@/modules/client/utils/metaPixel") return analyticsStub
+      if (name === "@/modules/client/utils/zero-price") return zeroPriceStub
+      if (name === "@/modules/client/utils/promo-code") return promoUtils
       if (name === "@/modules/client/composables/useTabbyCheckout") return tabbyExports
       if (name === "@/modules/client/utils/tabby-checkout") return config
       if (name === "@/modules/client/composables/usePackageFirstBooking") return packageBookingExports
-      if (name === "@/modules/client/utils/package-booking-times") return packageTimesExports
+      if (name === "@/modules/client/composables/useCheckoutSchedule") return loadCheckoutSchedule({ getClientOrderDetailById: overrides.orderDetail, ...overrides.packageCartApi }, packageTimesExports, clock)
       if (name === "@/modules/client/utils/package-cart-appointment") return packageCartExports
       if (name === "vue-i18n") {
         return {
@@ -193,6 +211,7 @@ async function harness(t, overrides = {}) {
         return {
           useRoute: () => route,
           useRouter: () => ({
+            resolve: to => ({ href: "#/orders/success?" + new URLSearchParams(to.query) }),
             push: async (target) => calls.push.push(clone(target)),
             replace: async (target) => calls.replacement = clone(target),
           }),
@@ -200,6 +219,7 @@ async function harness(t, overrides = {}) {
       }
       if (name === "vant") {
         return {
+          showToast: () => {},
           showConfirmDialog: async () => true,
           showFailToast: (message) => calls.failures.push(message),
           showSuccessToast: (message) => calls.successes.push(message),
@@ -207,6 +227,8 @@ async function harness(t, overrides = {}) {
       }
       if (name === "@/modules/client/api") {
         return {
+          applyOrderCoupon: overrides.api?.applyOrderCoupon,
+          getClientOrderDetailById: overrides.orderDetail,
           addClientAddress: async () => null,
           deleteClientAddress: async () => null,
           updateClientAddress: async () => null,
@@ -216,7 +238,7 @@ async function harness(t, overrides = {}) {
           },
           getLatestAddress: async () => {
             calls.latestAddress += 1
-            return null
+            return overrides.api?.getLatestAddress?.() ?? null
           },
           getAvailableSelectTime: loadAvailableTimes,
           getCartDetail: async () => {
@@ -281,6 +303,8 @@ async function harness(t, overrides = {}) {
   return { state: instance.$.setupState, route, calls, browser, locale }
 }
 
+checkSchedule(test, "H5", harness, purchasedOrder)
+
 test("H5 package confirmation compiles with a read-only included-service list, address, time and note fields", () => {
   const result = compileTemplate({
     source: descriptor.template.content,
@@ -294,6 +318,12 @@ test("H5 package confirmation compiles with a read-only included-service list, a
   assert.match(descriptor.template.content, /v-model(?:\.trim)?="form\.remark"/)
   assert.doesNotMatch(descriptor.template.content, /v-if="!isPackageMode" class="h5-order-card h5-order-card--(?:time|note)"/)
 })
+
+test('H5 coupon feedback and totals stay in sync on rejection, apply and removal', t =>
+  checkPromoFeedback(t, harness, flush))
+
+test('H5 free checkout uses the matching pre-tax and VAT-inclusive prices, then resets on navigation', t =>
+  checkFreeQuote(t, harness, flush))
 
 test('H5 cart scheduling rechecks all services before saving any change', async (t) => {
   let slotFilled = false;
@@ -400,7 +430,7 @@ test("package mode renders summary and loads first-visit address/service data wi
   assert.equal(state.packageServiceOptions[0].spec, "Home size: 4 BHK")
   assert.deepEqual(calls.orderDetails, ["42"])
   assert.deepEqual(calls.packageDetails, [])
-  assert.equal(calls.availableTimes, 0)
+  assert.equal(calls.availableTimes, 2)
   assert.equal(calls.cartDetail, 0)
 })
 
@@ -451,27 +481,30 @@ test("package confirmation validates a scheduled visit, requires policy and save
   assert.equal(calls.saveContact[0].serviceTime, "2099-01-01")
   assert.equal(calls.saveContact[0].timeRange, 7)
   assert.equal(calls.saveContact[0].remark, "Ring the doorbell once")
-  assert.deepEqual(calls.availableTimeParams.map((params) => params.spuId), [7, 8])
+  assert.deepEqual(calls.availableTimeParams.map((params) => params.spuId), [7, 8, 7, 8])
   assert.equal(calls.cartAdd.length, 0)
   assert.equal(calls.cartRemove.length, 0)
 })
 
-test("package payment success skips cart refresh and shows its first scheduled visit", async (t) => {
-  const { state, calls } = await harness(t)
+test("H5 checkout replaces the payment step with a server-verified package result", async (t) => {
+  const { state, calls, browser } = await harness(t)
   await completeBooking(state)
-  await state.handleStripeSuccess()
-  assert.equal(calls.cartRefresh, 0)
-  assert.deepEqual(calls.push.at(-1), {
-    name: "h5-booking-success",
-    query: {
-      orderId: "42",
-      kind: "package",
-      service: "Care Package",
-      scheduled: "2099-01-01 09:00",
-      amount: "105",
+  browser.location.pathname = "/h5/"
+  browser.location.href = "http://localhost:5173/h5/#/orders/confirm?address=private"
+  state.stripeElements = {}
+  const requests = []
+  state.stripeInstance = {
+    async confirmPayment(options) {
+      requests.push(clone(options))
+      return { paymentIntent: { status: "processing" } }
     },
-  })
-
+  }
+  await state.handleStripeConfirm()
+  assert.equal(requests[0].redirect, "if_required")
+  assert.equal(requests[0].confirmParams.return_url, "http://localhost:5173/h5/#/orders/success?kind=package&orderId=42")
+  assert.deepEqual(calls.replacement, { name: "h5-booking-success", query: { orderId: "42", kind: "package" } })
+  assert.equal(calls.cartRefresh, 0)
+  assert.deepEqual(calls.successes, [])
   state.goBack()
   assert.deepEqual(calls.push.at(-1), {
     name: "h5-package-detail",
@@ -576,7 +609,7 @@ test("H5 switching package orders ignores stale shared availability and keeps th
   assert.equal(state.availableTimeRecords[0].timeRange, 9)
   assert.equal(state.form.timeRange, "9")
   assert.deepEqual(clone(state.packageServiceOptions.map((service) => service.spuId)), ["9", "10"])
-  assert.deepEqual(calls.availableTimeParams.map((params) => params.spuId), [7, 8, 10, 9])
+  assert.deepEqual(calls.availableTimeParams.map((params) => params.spuId), [7, 8, 7, 8, 10, 9])
   assert.equal(calls.createPay.length, 0)
   assert.equal(calls.saveContact.length, 0)
 })
@@ -619,7 +652,8 @@ test("H5 rejects a manually restored old slot while the new date is loading and 
   assert.equal(calls.saveContact.length, 0)
   assert.equal(calls.createPay.length, 0)
   gate.resolve([{ time: "09:00", timeRange: 7, available: false }])
-  await flush()
+  await new Promise(setImmediate)
+  assert.equal(state.isTimeOptionsLoading, false)
   state.form.timeRange = "7"
   assert.deepEqual(clone(state.availableTimeRecords), [])
   await state.submitBooking()
@@ -661,4 +695,21 @@ test("H5 confirmation strips rich-text multilingual titles and handles old check
   assert.equal(state.summaryTitle, "client.orderConfirm.summary.itemDefault")
   assert.equal(calls.createPay.length, 0)
   assert.equal(calls.cartAdd.length, 0)
+})
+
+
+test("H5 zero price and stale payment responses use the original order identity", async t => {
+  const gate = deferred()
+  const { state, calls, route } = await harness(t, { createPay: () => gate.promise })
+  const pending = state.startStripePayment(42)
+  route.query.orderId = "43"
+  gate.resolve({ data: { paid: true, orderId: 42, orderNo: "ORD-42" } })
+  await pending
+  assert.equal(calls.replacement, undefined)
+  const confirmed = await harness(t, { createPay: async () => ({ data: { paid: true, orderId: 42, orderNo: "ORD-42" } }) })
+  await confirmed.state.startStripePayment(42)
+  assert.deepEqual(confirmed.calls.replacement, {
+    name: "h5-booking-success",
+    query: { kind: "package", orderId: "42", orderNo: "ORD-42" },
+  })
 })

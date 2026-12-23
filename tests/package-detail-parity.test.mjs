@@ -294,6 +294,8 @@ test("H5 package details and their shared gallery compile with ordinary H5 detai
   assert.match(mobile.template.content, /view\.original/)
   assert.match(mobile.template.content, /view\.save/)
   assert.match(mobile.template.content, /client\.home\.packages\.cardVisits[\s\S]*client\.home\.packages\.validDays/)
+  assert.match(mobile.template.content, /<PackageHowItWorks :days="view\.validityDays"/)
+  assert.match(descriptor.template.content, /<PackageHowItWorks :days="view\.validityDays"/)
   assert.match(mobile.template.content, /class="h5-package-booking-note"[\s\S]*client\.home\.packages\.subtotal/)
   assert.match(mobile.template.content, /class="h5-detail-card h5-detail-card--booking"[\s\S]*<PackageSharedSpecs[\s\S]*<DetailContentTabs package-terms>/)
   assert.doesNotMatch(mobile.template.content, /<BookingOptionsSheet|aria-haspopup="dialog"/)
@@ -518,6 +520,20 @@ test("missing, empty, invalid or negative quoted sale prices are unavailable whi
   assert.equal(state.priceReady, true)
   assert.equal(state.priceError, "")
   assert.equal(state.missing, false)
+  controls.packagePrice = async () => packageQuote({
+    originalPrice: 220, salePrice: 0, savedPrice: 220, taxPrice: 0, totalPriceWithTax: 0, discount: 1,
+  })
+  await state.loadPrice()
+  await flush()
+  assert.equal(state.view.originalAmount, 220)
+  await state.addToCart()
+  await state.openCheckout()
+  assert.equal(calls.push.length, 2)
+  for (const { query } of calls.push) {
+    assert.equal(query.originalSubtotal, "220")
+    assert.equal(query.originalTotal, undefined)
+    assert.equal(query.total, "0")
+  }
 })
 
 test("locale switch updates package, content, tags and redemption labels without another request", async (t) => {

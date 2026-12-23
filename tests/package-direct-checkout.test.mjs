@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
-import { tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports } from "./support/client-checkout.mjs"
+import { scheduleClock, loadCheckoutSchedule, checkSchedule, loadCheckoutResult, tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports, promoUtils, checkFreeQuote, checkPromoFeedback } from "./support/client-checkout.mjs"
 
 // Execute real checkout code with local boundary mocks; never create real orders,
 // mutate a cart, load Stripe.js, or send a payment request.
@@ -18,6 +18,33 @@ const transpile = (source) => ts.transpileModule(
 const flush = async () => {
   for (let index = 0; index < 20; index += 1) await Promise.resolve()
   await Vue.nextTick()
+}
+const zeroPriceStub = {
+  ZERO_PRICE_PAYMENT_METHOD: "ZERO_PRICE",
+  isZeroAmount(amount) {
+    if (amount == null || (typeof amount === "string" && !String(amount).trim())) return false
+    const value = Number(amount)
+    return Number.isFinite(value) && value === 0
+  },
+  moneyAmount(amount) {
+    if (amount == null || (typeof amount === "string" && !String(amount).trim())) return null
+    const value = Number(amount)
+    return Number.isFinite(value) ? value : null
+  },
+  isOrderPaid: (status) => Number(status) === 1,
+  isPaidPayment: (payment) => payment?.paid === true,
+  cartLineAmounts(record) {
+    const amountWithTax = Number(record?.amountWithTax)
+    const salePrice = Number(record?.salePrice)
+    const amountWithoutTax = Number(record?.amountWithoutTax)
+    const priceWithTax = Number.isFinite(amountWithTax) && amountWithTax >= 0
+      ? amountWithTax
+      : (Number.isFinite(salePrice) && salePrice > 0 ? salePrice : 0)
+    const unitPrice = priceWithTax === 0
+      ? 0
+      : (Number.isFinite(amountWithoutTax) && amountWithoutTax > 0 ? amountWithoutTax : priceWithTax)
+    return { unitPrice, priceWithTax, originalPrice: undefined }
+  },
 }
 const deferred = () => {
   let resolve
@@ -92,7 +119,8 @@ async function harness(t, overrides = {}) {
     throw new Error(`Unexpected booking dependency: ${name}`)
   } })
   const packageTimesExports = {}
-  runInNewContext(packageTimesCode, { exports: packageTimesExports, require: (name) => {
+  const clock = scheduleClock(overrides.now)
+  runInNewContext(packageTimesCode, { Date: clock, exports: packageTimesExports, require: (name) => {
     if (name === "@/modules/client/api") return api
     throw new Error(`Unexpected availability dependency: ${name}`)
   } })
@@ -117,17 +145,20 @@ async function harness(t, overrides = {}) {
       if (name === "vue-i18n") return { useI18n: () => ({ t: (key) => key, locale }) }
       if (name === "vue-router") return {
         useRoute: () => route,
-        useRouter: () => ({ push: async (to) => calls.push.push(clone(to)), replace: async (to) => calls.replacement = clone(to), back: () => { calls.back += 1 } }),
+        useRouter: () => ({ resolve: to => ({ href: "/orders/success?" + new URLSearchParams(to.query) }), push: async (to) => calls.push.push(clone(to)), replace: async (to) => calls.replacement = clone(to), back: () => { calls.back += 1 } }),
       }
       if (name === "element-plus") return { ElMessage: Object.fromEntries(["warning", "error", "success"].map((kind) => [kind, (message) => calls.messages.push({ kind, message })])) }
       if (name.startsWith("element-plus/es/locale")) return {}
       if (name === "@/modules/client/api") return api
       if (name === "@/modules/client/locales/supported") return supportedLocaleExports
+      if (name === "@/modules/client/utils/checkout-result") return loadCheckoutResult(browser)
       if (name === "@/modules/client/utils/metaPixel") return analyticsStub
+      if (name === "@/modules/client/utils/zero-price") return zeroPriceStub
+      if (name === "@/modules/client/utils/promo-code") return promoUtils
       if (name === "@/modules/client/composables/useTabbyCheckout") return tabbyExports
       if (name === "@/modules/client/utils/tabby-checkout") return config
       if (name === "@/modules/client/composables/usePackageFirstBooking") return packageBookingExports
-      if (name === "@/modules/client/utils/package-booking-times") return packageTimesExports
+      if (name === "@/modules/client/composables/useCheckoutSchedule") return loadCheckoutSchedule(api, packageTimesExports, clock)
       if (name === "@/modules/client/utils/package-cart-appointment") return packageCartExports
       if (name === "@/modules/client/composables/useCart") return { useCart: (options) => {
         calls.cartOptions.push(clone(options))
@@ -158,6 +189,8 @@ async function harness(t, overrides = {}) {
   return { state, calls, controls, route, locale, browser }
 }
 
+checkSchedule(test, "PC", harness, purchasedOrder)
+
 test("PC package confirmation compiles with a read-only included-service list, address, time and note forms", () => {
   const result = compileTemplate({ source: descriptor.template.content, filename, id: "package-direct-checkout", compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(result.errors, [])
@@ -168,6 +201,12 @@ test("PC package confirmation compiles with a read-only included-service list, a
   assert.match(descriptor.template.content, /v-model(?:\.trim)?="form\.remark"/)
   assert.doesNotMatch(descriptor.template.content, /<section v-if="!isPackageMode" class="order-card"/)
 })
+
+test('PC coupon feedback and totals stay in sync on rejection, apply and removal', t =>
+  checkPromoFeedback(t, harness, flush))
+
+test('PC free checkout uses the matching pre-tax and VAT-inclusive prices, then resets on navigation', t =>
+  checkFreeQuote(t, harness, flush))
 
 test("PC package cart scheduling saves the exact selections on a common visit before checkout", async (t) => {
   const { state, calls } = await harness(t, {
@@ -268,7 +307,7 @@ test("PC package checkout requires address/time/policy, saves first booking befo
   assert.equal(state.packageServiceOptions[0].spec, "Home size: 4 BHK")
   await completeBooking(state)
   assert.equal(state.getValidationMessage(), "")
-  assert.deepEqual(calls.api.filter((call) => call.name === "getAvailableSelectTime").map((call) => call.args[0].spuId), [12, 13])
+  assert.deepEqual(calls.api.filter((call) => call.name === "getAvailableSelectTime").map((call) => call.args[0].spuId), [12, 13, 12, 13])
   state.handleConfirm()
   assert.equal(state.policyDialogVisible, true)
   assert.equal(state.agreedPolicy, false)
@@ -350,7 +389,7 @@ test("PC switching package orders ignores stale shared availability and keeps th
   assert.equal(state.availableTimeRecords[0].timeRange, 9)
   assert.equal(state.form.timeRange, "9")
   assert.deepEqual(clone(state.packageServiceOptions.map((service) => service.spuId)), ["14", "15"])
-  assert.deepEqual(calls.api.filter((call) => call.name === "getAvailableSelectTime").map((call) => call.args[0].spuId), [12, 13, 14, 15])
+  assert.deepEqual(calls.api.filter((call) => call.name === "getAvailableSelectTime").map((call) => call.args[0].spuId), [12, 13, 12, 13, 14, 15])
   assert.deepEqual(mutationCalls(calls), [])
 })
 
@@ -390,7 +429,8 @@ test("PC rejects a manually restored old slot while the new date is loading and 
   await state.submitBooking()
   assert.deepEqual(mutationCalls(calls), [])
   gate.resolve([{ time: "09:00", timeRange: 7, available: false }])
-  await flush()
+  await new Promise(setImmediate)
+  assert.equal(state.isTimeOptionsLoading, false)
   state.form.timeRange = "7"
   assert.deepEqual(clone(state.availableTimeRecords), [])
   await state.submitBooking()
@@ -431,14 +471,25 @@ test("PC package confirmation rejects invalid identifiers without API mutations"
   assert.deepEqual(calls.cart, [])
 })
 
-test("PC package success bypasses cart refresh and shows the first scheduled visit", async (t) => {
-  const { state, calls } = await harness(t)
+test("PC checkout replaces the payment step with a server-verified package result", async (t) => {
+  const { state, calls, browser } = await harness(t)
   await completeBooking(state)
-  await state.handleStripeSuccess()
+  browser.location.pathname = "/orders/confirm"
+  browser.location.href = "http://localhost:5173/orders/confirm?address=private"
+  state.stripeElements = {}
+  const requests = []
+  state.stripeInstance = {
+    async confirmPayment(options) {
+      requests.push(clone(options))
+      return { paymentIntent: { status: "processing" } }
+    },
+  }
+  await state.handleStripeConfirm()
+  assert.equal(requests[0].redirect, "if_required")
+  assert.equal(requests[0].confirmParams.return_url, "http://localhost:5173/orders/success?kind=package&orderId=42")
+  assert.deepEqual(calls.replacement, { name: "booking-success", query: { orderId: "42", kind: "package" } })
   assert.deepEqual(calls.cart, [])
-  assert.equal(calls.push.at(-1).name, "booking-success")
-  assert.equal(calls.push.at(-1).query.orderId, "42")
-  assert.equal(calls.push.at(-1).query.scheduled, "2099-01-01 09:00")
+  assert.deepEqual(calls.messages, [])
   state.goBack()
   assert.deepEqual(calls.push.at(-1), { name: "package-detail", params: { id: "2" } })
 })
@@ -532,6 +583,7 @@ test("cart state can be read without eager requests, while explicit add and defa
       }
       if (name.endsWith("order-localization")) return {}
       if (name.endsWith("package-cart-appointment")) return loadPackageCartAppointment({})
+      if (name.endsWith("zero-price")) return zeroPriceStub
       throw new Error(`Unexpected cart dependency: ${name}`)
     },
   })
@@ -563,6 +615,7 @@ test('editing an unchecked package keeps the replacement unchecked', async () =>
           return 'package-scheduled'
         },
       }
+      if (name.endsWith('zero-price')) return zeroPriceStub
       throw new Error(`Unexpected cart dependency: ${name}`)
     },
   })
@@ -573,4 +626,21 @@ test('editing an unchecked package keeps the replacement unchecked', async () =>
   assert.equal(replacement, 'package-scheduled')
   assert.equal(cart.items.value[0].id, 'package-scheduled')
   assert.equal(cart.items.value[0].selected, false)
+})
+
+
+test("PC zero price and stale payment responses use the original order identity", async t => {
+  const gate = deferred()
+  const { state, calls, route } = await harness(t, { payment: () => gate.promise })
+  const pending = state.startStripePayment(42)
+  route.query.orderId = "43"
+  gate.resolve({ data: { paid: true, orderId: 42, orderNo: "ORD-42" } })
+  await pending
+  assert.equal(calls.replacement, undefined)
+  const confirmed = await harness(t, { payment: async () => ({ data: { paid: true, orderId: 42, orderNo: "ORD-42" } }) })
+  await confirmed.state.startStripePayment(42)
+  assert.deepEqual(confirmed.calls.replacement, {
+    name: "booking-success",
+    query: { kind: "package", orderId: "42", orderNo: "ORD-42" },
+  })
 })

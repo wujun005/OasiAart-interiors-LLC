@@ -20,6 +20,23 @@
             <el-option :label="t('admin.orders.filters.packageYes')" value="true" />
             <el-option :label="t('admin.orders.filters.packageNo')" value="false" />
           </el-select>
+          <el-select
+            v-model="query.acceptStatuses"
+            class="orders-h5__kind"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
+            :placeholder="t('admin.orders.filters.acceptStatus')"
+            clearable
+            @change="handleSearch"
+          >
+            <el-option
+              v-for="item in acceptStatusOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
           <button type="button" class="orders-h5__filter" @click="handleSearch">
             {{ t("admin.orders.actions.search") }}
           </button>
@@ -112,11 +129,26 @@
                     : t("admin.orders.table.regularOrder")
                 }}
               </span>
+              <span v-if="row.packageVisitText" class="orders-h5__pill orders-h5__pill--quiet">
+                {{ row.packageVisitText }}
+              </span>
+              <span
+                v-if="row.acceptStatusText"
+                class="orders-h5__pill orders-h5__pill--quiet"
+                :title="row.acceptStatusDesc || row.acceptStatusText"
+              >
+                {{ row.acceptStatusText }}
+              </span>
               <span v-if="showsNoRefundNote(row)" class="orders-h5__pill orders-h5__pill--alert">
                 {{ t("admin.orders.table.noRefund") }}
               </span>
-              <span v-if="row.urgent" class="orders-h5__pill orders-h5__pill--urgent">
-                {{ t("admin.orders.table.urgent") }}
+              <span
+                v-for="tag in row.tags"
+                :key="tag.code"
+                class="orders-h5__pill"
+                :class="`orders-h5__pill--${tag.code === 'URGENT' ? 'urgent' : 'tag'}`"
+              >
+                {{ tag.name }}
               </span>
               <span v-if="row.attentionUnread" class="order-attention-badge">
                 <span
@@ -230,6 +262,21 @@
           >
             <el-option
               v-for="item in paymentStatusOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+          <el-select
+            v-model="query.acceptStatuses"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
+            :placeholder="t('admin.orders.filters.acceptStatus')"
+            clearable
+          >
+            <el-option
+              v-for="item in acceptStatusOptions"
               :key="item.value"
               :label="item.label"
               :value="item.value"
@@ -373,8 +420,13 @@
                   {{ row.orderNo }}
                 </el-button>
               </el-tooltip>
-              <span v-if="row.urgent" class="order-urgent-mark">
-                {{ t("admin.orders.table.urgent") }}
+              <span
+                v-for="tag in row.tags"
+                :key="tag.code"
+                class="order-list-tag"
+                :class="`order-list-tag--${tag.code}`"
+              >
+                {{ tag.name }}
               </span>
               <span v-if="row.attentionUnread" class="order-attention-badge">
                 <el-tag
@@ -395,7 +447,7 @@
         </el-table-column>
         <el-table-column
           :label="t('admin.orders.table.orderKind')"
-          width="108"
+          width="128"
         >
           <template #default="{ row }">
             <el-tag
@@ -409,6 +461,7 @@
                   : t("admin.orders.table.regularOrder")
               }}
             </el-tag>
+            <small v-if="row.packageVisitText" class="package-visit-text">{{ row.packageVisitText }}</small>
           </template>
         </el-table-column>
         <el-table-column
@@ -586,6 +639,21 @@
                 {{ row.packageAppointmentStatus }}
               </small>
             </div>
+          </template>
+        </el-table-column>
+        <el-table-column
+          :label="t('admin.orders.table.acceptStatus')"
+          min-width="180"
+        >
+          <template #default="{ row }">
+            <el-tooltip
+              :content="row.acceptStatusDesc || row.acceptStatusText || '-'"
+              placement="top"
+              :show-after="250"
+              :disabled="!row.acceptStatusDesc && !row.acceptStatusText"
+            >
+              <span class="accept-status-text">{{ row.acceptStatusText || "-" }}</span>
+            </el-tooltip>
           </template>
         </el-table-column>
         <el-table-column
@@ -783,8 +851,13 @@
             </div>
             <h2 class="order-detail__title">
               #{{ displayValue(detailRow.orderNo) }}
-              <span v-if="detailRow.urgent" class="order-urgent-mark">
-                {{ t("admin.orders.table.urgent") }}
+              <span
+                v-for="tag in detailRow.tags"
+                :key="tag.code"
+                class="order-list-tag"
+                :class="`order-list-tag--${tag.code}`"
+              >
+                {{ tag.name }}
               </span>
             </h2>
             <p class="order-detail__booked-at">
@@ -883,6 +956,16 @@
             <el-tag v-if="detailRow.packageAppointmentStatus" type="warning" round>
               {{ detailRow.packageAppointmentStatus }}
             </el-tag>
+            <el-tag v-if="detailRow.packageVisitText" type="info" round>
+              {{ detailRow.packageVisitText }}
+            </el-tag>
+            <el-tooltip
+              v-if="detailRow.acceptStatusText"
+              :content="detailRow.acceptStatusDesc || detailRow.acceptStatusText"
+              placement="top"
+            >
+              <el-tag type="info" round>{{ detailRow.acceptStatusText }}</el-tag>
+            </el-tooltip>
             <el-tag v-if="isFulfilmentUnavailable(detailRow)" type="danger" round>
               {{ t("admin.orders.fulfilmentAvailability.unavailable") }}
             </el-tag>
@@ -941,6 +1024,19 @@
             <p v-else-if="visit.supplierName">
               <span>{{ t("admin.orders.table.supplierName") }}</span>{{ fulfillmentSupplierLabel(detailRow, { supplierName: visit.supplierName }) }}
             </p>
+            <p v-if="visit.arriveRemark">
+              <span>{{ t("admin.orders.serviceProgress.arriveNote") }}</span>{{ visit.arriveRemark }}
+            </p>
+            <div v-if="visitArrivalPhotos(visit).length" class="service-progress__photos">
+              <span>{{ t("admin.orders.serviceProgress.arrivePhotos") }}</span>
+              <el-image
+                v-for="url in visitArrivalPhotos(visit)"
+                :key="`${visit.key}-arrive-${url}`"
+                :src="url"
+                :preview-src-list="visitArrivalPhotos(visit)"
+                fit="cover"
+              />
+            </div>
             <template v-if="showVisitCompletionEvidence(detailRow)">
               <CompletionEvidenceGallery
                 v-for="supplier in visit.suppliers"
@@ -2405,6 +2501,16 @@ import { page as pageServices } from "@/modules/admin/api/spu"
 import CompletionEvidenceGallery from "@/modules/admin/components/CompletionEvidenceGallery.vue"
 import PackageVisitCounts from "@/modules/admin/components/PackageVisitCounts.vue"
 import { visibleCompletionEvidence } from "@/modules/admin/utils/completion-evidence"
+import {
+  ACCEPT_STATUS_CODES,
+  hasUrgentTag,
+  orderTagsForDisplay,
+  packageVisitLabel,
+  parseAcceptStatus,
+  parseOrderTags,
+  parsePackageTimes,
+  type OrderListTag,
+} from "@/modules/admin/utils/order-list-accept"
 
 type I18nText = Record<string, string>
 type SpecValueI18nEntry = {
@@ -2445,6 +2551,7 @@ type OrderFulfillmentSupplier = OrderCompletionEvidence & {
   supplierType?: 1 | 2
   serviceStatus: number | null
   serviceStatusText: string
+  arrivePhotos?: string[]
 }
 
 type AssignedStaffMember = {
@@ -2464,6 +2571,8 @@ type OrderFulfillment = OrderCompletionEvidence & {
   statusText: string
   supplierName: string
   suppliers: OrderFulfillmentSupplier[]
+  arrivePhotos?: string[]
+  arriveRemark?: string
   cancelled: boolean
   completed: boolean
   assignable: boolean
@@ -2565,6 +2674,13 @@ type OrderRow = {
   attentionTitleI18n: Record<string, string>
   attentionEvents: OrderAttentionEvent[]
   urgent: boolean
+  tags: OrderListTag[]
+  acceptStatus: number | null
+  acceptStatusText: string
+  acceptStatusDesc: string
+  packageTotalTimes: number | null
+  packageCurrentSeq: number | null
+  packageVisitText: string
   rescheduleChanges: RescheduleChangeItem[]
   supplierId: number | string | null
   supplierName: string
@@ -2785,6 +2901,22 @@ const orderStatusLegend = computed(() =>
   ),
 )
 
+const acceptStatusOptions = computed(() =>
+  ACCEPT_STATUS_CODES.map((value) => ({
+    value,
+    label: t(`admin.orders.status.accept${[
+      "NeedDispatch",
+      "PendingConfirm",
+      "Confirmed",
+      "Rejected",
+      "Timeout",
+      "Departed",
+      "Arrived",
+      "Completed",
+    ][value]}`),
+  })),
+)
+
 const paymentStatusOptions = computed(() => [
   { value: 0, label: t("admin.orders.status.paymentUnpaid") },
   { value: 1, label: t("admin.orders.status.paymentPaid") },
@@ -2803,6 +2935,7 @@ const query = reactive({
   serviceTimeRange: [] as string[],
   orderStatuses: [] as number[],
   paymentStatuses: (isOrdersH5.value ? [1] : []) as number[],
+  acceptStatuses: [] as number[],
   rescheduleFilter: "ALL" as RescheduleFilter,
   packageOrder: "" as "" | "true" | "false",
   serviceTimeSort: "" as ServiceTimeSort,
@@ -3247,7 +3380,7 @@ const orderRowClassName = ({ row }: { row: OrderRow }) => {
   if (row.attentionUnread || hasUnreadReschedule(row)) {
     classes.push("order-row--rescheduled-unread")
   }
-  if (row.urgent) classes.push("order-row--urgent")
+  if (hasUrgentTag(row.tags || [])) classes.push("order-row--urgent")
   return classes.join(" ")
 }
 
@@ -4810,6 +4943,12 @@ const visitHasCompletionEvidence = (visit: OrderFulfillment) =>
 const showVisitCompletionEvidence = (row: OrderRow) =>
   row.packageOrder || !trackedSuppliers(row).some(hasCompletionEvidence)
 
+const visitArrivalPhotos = (visit: OrderFulfillment) => {
+  const fromSuppliers = visit.suppliers.flatMap((supplier) => supplier.arrivePhotos ?? [])
+  const photos = fromSuppliers.length ? fromSuppliers : visit.arrivePhotos ?? []
+  return [...new Set(photos)]
+}
+
 const positiveCount = (value: unknown) => {
   const count = Number(value)
   return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
@@ -4855,6 +4994,7 @@ const parseFulfillments = (value: unknown): OrderFulfillment[] => {
         supplierType: supplierTypeOf(supplier?.supplierType),
         serviceStatus: normalizeOptionalNumberParam(supplier?.serviceStatus),
         serviceStatusText: pickI18nValue(supplier?.serviceStatusI18n, ""),
+        arrivePhotos: photoList(supplier?.arrivePhotos),
         completePhotos: photoList(supplier?.completePhotos),
         completionEvidenceGroups: supplier?.completionEvidenceGroups,
         completionEvidenceMedia: supplier?.completionEvidenceMedia,
@@ -4892,6 +5032,8 @@ const parseFulfillments = (value: unknown): OrderFulfillment[] => {
       statusText: fulfillmentStatusText(parsed),
       supplierName: String(row.supplierName || "").trim(),
       suppliers,
+      arrivePhotos: photoList(row.arrivePhotos),
+      arriveRemark: String(row.arriveRemark || "").trim(),
       completePhotos: photoList(row.completePhotos),
       completionEvidenceGroups: row.completionEvidenceGroups,
       completionEvidenceMedia: row.completionEvidenceMedia,
@@ -5065,6 +5207,40 @@ const orderSourceLabel = (source: unknown) => {
   if (code === "APP") return t("admin.orders.table.sourceApp")
   if (code === "WEB") return t("admin.orders.table.sourceWeb")
   return ""
+}
+
+const acceptStatusFallback = (status: number | null) => {
+  if (status == null) return ""
+  return acceptStatusOptions.value.find((item) => item.value === status)?.label || ""
+}
+
+const acceptListFields = (order: any, item: any) => {
+  const acceptStatus = parseAcceptStatus(order.acceptStatus ?? item.acceptStatus)
+  const tags = orderTagsForDisplay(
+    parseOrderTags(order.tags ?? item.tags, (map, fallback) => pickI18nValue(map, fallback)),
+    normalizeBoolean(order.urgent ?? item.urgent),
+    t("admin.orders.table.urgent"),
+  )
+  const packageTotalTimes = parsePackageTimes(order.packageTotalTimes ?? item.packageTotalTimes)
+  const packageCurrentSeq = parsePackageTimes(order.packageCurrentSeq ?? item.packageCurrentSeq)
+  return {
+    tags,
+    acceptStatus,
+    acceptStatusText: pickI18nValue(
+      (order.acceptStatusI18n ?? item.acceptStatusI18n ?? {}) as I18nText,
+      acceptStatusFallback(acceptStatus),
+    ),
+    acceptStatusDesc: pickI18nValue(
+      (order.acceptStatusDescI18n ?? item.acceptStatusDescI18n ?? {}) as I18nText,
+      "",
+    ),
+    packageTotalTimes,
+    packageCurrentSeq,
+    packageVisitText: packageVisitLabel(packageTotalTimes, packageCurrentSeq, {
+      both: (current, total) => t("admin.orders.table.packageTimes", { current, total }),
+      totalOnly: (total) => t("admin.orders.table.packageTimesTotal", { total }),
+    }),
+  }
 }
 
 const parseOrderRow = (item: any): OrderRow => {
@@ -5270,6 +5446,7 @@ const parseOrderRow = (item: any): OrderRow => {
     attentionTitleI18n: (order.attentionTitleI18n ?? item.attentionTitleI18n ?? {}) as Record<string, string>,
     attentionEvents: parseAttentionEvents(order.attentionEvents ?? item.attentionEvents),
     urgent: normalizeBoolean(order.urgent ?? item.urgent),
+    ...acceptListFields(order, item),
     rescheduleChanges: parseRescheduleChanges(
       order.rescheduleChanges ?? item.rescheduleChanges,
     ),
@@ -5437,6 +5614,12 @@ const normalizeOrderDetail = (payload: any, fallback: OrderRow): OrderRow => {
     rescheduled: root.rescheduled ?? fallback.rescheduled,
     rescheduleRead: root.rescheduleRead ?? fallback.rescheduleRead,
     urgent: root.urgent ?? fallback.urgent,
+    tags: root.tags ?? fallback.tags,
+    acceptStatus: root.acceptStatus ?? fallback.acceptStatus,
+    acceptStatusI18n: root.acceptStatusI18n ?? fallback.acceptStatusI18n,
+    acceptStatusDescI18n: root.acceptStatusDescI18n ?? fallback.acceptStatusDescI18n,
+    packageTotalTimes: root.packageTotalTimes ?? fallback.packageTotalTimes,
+    packageCurrentSeq: root.packageCurrentSeq ?? fallback.packageCurrentSeq,
     serviceTime: root.serviceTime ?? fallback.serviceTime,
     timeRange: root.timeRange ?? fallback.timeRange,
     contactPhone: root.contactPhone ?? fallback.contactPhone,
@@ -5593,6 +5776,12 @@ const requestPayload = computed(() => {
 
   if (query.paymentStatuses.length) {
     payload.paymentStatuses = query.paymentStatuses.filter(Number.isInteger)
+  }
+
+  if (query.acceptStatuses.length) {
+    payload.acceptStatuses = query.acceptStatuses.filter((value) =>
+      Number.isInteger(value) && value >= 0 && value <= 7,
+    )
   }
 
   payload.rescheduleFilter = query.rescheduleFilter
@@ -6557,6 +6746,7 @@ const reset = () => {
   query.serviceTimeRange = []
   query.orderStatuses = []
   query.paymentStatuses = []
+  query.acceptStatuses = []
   query.rescheduleFilter = "ALL"
   query.packageOrder = ""
   query.serviceTimeSort = ""
@@ -7035,7 +7225,8 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 600;
 }
-.order-urgent-mark {
+.order-urgent-mark,
+.order-list-tag {
   display: inline-flex;
   align-items: center;
   height: 20px;
@@ -7048,6 +7239,25 @@ onBeforeUnmount(() => {
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
+}
+.order-list-tag--STARTING_SOON {
+  border-color: #c5d7f2;
+  background: #eef4fc;
+  color: #2b5f9e;
+}
+.order-list-tag--SERVICE_TODAY {
+  border-color: #b9ddd4;
+  background: #eef8f5;
+  color: #1f6b5a;
+}
+.package-visit-text,
+.accept-status-text {
+  display: block;
+  margin-top: 4px;
+  color: #53687b;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
 }
 .service-day-label {
   width: fit-content;
@@ -8294,12 +8504,13 @@ onBeforeUnmount(() => {
 .orders-h5__search {
   flex: 1;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
 }
 
 .orders-h5__kind {
-  flex: 0 0 108px;
+  flex: 1 1 132px;
 }
 
 .orders-h5__filter,
@@ -8491,6 +8702,11 @@ onBeforeUnmount(() => {
 .orders-h5__pill--urgent {
   background: #fff0d5;
   color: #9a5700;
+}
+
+.orders-h5__pill--tag {
+  background: #eef4fc;
+  color: #2b5f9e;
 }
 
 .orders-h5__chevron {

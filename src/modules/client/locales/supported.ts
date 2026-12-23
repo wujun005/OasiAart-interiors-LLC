@@ -50,6 +50,24 @@ const readContentText = (map: Record<string, unknown>, key: string) => {
   return typeof value === 'string' ? value.trim() : '';
 };
 
+// Older orders store a Chinese default alongside the localized promotion.
+// Optional descriptions can be omitted without losing the code or saving.
+export function pickPromotionText(
+  value: Record<string, unknown> | null | undefined,
+  locale: string,
+  ...fallbacks: unknown[]
+): string {
+  const language = normalizeClientLocale(locale);
+  const keys = preferredContentLanguages(language);
+  const translated = keys
+    .filter(key => language === 'zh' || !CHINESE_CONTENT_KEYS.has(key.toLowerCase()))
+    .map(key => readContentText(value || {}, key));
+  const plain = fallbacks.map(text => typeof text === 'string' ? text.trim() : '');
+  const candidates = [...translated, ...plain].filter(Boolean);
+  if (language === 'zh') return candidates.find(hasChineseText) || candidates[0] || '';
+  return candidates.find(text => !hasChineseText(text)) || '';
+}
+
 /**
  * Admin content is stored per language. Arabic pages use an Arabic value when
  * one was configured, then English. A Chinese map entry is only used when no

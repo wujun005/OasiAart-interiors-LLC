@@ -130,6 +130,7 @@ async function harness(t, overrides = {}) {
       if (name === '@/modules/client/utils/tabby-checkout') return tabbyUtilsExports;
       if (name === '@/modules/client/utils/order-localization') return localization;
       if (name === '@/modules/client/utils/order-addons') return addons;
+      if (name === '@/modules/client/utils/zero-price') return load(read('src/modules/client/utils/zero-price.ts'));
       if (name === '@/modules/client/utils/order-list-page') return orderListPage;
       if (name === '@/modules/client/utils/richText') return { normalizeRichTextHtml: (value) => value || '' };
       if (name.endsWith('.vue') || name.endsWith('.png')) return {};
@@ -228,8 +229,8 @@ test('cancellation opens its confirmation with the quoted refund without submitt
     refundAmount: async (orderNo) => { calls.push(['quote', orderNo]); return { refundAmount: 93.50, handlingFee: 6.50 }; },
     requestRefund: async () => { calls.push(['submit']); },
   });
-  // The package detail checks rescheduling on load. Cancellation must recheck before quoting.
-  assert.deepEqual(calls.splice(0), [['check', 'PK-42']]);
+  // A package-wide refund check is only relevant when requesting a cancellation quote.
+  assert.deepEqual(calls, []);
   await state.cancelFromManage();
 
   assert.equal(state.cancelDialogVisible, true);

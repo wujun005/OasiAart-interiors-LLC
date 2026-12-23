@@ -13,6 +13,7 @@ import * as Vue from "vue"
 import { baseParse } from "@vue/compiler-dom"
 import * as supplierMine from "../src/modules/admin/utils/supplier-mine.ts"
 import * as completionEvidence from "../src/modules/admin/utils/completion-evidence.ts"
+import * as orderListAccept from "../src/modules/admin/utils/order-list-accept.ts"
 
 // 编译实际订单组件与翻译，只模拟接口边界，不访问真实订单或供应商。
 const root = new URL("../", import.meta.url)
@@ -184,6 +185,7 @@ async function harness(t, options = {}) {
       if (name === "@/modules/admin/utils/i18n") return adminI18n
       if (name === "@/modules/admin/utils/supplier-mine") return supplierMine
       if (name === "@/modules/admin/utils/completion-evidence") return completionEvidence
+      if (name === "@/modules/admin/utils/order-list-accept") return orderListAccept
       if (name === "@/modules/admin/components/CompletionEvidenceGallery.vue") return { default: {} }
       if (name === "@/modules/admin/components/PackageVisitCounts.vue") return { default: {} }
       throw new Error(`未允许的依赖：${name}`)
@@ -1381,4 +1383,63 @@ test("供应商结算按整单和每一次履约展示，不把子服务拆成�
 
   const cleared = state.normalizeOrderDetail({ orderId: 100, supplierSettlements: [] }, parsed)
   assert.equal(cleared.supplierSettlements.length, 0)
+})
+
+test("订单列表按接单状态筛选，并展示标签和套餐次数", async (t) => {
+  const { state, calls, locale } = await harness(t)
+  const row = state.parseOrderRow({
+    orderId: 88,
+    orderNo: "PKG123",
+    packageOrder: true,
+    acceptStatus: 5,
+    acceptStatusI18n: { zh: "供应商已分配，已出发", en: "Assigned and departed" },
+    acceptStatusDescI18n: { zh: "CleanPro供应商已分配，已出发", en: "CleanPro assigned and has departed" },
+    tags: [
+      { code: "SERVICE_TODAY", nameI18n: { zh: "今天需要服务", en: "Service due today" } },
+      { code: "URGENT", nameI18n: { zh: "紧急单", en: "Urgent order" } },
+    ],
+    packageTotalTimes: 4,
+    packageCurrentSeq: 2,
+    urgent: true,
+  })
+  locale.value = "zh"
+  const zhRow = state.parseOrderRow({
+    orderId: 88,
+    orderNo: "PKG123",
+    packageOrder: true,
+    acceptStatus: 5,
+    acceptStatusI18n: { zh: "供应商已分配，已出发", en: "Assigned and departed" },
+    acceptStatusDescI18n: { zh: "CleanPro供应商已分配，已出发", en: "CleanPro assigned and has departed" },
+    tags: [
+      { code: "SERVICE_TODAY", nameI18n: { zh: "今天需要服务", en: "Service due today" } },
+      { code: "URGENT", nameI18n: { zh: "紧急单", en: "Urgent order" } },
+    ],
+    packageTotalTimes: 4,
+    packageCurrentSeq: 2,
+    urgent: false,
+  })
+  assert.equal(row.acceptStatus, 5)
+  assert.equal(row.acceptStatusText, "Assigned and departed")
+  assert.equal(row.acceptStatusDesc, "CleanPro assigned and has departed")
+  assert.deepEqual(clone(row.tags.map((tag) => tag.code)), ["SERVICE_TODAY", "URGENT"])
+  assert.equal(row.packageVisitText, "Visit 2 / 4")
+  assert.equal(zhRow.acceptStatusText, "供应商已分配，已出发")
+  assert.equal(zhRow.packageVisitText, "第 2 / 4 次")
+  assert.match(state.orderRowClassName({ row }), /order-row--urgent/)
+
+  locale.value = "en"
+  const totalOnly = state.parseOrderRow({
+    orderId: 89, orderNo: "PKG124", packageOrder: true, packageTotalTimes: 4, tags: [],
+  })
+  assert.equal(totalOnly.packageCurrentSeq, null)
+  assert.equal(totalOnly.packageVisitText, "4 visits")
+  assert.equal(totalOnly.tags.length, 0)
+
+  state.query.acceptStatuses = [0, 1, 3]
+  await state.fetchOrders()
+  assert.deepEqual(calls.pages.at(-1).acceptStatuses, [0, 1, 3])
+  assert.equal(calls.pages.at(-1).orderStatuses, undefined)
+  state.reset()
+  await flush()
+  assert.deepEqual(clone(state.query.acceptStatuses), [])
 })

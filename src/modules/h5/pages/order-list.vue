@@ -93,7 +93,10 @@
                 <van-icon name="clock-o" aria-hidden="true" />
                 <span>{{ item.serviceTimeText }}</span>
               </div>
-              <strong v-if="item.amountText" class="h5-order-card__amount">{{ item.amountText }}</strong>
+              <strong v-if="item.amountText" class="h5-order-card__amount">
+                <ZeroPrice v-if="hasFreeOrderPrice(item.record)" :original="item.record.originalAmountWithTax" />
+                <template v-else>{{ item.amountText }}</template>
+              </strong>
               <div
                 v-if="item.specText || item.addOnsText"
                 class="h5-order-card__selections"
@@ -410,6 +413,8 @@ import {
 import { useCart } from "@/modules/client/composables/useCart"
 import { buildPackageVisitProgress } from "@/modules/client/utils/package-visit-progress"
 import H5BookingRescheduleSheet from "../components/H5BookingRescheduleSheet.vue"
+import ZeroPrice from "@/modules/client/components/ZeroPrice.vue"
+import { hasFreeOrderPrice } from "@/modules/client/utils/zero-price"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
 import RescheduleSuccessDialog from "@/modules/client/components/RescheduleSuccessDialog.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
@@ -726,7 +731,7 @@ const formatAmount = (value?: number | string | null, fallback = "AED 0") => {
   if (!Number.isFinite(numeric) || numeric < 0) {
     return fallback
   }
-  const text = Number.isInteger(numeric) ? String(numeric) : numeric.toFixed(2)
+  const text = numeric === 0 || !Number.isInteger(numeric) ? numeric.toFixed(2) : String(numeric)
   return `AED ${text}`
 }
 

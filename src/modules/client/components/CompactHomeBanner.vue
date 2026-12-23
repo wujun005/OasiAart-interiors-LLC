@@ -70,6 +70,7 @@ const emit = defineEmits<{ action: []; image: [event: MouseEvent] }>()
 .compact-home-banner {
   --banner-ink: #0a1c31;
   --banner-gold: #d3ac75;
+  --banner-fade-angle: 90deg;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -84,9 +85,13 @@ const emit = defineEmits<{ action: []; image: [event: MouseEvent] }>()
   text-align: start;
 }
 
+.compact-home-banner:dir(rtl) { --banner-fade-angle: 270deg; }
+
 .compact-home-banner__media {
   position: absolute;
-  inset: 0 0 0 auto;
+  inset-block: 0;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
   width: 50%;
   overflow: hidden;
   border: 0;
@@ -97,7 +102,7 @@ const emit = defineEmits<{ action: []; image: [event: MouseEvent] }>()
 .compact-home-banner__media::after {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, var(--banner-ink), rgb(10 28 49 / 45%) 20%, transparent 39%);
+  background: linear-gradient(var(--banner-fade-angle), var(--banner-ink), rgb(10 28 49 / 45%) 20%, transparent 39%);
   content: '';
   pointer-events: none;
 }

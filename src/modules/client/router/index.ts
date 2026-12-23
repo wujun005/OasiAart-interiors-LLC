@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router';
 import ProfilePage from '@/modules/client/pages/profile.vue';
 import { clearStoredAuthState, getStoredAuthSnapshot } from '@/utils/auth-state';
 import { trackPageView } from '@/modules/client/utils/metaPixel';
+import { preparePaymentReturn } from '@/modules/client/utils/payment-return';
 
 const routes: RouteRecordRaw[] = [
   // C端：/index 开头
@@ -131,6 +132,7 @@ const routes: RouteRecordRaw[] = [
     : []),
 ];
 
+preparePaymentReturn(false);
 export const router = createRouter({
   history: createWebHistory(),
   routes,

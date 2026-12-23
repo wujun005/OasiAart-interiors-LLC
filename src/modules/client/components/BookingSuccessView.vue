@@ -1,41 +1,52 @@
 <template>
-  <main class="booking-success" :class="{ 'booking-success--mobile': mobile }">
-    <section class="booking-success__card">
-      <div class="booking-success__check" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7" /></svg>
-      </div>
-      <span class="booking-success__eyebrow hourx-wordmark">HOURX HOME</span>
-      <h1>{{ locale.startsWith('ar') ? 'تم استلام الدفعة' : locale.startsWith('zh') ? '已收到付款' : 'Payment received' }}</h1>
-      <p>{{ paymentMessage }}</p>
+  <div class="payment-result" :class="{ 'payment-result--mobile': mobile }" :dir="lang === 'ar' ? 'rtl' : 'ltr'">
+    <section class="receipt" aria-labelledby="receipt-heading">
+      <header role="status" aria-live="polite" aria-atomic="true">
+        <span class="status-icon" :class="{ success, warning: state === 'failed' || state === 'closed' }" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path v-if="success" d="m5 12 4.5 4.5L19 7" />
+            <path v-else-if="state === 'checking' || state === 'pending'" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2" />
+            <path v-else d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 3v.1" />
+          </svg>
+        </span>
+        <h1 id="receipt-heading">{{ copy[state] }}</h1>
+        <p>{{ message }}</p>
+      </header>
 
-      <dl class="booking-success__summary">
-        <div><dt>{{ locale.startsWith('ar') ? 'رقم الطلب' : locale.startsWith('zh') ? '订单编号' : 'Order ID' }}</dt><dd>{{ orderReference }}</dd></div>
-        <div v-if="service"><dt>{{ locale.startsWith('ar') ? 'الخدمة' : locale.startsWith('zh') ? '服务' : 'Service' }}</dt><dd>{{ service }}</dd></div>
-        <div v-if="scheduled"><dt>{{ locale.startsWith('ar') ? 'تاريخ الموعد ووقته' : locale.startsWith('zh') ? '预约日期和时间' : 'Scheduled date and time' }}</dt><dd>{{ scheduled }}</dd></div>
-        <div v-if="amount"><dt>{{ locale.startsWith('ar') ? 'المبلغ المدفوع' : locale.startsWith('zh') ? '支付金额' : 'Amount paid' }}</dt><dd class="booking-success__amount">{{ amount }}</dd></div>
-      </dl>
-
-      <div class="booking-success__notice">
-        <span>i</span>
-        {{ locale.startsWith('ar') ? 'تكتمل مزامنة حالة الطلب عادة خلال ثوانٍ. يرجى عدم تكرار الدفع.' : locale.startsWith('zh') ? '订单状态通常会在数秒内完成同步，无需重复支付。' : 'Order status usually synchronizes within a few seconds. Please do not submit payment again.' }}
+      <div v-if="orders.length" class="details">
+        <div v-for="order in orders" :key="order.orderNo" class="item">
+          <strong>{{ serviceName(order) }}</strong>
+          <span v-for="(line, index) in paidExtras" :key="index">{{ line }}</span>
+          <span v-if="schedule(order)">{{ schedule(order) }}</span>
+          <span class="reference">{{ copy.reference }} <bdi>{{ order.orderNo }}</bdi></span>
+        </div>
+        <div v-if="state === 'paid' && total != null" class="total">
+          <span>{{ request?.addonId ? copy.addonAmount : copy.amount }}</span>
+          <bdi dir="ltr"><small>AED</small> {{ total.toFixed(2) }}</bdi>
+        </div>
       </div>
 
-      <AddExtraServiceButton v-if="canAddExtra" class="booking-success__extras" @click="goAddExtra" />
-      <div class="booking-success__actions">
-        <button type="button" class="primary" @click="router.push({ name: ordersRoute, query: { kind: listKind } })">{{ listKind === 'package' ? (locale.startsWith('ar') ? 'عرض باقاتي' : locale.startsWith('zh') ? '查看我的套餐' : 'View My Packages') : (locale.startsWith('ar') ? 'عرض حجوزاتي' : locale.startsWith('zh') ? '查看我的预约' : 'View My Bookings') }}</button>
-        <button type="button" class="secondary" @click="router.push(mobile ? { name: 'h5-home' } : { path: '/' })">{{ locale.startsWith('ar') ? 'العودة إلى الرئيسية' : locale.startsWith('zh') ? '返回首页' : 'Back to Home' }}</button>
+      <div class="actions">
+        <button v-if="canRetry" class="primary" type="button" @click="retry++">{{ copy.retry }}</button>
+        <button type="button" :class="canRetry ? 'link' : 'primary'" @click="viewBooking">{{ bookingAction }}</button>
       </div>
+      <AddExtraServiceButton v-if="canAddExtra" class="extras" compact @click="goAddExtra" />
+      <button type="button" class="link home" @click="router.push(mobile ? { name: 'h5-home' } : { path: '/' })">{{ copy.home }}</button>
     </section>
-  </main>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
+import { getClientOrderDetail, getClientOrderDetailById, type OrderListRecord } from '@/modules/client/api';
+import { useCart } from '@/modules/client/composables/useCart';
+import { normalizeClientLocale, pickContentText } from '@/modules/client/locales/supported';
 import { formatServiceSchedule } from '@/modules/client/utils/order-date-time';
-import { singleOrderReference } from '@/modules/client/utils/order-addons';
-import { customerOrderStatusCopy } from '@/modules/client/utils/order-localization';
+import { canAddPaidOrderAddons, singleOrderReference } from '@/modules/client/utils/order-addons';
+import { customerOrderStatus } from '@/modules/client/utils/order-localization';
+import { isPackage, receiptRequest, receiptOrderStatus, receiptTotal, verifyOrder, type ReceiptState } from '@/modules/client/utils/payment-receipt';
 import AddExtraServiceButton from '@/modules/client/components/AddExtraServiceButton.vue';
 import { trackPurchaseOnce } from '@/modules/client/utils/metaPixel';
 
@@ -43,63 +54,245 @@ const props = withDefaults(defineProps<{ mobile?: boolean }>(), { mobile: false 
 const route = useRoute();
 const router = useRouter();
 const { locale } = useI18n({ useScope: 'global' });
-const textQuery = (name: string) => Array.isArray(route.query[name]) ? String(route.query[name]?.[0] || '') : String(route.query[name] || '');
-const orderReference = computed(() => textQuery('orderNo') || textQuery('orderId') || (locale.value.startsWith('ar') ? 'جارٍ المعالجة' : locale.value.startsWith('zh') ? '正在生成' : 'Processing'));
-const service = computed(() => textQuery('service'));
-const scheduled = computed(() => {
-  const value = textQuery('scheduled');
-  return value ? formatServiceSchedule(value, locale.value, value) : '';
+const lang = computed(() => normalizeClientLocale(locale.value));
+const { refreshCart } = useCart({ initialize: false });
+const copy = computed(() => ({
+  en: {
+    paid: 'Payment successful', free: 'Order placed', pending: 'Payment pending', checking: 'Checking your payment',
+    unknown: 'Payment not verified', failed: 'Payment not completed', closed: 'Order status changed',
+    wait: 'Please don’t pay again while we check your order.', check: 'Check your orders before making another payment.',
+    closedHint: 'Check your booking for the latest status.', freeHint: 'No payment was needed for this order.',
+    packageHint: 'View your package to manage your visits.', cartHint: 'Check each booking for its latest status.',
+    addonHint: 'Your add-ons are now part of this booking.', reference: 'Order ID', service: 'Home service', package: 'Package',
+    amount: 'Amount paid', addonAmount: 'Paid for add-ons', view: 'View booking', viewPackage: 'View package',
+    list: 'My orders', retry: 'Check status', home: 'Back to home',
+  },
+  zh: {
+    paid: '支付成功', free: '下单成功', pending: '支付结果确认中', checking: '正在核对付款',
+    unknown: '暂时无法确认付款', failed: '支付未完成', closed: '订单状态已更新',
+    wait: '正在核对订单，请勿重复付款。', check: '请先到我的订单核对付款状态，避免重复支付。',
+    closedHint: '请查看订单了解最新进度。', freeHint: '本次订单无需付款。',
+    packageHint: '可在套餐详情中查看和管理每次上门。', cartHint: '可在我的订单中查看每笔预约的进度。',
+    addonHint: '本次加购项目已添加到原预约。', reference: '订单编号', service: '上门服务', package: '套餐',
+    amount: '实付金额', addonAmount: '本次加购实付', view: '查看预约', viewPackage: '查看套餐',
+    list: '我的订单', retry: '查询支付状态', home: '返回首页',
+  },
+  ar: {
+    paid: 'تم الدفع بنجاح', free: 'تم تقديم الطلب', pending: 'الدفع قيد التحقق', checking: 'نتحقق من دفعتك',
+    unknown: 'تعذّر تأكيد الدفع', failed: 'لم يكتمل الدفع', closed: 'تغيّرت حالة الطلب',
+    wait: 'يرجى عدم تكرار الدفع أثناء التحقق من طلبك.', check: 'تحقّق من حالة طلبك قبل تكرار الدفع.',
+    closedHint: 'راجع حجزك لمعرفة آخر المستجدات.', freeHint: 'لم يكن هذا الطلب يتطلب أي دفعة.',
+    packageHint: 'يمكنك إدارة زياراتك من تفاصيل الباقة.', cartHint: 'راجع طلباتك لمعرفة حالة كل حجز.',
+    addonHint: 'تمت إضافة الخدمات الإضافية إلى حجزك.', reference: 'رقم الطلب', service: 'خدمة منزلية', package: 'باقة',
+    amount: 'المبلغ المدفوع', addonAmount: 'المبلغ المدفوع للإضافات', view: 'عرض الحجز', viewPackage: 'عرض الباقة',
+    list: 'طلباتي', retry: 'التحقق من حالة الدفع', home: 'العودة إلى الرئيسية',
+  },
+})[lang.value]);
+
+const request = computed(() => receiptRequest(route.query));
+const orders = ref<OrderListRecord[]>([]);
+const state = ref<ReceiptState>('checking');
+const retry = ref(0);
+const success = computed(() => state.value === 'paid' || state.value === 'free');
+const total = computed(() => receiptTotal(orders.value, request.value?.addonId ?? ''));
+const single = computed(() => orders.value.length === 1 ? orders.value[0] : undefined);
+const paidExtras = computed(() => {
+  const id = request.value?.addonId;
+  if (!id || !success.value) return [];
+  return (single.value?.attachSelections ?? [])
+    .filter(item => String(item.addonPaymentId) === id)
+    .map(item => {
+      const name = pickContentText(item.attachValueNameI18n, lang.value, item.attachValueName);
+      return name && Number(item.quantity) > 1 ? `${name} × ${item.quantity}` : name;
+    })
+    .filter(Boolean);
 });
-const amount = computed(() => {
-  const value = textQuery('amount').replace(/^AED\s*|\s*AED$/gi, '');
-  return value ? `AED ${Number(value).toFixed(2)}` : '';
-});
-const ordersRoute = computed(() => props.mobile ? 'h5-orders' : 'order-list');
-const listKind = computed(() => textQuery('kind') === 'package' ? 'package' : 'booking');
-const paymentMessage = computed(() => {
-  const kind = textQuery('kind');
-  if (kind === 'booking') return customerOrderStatusCopy('arranging', locale.value).message;
-  if (kind === 'package') {
-    return locale.value.startsWith('ar')
-      ? 'يمكنك متابعة حالة الباقة من صفحة باقاتي.'
-      : locale.value.startsWith('zh')
-        ? '您可以在我的套餐中查看最新进度。'
-        : 'You can find the latest status in My Packages.';
-  }
-  return locale.value.startsWith('ar')
-    ? 'يمكنك متابعة أحدث حالة لكل طلب.'
-    : locale.value.startsWith('zh')
-      ? '您可以查看各笔订单的最新进度。'
-      : 'You can check the latest status of each order.';
-});
-const addonReference = computed(() => singleOrderReference(route.query.orderId, route.query.orderNo));
-const addonOrderId = computed(() => addonReference.value?.orderId || '');
-const addonOrderNo = computed(() => addonReference.value?.orderNo || '');
-const canAddExtra = computed(() => listKind.value !== 'package' && Boolean(addonReference.value));
-onMounted(() => {
-  const reference = textQuery('orderNo') || textQuery('orderId');
-  trackPurchaseOnce({
-    orderId: reference,
-    contentIds: reference.split(/[,，]/),
-    contentName: textQuery('service'),
-    contentType: textQuery('kind') === 'package' ? 'product_group' : 'product',
-    value: textQuery('amount'),
-  });
+const canRetry = computed(() => request.value && ['unknown', 'pending'].includes(state.value));
+const bookingAction = computed(() => !single.value ? copy.value.list : isPackage(single.value) ? copy.value.viewPackage : copy.value.view);
+const message = computed(() => {
+  const words = copy.value;
+  if (state.value === 'pending' || state.value === 'checking') return words.wait;
+  if (state.value === 'closed') return words.closedHint;
+  if (!success.value) return words.check;
+  if (state.value === 'free') return words.freeHint;
+  if (request.value?.addonId) return words.addonHint;
+  const order = single.value;
+  if (!order) return words.cartHint;
+  if (isPackage(order)) return words.packageHint;
+  return customerOrderStatus(order, receiptOrderStatus(order), locale.value)?.message ?? words.closedHint;
 });
 
-const goAddExtra = () => {
-  if (!canAddExtra.value) return;
+function serviceName(order: OrderListRecord) {
+  if (isPackage(order)) return pickContentText(order.packageNameI18n || order.nameI18n, lang.value, copy.value.package);
+  return pickContentText(order.spuNameI18n, lang.value, order.spuName || copy.value.service);
+}
+
+function schedule(order: OrderListRecord) {
+  // A package header can contain an old time. Use the actual visit, when unambiguous.
+  const visits = order.fulfillmentList?.filter(item => !item.cancelTime);
+  const source = isPackage(order) ? (visits?.length === 1 ? visits[0] : undefined) : order;
+  const time = source?.serviceDateTime || source?.serviceTimeDisplay;
+  return time ? formatServiceSchedule(time, lang.value, time) : '';
+}
+
+// Only a matching order from the signed-in customer's API can confirm payment.
+// A successful redirect, a supplied amount or a paid parent order is insufficient.
+watch([request, retry], ([current], _, onCleanup) => {
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => { active = false; clearTimeout(timer); });
+  orders.value = [];
+  const failed = route.query.outcome === 'failed';
+  if (!current) {
+    state.value = failed ? 'failed' : 'unknown';
+    return;
+  }
+  state.value = 'checking';
+  const { references, addonId } = current;
+  const records: OrderListRecord[] = [];
+  const delays = [1500, 3000, 6000];
+  const check = async (attempt: number) => {
+    try {
+      // Avoid opening an unbounded number of requests for a cart.
+      for (let start = 0; start < references.length; start += 4) {
+        await Promise.all(references.slice(start, start + 4).map(async ({ id, no }, offset) => {
+          const index = start + offset;
+          const previous = records[index];
+          if (previous && verifyOrder(previous, addonId) === 'paid') return;
+          const order = await (no ? getClientOrderDetail(no) : getClientOrderDetailById(id!));
+          if (!order?.orderNo || (no && no !== order.orderNo) || (id && id !== String(order.orderId))) {
+            throw new Error('Unmatched checkout order');
+          }
+          records[index] = order;
+        }));
+        if (!active) return;
+      }
+    } catch {
+      if (active) state.value = 'unknown';
+      return;
+    }
+    orders.value = [...records];
+    const states = records.map(order => verifyOrder(order, addonId));
+    if (states.includes('closed')) state.value = 'closed';
+    else if (states.includes('unknown')) state.value = 'unknown';
+    else if (states.includes('pending')) {
+      state.value = failed ? 'failed' : 'pending';
+      const delay = delays[attempt];
+      if (!failed && delay != null) timer = setTimeout(() => void check(attempt + 1), delay);
+    } else {
+      state.value = total.value === 0 ? 'free' : 'paid';
+      if (addonId) return;
+      void refreshCart().catch(() => {});
+      if (!total.value) return;
+      const numbers = records.map(item => item.orderNo!);
+      trackPurchaseOnce({
+        orderId: numbers.join(','), contentIds: numbers,
+        contentName: records.map(serviceName).join(', '),
+        contentType: single.value && isPackage(single.value) ? 'product_group' : 'product',
+        value: total.value,
+      });
+    }
+  };
+  void check(0);
+}, { immediate: true });
+
+function viewBooking() {
+  const orderNo = single.value?.orderNo;
+  if (orderNo) {
+    void router.push({ name: props.mobile ? 'h5-order-detail' : 'order-detail', params: { orderNo } });
+  } else {
+    void router.push({ name: props.mobile ? 'h5-orders' : 'order-list' });
+  }
+}
+
+const addonReference = computed(() => singleOrderReference(route.query.orderId, route.query.orderNo));
+const canAddExtra = computed(() => success.value && !request.value?.addonId && route.query.kind !== 'package'
+  && addonReference.value && single.value && canAddPaidOrderAddons(single.value, receiptOrderStatus(single.value)));
+
+function goAddExtra() {
+  const ref = addonReference.value;
+  if (!canAddExtra.value || !ref) return;
   void router.push({
     name: props.mobile ? 'h5-order-addons' : 'order-addons',
     query: {
-      ...(addonOrderId.value ? { orderId: addonOrderId.value } : {}),
-      ...(addonOrderNo.value ? { orderNo: addonOrderNo.value } : {}),
+      ...(ref.orderId ? { orderId: ref.orderId } : {}),
+      ...(ref.orderNo ? { orderNo: ref.orderNo } : {}),
     },
   });
-};
+}
 </script>
 
-<style scoped lang="scss">
-.booking-success { min-height:100vh;padding:54px 20px;display:grid;place-items:center;background:radial-gradient(circle at 50% 0,rgba(23,105,194,.16),transparent 34%),#f4f7fb;color:#05152b; }.booking-success__card { width:min(680px,100%);padding:44px clamp(22px,6vw,56px);border:1px solid rgba(255,255,255,.9);border-radius:28px;background:#fff;text-align:center;box-shadow:0 28px 80px rgba(5,21,43,.13); }.booking-success__check { width:76px;height:76px;margin:0 auto 20px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#19a95b,#0f8c48);color:#fff;box-shadow:0 16px 30px rgba(21,153,80,.25); }.booking-success__check svg { width:42px;height:42px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round; }.booking-success__eyebrow { color:#1769c2;font-size:11px;font-weight:900;letter-spacing:.19em; }.booking-success h1 { margin:9px 0 12px;font-size:clamp(28px,5vw,42px);line-height:1.12; }.booking-success>section>p { max-width:530px;margin:0 auto;color:#64748b;font-size:14px;line-height:1.7; }.booking-success__summary { margin:28px 0 18px;padding:6px 20px;border:1px solid #e3eaf1;border-radius:18px;background:#f8fafc;text-align: start; }.booking-success__summary>div { padding:14px 0;display:grid;grid-template-columns:140px minmax(0,1fr);gap:16px;border-bottom:1px solid #e8edf2; }.booking-success__summary>div:last-child { border-bottom:0; }.booking-success__summary dt { color:#8290a2;font-size:12px;font-weight:700; }.booking-success__summary dd { margin:0;color:#25364b;font-size:13px;font-weight:800;text-align:end;overflow-wrap:anywhere; }.booking-success__summary .booking-success__amount { color:#1769c2;font-size:17px; }.booking-success__notice { padding:12px 14px;border-radius:13px;display:flex;align-items:flex-start;gap:9px;background:#edf5ff;color:#526a84;font-size:11px;line-height:1.55;text-align: start; }.booking-success__notice span { width:18px;height:18px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;background:#1769c2;color:#fff;font-weight:900; }.booking-success__actions { margin-top:24px;display:grid;grid-template-columns:repeat(2,1fr);gap:10px; }.booking-success__actions button { min-height:48px;border-radius:13px;font-weight:900;cursor:pointer; }.booking-success__extras { margin-top:22px; }.booking-success__actions .primary { border:0;background:#05152b;color:#fff;box-shadow:0 12px 25px rgba(5,21,43,.18); }.booking-success__actions .secondary { border:1px solid #d5dee8;background:#fff;color:#334155; }
-@media(max-width:520px){.booking-success { padding:18px 14px;align-items:start; }.booking-success__card { margin-top:20px;padding:32px 18px 22px;border-radius:23px; }.booking-success__check { width:64px;height:64px; }.booking-success__summary { padding:4px 14px; }.booking-success__summary>div { grid-template-columns:105px minmax(0,1fr);gap:10px; }.booking-success__actions { grid-template-columns:1fr; }.booking-success__actions .primary { order:-1; }}
+<style scoped>
+.payment-result {
+  --ink: #071c32;
+  --muted: #576473;
+  --green: #087764;
+  display: grid;
+  place-items: center;
+  min-height: calc(100svh - 80px);
+  padding: 40px 20px;
+  background: #f7f6f2;
+  color: var(--ink);
+}
+.payment-result--mobile {
+  min-height: 100svh;
+  padding: max(20px, env(safe-area-inset-top)) 14px max(20px, env(safe-area-inset-bottom));
+}
+.payment-result, .receipt, .receipt * { box-sizing: border-box; }
+.receipt {
+  width: min(100%, 520px);
+  min-width: 0;
+  padding: 34px clamp(20px, 5vw, 36px) 18px;
+  background: #fff;
+  border: 1px solid #e7e5de;
+  box-shadow: 0 12px 34px #071c320a;
+  border-radius: 24px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.status-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #f7f1e7;
+  color: #8b6c3f;
+  box-shadow: 0 0 0 7px #fcfaf6;
+}
+.status-icon.success { color: white; background: var(--green); box-shadow: 0 0 0 7px #e7f5ef; }
+.status-icon.warning { color: #aa423f; background: #fcefee; box-shadow: 0 0 0 7px #fff8f7; }
+.status-icon svg { width: 32px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.receipt h1 { margin: 22px 0 8px; font-size: clamp(24px, 5vw, 30px); font-weight: 750; line-height: 1.2; }
+.receipt p { max-width: 40ch; margin: 0 auto; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.details { margin: 22px 0 0; border: 1px solid #e6e5de; border-radius: 14px; text-align: start; background: #fbfaf7; }
+.item { display: grid; gap: 6px; padding: 16px; font-size: 14px; line-height: 1.45; }
+.item strong { font-size: 16px; font-weight: 700; }
+.item + .item { border-top: 1px solid #e6e5de; }
+.reference { font-size: 12px; color: var(--muted); }
+.reference bdi { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
+.total {
+  display: flex;
+  gap: 6px 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 13px 16px;
+  border-top: 1px dashed #d1d1c9;
+  font-size: 14px;
+  font-weight: 600;
+}
+.total bdi { font-size: 23px; font-weight: 750; color: var(--green); }
+.total small { font-size: 14px; }
+.actions { display: grid; margin-top: 20px; gap: 6px; }
+.primary, .link { cursor: pointer; font: inherit; font-size: 15px; font-weight: 650; border: none; padding: 10px; border-radius: 12px; }
+.primary { min-height: 50px; color: #fff; background: var(--ink); }
+.link { min-height: 44px; color: var(--ink); background: transparent; }
+.home { display: block; margin: 6px auto 0; color: var(--muted); font-size: 14px; }
+.extras { margin-top: 14px; }
+.primary:focus-visible, .link:focus-visible { outline: 3px solid #86cabc; outline-offset: 2px; }
+@media (max-width: 520px) {
+  .receipt { padding: 28px 18px 12px; border-radius: 20px; }
+  .item, .total { padding: 13px; }
+}
 </style>

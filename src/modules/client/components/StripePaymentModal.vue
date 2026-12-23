@@ -50,8 +50,12 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { checkStripeSubmission, stripeReturnUrl, type CheckoutResultRoute } from '@/modules/client/utils/checkout-result';
 
+const router = useRouter();
 const props = defineProps<{
+  destination: CheckoutResultRoute;
   visible: boolean;
   clientSecret: string;
   customerSessionClientSecret?: string;
@@ -63,7 +67,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
-  paid: [];
+  submitted: [];
   error: [message: string];
 }>();
 
@@ -121,7 +125,7 @@ const initialize = async () => {
   try {
     await loadStripe();
     const key = String(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '').trim();
-    if (!key) throw new Error(props.locale.startsWith('ar') ? 'مفتاح Stripe العام غير مُعد' : locale === 'zh' ? 'Stripe 公钥未配置' : 'Stripe publishable key is not configured');
+    if (!key) throw new Error(props.locale.startsWith('ar') ? 'مفتاح Stripe العام غير مُعد' : props.locale === 'zh' ? 'Stripe 公钥未配置' : 'Stripe publishable key is not configured');
     stripe = (window as any).Stripe(key, { locale: props.locale.startsWith('ar') ? 'ar' : props.locale.startsWith('zh') ? 'zh' : 'en' });
     elements = stripe.elements({
       clientSecret: props.clientSecret,
@@ -153,17 +157,19 @@ const initialize = async () => {
 };
 
 const confirmPayment = async () => {
-  if (!stripe || !elements || submitting.value) return;
+  if (!stripe || !elements || submitting.value || !props.visible) return;
+  const currentElements = elements;
   submitting.value = true;
   errorText.value = '';
   try {
     const result = await stripe.confirmPayment({
       elements,
-      confirmParams: { return_url: window.location.href },
+      confirmParams: { return_url: stripeReturnUrl(router, props.destination) },
       redirect: 'if_required',
     });
-    if (result?.error) throw new Error(result.error.message || 'Payment failed');
-    emit('paid');
+    if (elements !== currentElements || !props.visible) return;
+    checkStripeSubmission(result, props.locale);
+    emit('submitted');
   } catch (error: any) {
     errorText.value = String(error?.message || 'Payment failed');
     emit('error', errorText.value);

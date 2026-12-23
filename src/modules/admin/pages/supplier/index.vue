@@ -610,6 +610,7 @@
                 <span v-if="packageQuoteReview && packageIncludedServices">{{ packageIncludedServices }}</span>
                 <span>{{ t('admin.platformSuppliers.reviewStatus') }}: {{ quoteStatusLabel(skuStatus, skuStatusI18n) }}</span>
                 <span>{{ t('admin.supplierPricing.quoteMode') }}: {{ quoteModeText }}</span>
+                <span v-if="!packageQuoteReview && quoteTypeText">{{ t('admin.supplierPricing.quoteType') }}: {{ quoteTypeText }}</span>
               </p>
               <div v-if="hourlyQuoteReview" class="quote-head__hourly-rates">
                 <span v-if="quantityQuote">{{ t('admin.platformSuppliers.quantityRateLabel') }}: {{ hourlyRateText(skuUnitPrice, true) }}</span>
@@ -883,7 +884,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import AdminBreadcrumb from '@/modules/admin/components/AdminBreadcrumb.vue'
 import SupplierDocumentPreview from '@/modules/admin/components/SupplierDocumentPreview.vue'
-import { listBySpu, listSpuAttachCatalog, page as productPage } from '@/modules/admin/api/spu'
+import { detial, listBySpu, listSpuAttachCatalog, page as productPage } from '@/modules/admin/api/spu'
+import { fallbackQuoteTypeLabel, quoteTypeFromProductDetail } from '@/modules/admin/utils/productQuoteType'
 import { page as supplierPage } from '@/modules/admin/api/supplier'
 import SupplierQuoteImportHistory from '@/modules/admin/components/SupplierQuoteImportHistory.vue'
 import { openPdfInNewPage } from '@/modules/admin/utils/documentPreview'
@@ -1217,6 +1219,8 @@ const skuRows = ref<any[]>([])
 const hourlyCompareSources = ref<any[]>([])
 const skuAttaches = ref<Array<{ attachValueId: number; typeName: string; typeNameI18n?: Record<string, unknown> | null; name: string; nameI18n?: Record<string, unknown> | null; unit?: string; unitI18n?: Record<string, unknown> | null; platformPrice: unknown; platformPriceWithTax?: unknown; profitRate?: unknown; approvedProfitRate?: unknown; approvedPrice: unknown; offered: boolean; quotePrice: unknown; reviewStatus?: number; rejectReason?: string }>>([])
 const skuQuoteMode = ref<number | null>(null)
+const skuQuoteType = ref(1)
+const skuQuoteTypeI18n = ref<Record<string, string> | null>(null)
 const skuReviewByUnitPrice = ref(false)
 const skuUnitPrice = ref<unknown>(null)
 const skuUnitPriceWithMaterial = ref<unknown>(null)
@@ -2563,6 +2567,14 @@ const quoteModeText = computed(() => {
   if (skuQuoteMode.value === 1) return t('admin.platformSuppliers.fixedPrice')
   return t('admin.platformSuppliers.modeUnset')
 })
+const quoteTypeText = computed(() => {
+  if (packageQuoteReview.value) return ''
+  return pickI18nText(
+    skuQuoteTypeI18n.value,
+    locale.value,
+    fallbackQuoteTypeLabel(skuQuoteType.value, String(locale.value)),
+  )
+})
 const hourlyQuoteReview = computed(() => quoteUsesHourlyReview({
   quoteMode: skuQuoteMode.value,
   reviewByUnitPrice: skuReviewByUnitPrice.value,
@@ -3314,6 +3326,8 @@ const openSkus = async (row: any) => {
   skuStatusI18n.value = row.statusI18n || null
   skuRejectReason.value = row.rejectReason || ''
   skuQuoteMode.value = null
+  skuQuoteType.value = 1
+  skuQuoteTypeI18n.value = null
   skuReviewByUnitPrice.value = false
   skuUnitPrice.value = null
   skuUnitPriceWithMaterial.value = null
@@ -3363,6 +3377,19 @@ const openSkus = async (row: any) => {
     } catch {
       columns = []
       specSkus = []
+    }
+    if (!packageId) {
+      try {
+        const product = typeof detial === 'function' ? await detial(row.spuId) : null
+        if (product != null) {
+          const parsed = quoteTypeFromProductDetail(product)
+          skuQuoteType.value = parsed.quoteType
+          skuQuoteTypeI18n.value = parsed.quoteTypeI18n
+        }
+      } catch {
+        skuQuoteType.value = 1
+        skuQuoteTypeI18n.value = null
+      }
     }
     const catalogInputs = catalogHourlyInputs(specSkus)
     const quotedInputs = quoteHourlyInputs(quoteSkus)

@@ -10,19 +10,19 @@
           class="compare-chart__choice"
           :class="{ 'is-selected': sku.key === selectedSku.key }"
           :aria-pressed="sku.key === selectedSku.key"
-          :title="[grouped ? sku.spuName : '', labelFor(sku), `SKU ${sku.skuCode}`].filter(Boolean).join(' · ')"
+          :title="[grouped ? sku.spuName : '', labelFor(sku), captionFor(sku)].filter(Boolean).join(' · ')"
           @click="selectedKey = sku.key"
         >
           <span v-if="grouped && sku.spuName" class="compare-chart__service">{{ sku.spuName }}</span>
           <b>{{ labelFor(sku) }}</b>
-          <small>SKU {{ sku.skuCode }}</small>
+          <small>{{ captionFor(sku) }}</small>
           <span class="compare-chart__range">{{ formatCompareMoney(sku.lowestPrice) }}<template v-if="sku.highestPrice != null && sku.highestPrice !== sku.lowestPrice"> – {{ formatCompareMoney(sku.highestPrice) }}</template><small>AED</small></span>
         </button>
       </div>
     </nav>
     <section class="compare-chart__detail" :aria-label="labelFor(selectedSku)">
       <header class="compare-chart__heading">
-        <div><span v-if="grouped && selectedSku.spuName" class="compare-chart__service">{{ selectedSku.spuName }}</span><h3 :title="labelFor(selectedSku)">{{ labelFor(selectedSku) }}</h3><small>SKU {{ selectedSku.skuCode }}</small></div>
+        <div><span v-if="grouped && selectedSku.spuName" class="compare-chart__service">{{ selectedSku.spuName }}</span><h3 :title="labelFor(selectedSku)">{{ labelFor(selectedSku) }}</h3><small>{{ captionFor(selectedSku) }}</small></div>
         <span class="compare-chart__unit">AED</span>
       </header>
       <div class="compare-chart__metrics">
@@ -71,7 +71,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { pickI18nText } from '@/modules/admin/utils/i18n'
 import type { FilteredCompareSkuRow } from '@/modules/admin/utils/quoteCompareFilters'
-import { formatCompareMoney, formatProfitPercent, type CompareCell, type CompareSupplier } from '@/modules/admin/utils/supplierQuoteCompare'
+import { compareRowCaption, compareRowKind, formatCompareMoney, formatProfitPercent, type CompareCell, type CompareSupplier } from '@/modules/admin/utils/supplierQuoteCompare'
 
 const props = defineProps<{
   skus: FilteredCompareSkuRow[]
@@ -85,7 +85,10 @@ watch(() => props.skus.map(sku => sku.key), keys => {
   if (!keys.includes(selectedKey.value)) selectedKey.value = keys[0] || ''
 }, { immediate: true })
 const selectedSku = computed(() => props.skus.find(sku => sku.key === selectedKey.value) || null)
-const labelFor = (sku: FilteredCompareSkuRow) => props.labels[sku.key] || sku.skuCode
+const labelFor = (sku: FilteredCompareSkuRow) => props.labels[sku.key] || sku.attachValueName || sku.skuCode
+const captionFor = (sku: FilteredCompareSkuRow) => compareRowKind(sku) === 'attach'
+  ? [t('admin.quoteCompare.attach'), sku.attachTypeName].filter(Boolean).join(' · ')
+  : compareRowCaption(sku)
 const priceOf = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 const supplierRows = computed(() => props.suppliers.map((supplier, index) => {
   const cell = selectedSku.value?.cells[supplier.id]

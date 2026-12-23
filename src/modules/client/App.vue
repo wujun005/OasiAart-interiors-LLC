@@ -53,4 +53,12 @@ watch(
 .client-layout--plain .client-layout__main {
   min-height: 100vh;
 }
+
+.client-layout--home[data-festival-theme] :deep(.site-header) {
+  background: var(--festival-header-bg);
+}
+
+.client-layout--home[data-festival-theme] :deep(.home-page) {
+  background: var(--festival-ambient-bg), var(--hourx-client-canvas);
+}
 </style>

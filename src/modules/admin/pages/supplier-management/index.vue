@@ -2640,6 +2640,12 @@
                 )
               }}
             </p>
+            <p v-if="!packageMode && quoteTypeText" class="portal-quote-type">
+              {{ t("admin.supplierPricing.quoteType") }} · {{ quoteTypeText }}
+            </p>
+            <p v-if="!packageMode && quoteTypeText" class="portal-quote-type-hint">
+              {{ t("admin.supplierPricing.quoteTypeHint") }}
+            </p>
             <p v-if="quoteDialog.packageTimes.length" class="portal-service-times">
               <span v-for="(count, index) in quoteDialog.packageTimes" :key="`quote-times-${index}`">{{
                 t("admin.supplierPortal.packageItemTimes", { count })
@@ -3281,6 +3287,10 @@
                   <dt>{{ t("admin.supplierPricing.quoteMode") }}</dt>
                   <dd>{{ quoteModeLabel(quoteDialog.quoteMode) }}</dd>
                 </div>
+                <div v-if="!packageMode && quoteTypeText">
+                  <dt>{{ t("admin.supplierPricing.quoteType") }}</dt>
+                  <dd>{{ quoteTypeText }}</dd>
+                </div>
                 <div v-if="!hourlyQuote && !addonOnlyQuote">
                   <dt>{{ t("admin.supplierPortal.enabledOptions") }}</dt>
                   <dd class="portal-numeric">
@@ -3411,6 +3421,10 @@
             <div>
               <dt>{{ t("admin.supplierPricing.quoteMode") }}</dt>
               <dd>{{ quoteModeLabel(quoteDialog.quoteMode ?? undefined) }}</dd>
+            </div>
+            <div v-if="!packageMode && quoteTypeText">
+              <dt>{{ t("admin.supplierPricing.quoteType") }}</dt>
+              <dd>{{ quoteTypeText }}</dd>
             </div>
             <template v-if="hourlyQuote && !addonOnlyQuote">
               <div v-for="rate in activeHourlyRateFields" :key="rate.key">
@@ -3585,6 +3599,10 @@
                   <dd>
                     {{ quoteModeLabel(quoteDialog.quoteMode ?? undefined) }}
                   </dd>
+                </div>
+                <div v-if="!packageMode && quoteTypeText">
+                  <dt>{{ t("admin.supplierPricing.quoteType") }}</dt>
+                  <dd>{{ quoteTypeText }}</dd>
                 </div>
                 <template v-if="hourlyQuote && !addonOnlyQuote">
                   <div v-for="rate in activeHourlyRateFields" :key="rate.key">
@@ -4871,7 +4889,11 @@ import {
   materialHourStaffCount,
   activeSupplierPackageVisit,
 } from "@/modules/admin/utils/supplier-mine"
-import { listBySpu, staffHourGroups } from "@/modules/admin/api/spu"
+import { detial, listBySpu, staffHourGroups } from "@/modules/admin/api/spu"
+import {
+  fallbackQuoteTypeLabel,
+  quoteTypeFromProductDetail,
+} from "@/modules/admin/utils/productQuoteType"
 import SupplierAvailability from "@/modules/admin/pages/supplier-management/availability.vue"
 import StaffBoard from "@/modules/admin/pages/supplier-management/staff-board.vue"
 import { useAdminSessionStore } from "@/modules/admin/stores/session"
@@ -6426,6 +6448,8 @@ const quoteDialog = reactive({
   priceChangeReason: "",
   priceChangeRejectReason: "",
   quoteMode: null as 1 | 2 | 3 | 4 | null,
+  quoteType: 1,
+  quoteTypeI18n: null as Record<string, string> | null,
   modeReset: false,
   unitPrice: null as number | null,
   unitPriceWithMaterial: null as number | null,
@@ -7990,6 +8014,14 @@ const quoteModeCode = (value: unknown): 1 | 2 | 3 | 4 | null => {
   const code = Number(value)
   return code === 1 || code === 2 || code === 3 || code === 4 ? code : null
 }
+const quoteTypeText = computed(() => {
+  if (packageMode.value) return ""
+  return pickI18nText(
+    quoteDialog.quoteTypeI18n,
+    locale.value,
+    fallbackQuoteTypeLabel(quoteDialog.quoteType, String(locale.value)),
+  )
+})
 const quoteModeLabel = (mode?: number | null) =>
   mode === 1
     ? t("admin.supplierPricing.fixedPrice")
@@ -11924,6 +11956,8 @@ const openServiceQuote = async (row: {
   quoteDialog.priceChangeRejectReason =
     (row as any).priceChangeRejectReason || ""
   quoteDialog.quoteMode = assignedQuoteMode(row)
+  quoteDialog.quoteType = 1
+  quoteDialog.quoteTypeI18n = null
   quoteDialog.unitPrice = row.unitPrice == null ? null : Number(row.unitPrice)
   quoteDialog.unitPriceWithMaterial = blankPositive(row.unitPriceWithMaterial)
   quoteDialog.unitPriceWithoutMaterial = blankPositive(row.unitPriceWithoutMaterial)
@@ -11939,6 +11973,19 @@ const openServiceQuote = async (row: {
   quoteDialog.attaches = []
   try {
     const detail = unwrap(await listBySpu(row.spuId)) || {}
+    if (!packageMode.value) {
+      try {
+        const product = typeof detial === "function" ? await detial(row.spuId) : null
+        if (product != null) {
+          const parsed = quoteTypeFromProductDetail(product)
+          quoteDialog.quoteType = parsed.quoteType
+          quoteDialog.quoteTypeI18n = parsed.quoteTypeI18n
+        }
+      } catch {
+        quoteDialog.quoteType = 1
+        quoteDialog.quoteTypeI18n = null
+      }
+    }
     const quote = packageMode.value
       ? packageFlat.value.find(
           (item) =>

@@ -19,7 +19,7 @@ const load = (source, require = name => { throw new Error(`Unexpected dependency
 const supportedLocales = load(read('src/modules/client/locales/supported.ts'))
 const fulfillment = load(read('src/modules/client/utils/customer-fulfillment.ts'))
 const accountDeletion = load(read('src/modules/client/locales/account-deletion.ts'))
-const helpers = Object.fromEntries(['order-addons', 'order-localization', 'order-date-time'].map(name => [
+const helpers = Object.fromEntries(['order-addons', 'order-localization', 'order-date-time', 'checkout-result'].map(name => [
   `@/modules/client/utils/${name}`, load(read(`src/modules/client/utils/${name}.ts`), dependency => {
     if (dependency === '@/modules/client/utils/customer-fulfillment') return fulfillment
     assert.equal(dependency, '@/modules/client/locales/supported')
@@ -95,7 +95,7 @@ const order = () => ({
 
 async function harness(t, extras = {}) {
   const calls = { details: [], catalog: [], products: [], payments: [], messages: [], pushes: [], replaces: [], timers: [], canceledTimers: [] }
-  const controls = { order: order(), payment: async () => ({ clientSecret: 'pi_test_secret', customerSessionClientSecret: 'css_test' }), ...extras }
+  const controls = { order: order(), payment: async () => ({ addonPaymentId: 88, clientSecret: 'pi_test_secret', customerSessionClientSecret: 'css_test' }), ...extras }
   const route = Vue.reactive({ query: extras.query || { orderId: '11', orderNo: 'HX11' } })
   const locale = Vue.ref('en')
   const document = { body: { style: { overflow: '' } }, activeElement: null }
@@ -116,7 +116,7 @@ async function harness(t, extras = {}) {
     if (name === 'vue-router') return { useRoute: () => route, useRouter: () => ({ push: async to => calls.pushes.push(plain(to)), replace: async to => calls.replaces.push(plain(to)) }) }
     if (name === 'element-plus') return { ElMessage: Object.fromEntries(['error', 'warning', 'success'].map(type => [type, text => calls.messages.push({ type, text })])) }
     if (name === '@/modules/client/api') return api
-    if (name === '@/modules/client/components/StripePaymentModal.vue') return { __esModule: true, default: { props: ['visible'], render: () => null } }
+    if (name === '@/modules/client/components/StripePaymentModal.vue') return { __esModule: true, default: { props: ['visible', 'destination'], render: () => null } }
     if (helpers[name]) return helpers[name]
     throw new Error(`Unexpected component dependency ${name}`)
   }, { document, window: {
@@ -219,7 +219,7 @@ test('payment locks edits, closes the review modal, and cancellation restores th
   state.changeQty('8', 1)
   state.removeLine('8')
   assert.equal(state.quantities['8'], 1)
-  pending.resolve({ clientSecret: 'pi_current_secret' })
+  pending.resolve({ addonPaymentId: 16, clientSecret: 'pi_current_secret' })
   await payment
   await flush()
   assert.equal(state.stripeVisible, true)
@@ -244,7 +244,7 @@ test('a failed payment keeps the selection available for an explicit retry', asy
   assert.equal(state.quantities['8'], 1)
   assert.equal(state.canPay, true)
   assert.equal(calls.messages.at(-1).text, 'Payment unavailable')
-  controls.payment = async () => ({ clientSecret: 'pi_retry_secret' })
+  controls.payment = async () => ({ addonPaymentId: 21, clientSecret: 'pi_retry_secret' })
   await state.startPayment()
   assert.equal(calls.payments.length, 2)
   assert.equal(state.stripeVisible, true)
@@ -331,11 +331,13 @@ test('back and successful payment keep the web/H5 order reference and destinatio
     assert.deepEqual(calls.pushes.at(-1), { name: mobile ? 'h5-order-detail' : 'order-detail', params: { orderNo: 'HX11' } })
     state.changeQty('8', 1)
     await state.startPayment()
-    state.handlePaid()
+    await state.openPaymentResult()
     assert.equal(state.stripeVisible, false)
-    assert.deepEqual(calls.messages.at(-1), { type: 'success', text: 'Payment received. Check the order details for the latest status.' })
-    calls.timers.at(-1)()
-    assert.deepEqual(calls.replaces.at(-1), { name: mobile ? 'h5-order-detail' : 'order-detail', params: { orderNo: 'HX11' } })
+    assert.deepEqual(calls.messages, [])
+    assert.deepEqual(calls.replaces.at(-1), {
+      name: mobile ? 'h5-booking-success' : 'booking-success',
+      query: { kind: 'addon', orderId: '11', orderNo: 'HX11', addonPaymentId: '88' },
+    })
   }
 })
 
@@ -343,43 +345,52 @@ test('payment completion keeps the basket locked until navigation and cannot tri
   const { state, calls } = await harness(t, { mobile: true })
   state.changeQty('8', 1)
   await state.startPayment()
-  state.handlePaid()
-  assert.equal(state.paymentCompleted, true)
+  await state.openPaymentResult()
+  assert.equal(state.paymentSubmitted, true)
   assert.equal(state.editingLocked, true)
   assert.equal(state.canPay, false)
   state.changeQty('8', 1)
   state.removeLine('8')
   state.handleStripeClose()
   state.openReview()
-  state.handlePaid()
+  await state.openPaymentResult()
   await state.startPayment()
   assert.equal(state.quantities['8'], 1)
   assert.equal(state.reviewOpen, false)
   assert.equal(calls.payments.length, 1)
-  assert.equal(calls.timers.length, 1)
-  calls.timers[0]()
-  assert.deepEqual(calls.replaces, [{ name: 'h5-order-detail', params: { orderNo: 'HX11' } }])
+  assert.equal(calls.timers.length, 0)
+  assert.deepEqual(calls.replaces, [{
+    name: 'h5-booking-success',
+    query: { kind: 'addon', orderId: '11', orderNo: 'HX11', addonPaymentId: '88' },
+  }])
 })
 
 for (const action of ['route change', 'unmount']) {
-  test(`a paid redirect is canceled and cannot navigate the previous receipt after ${action}`, async t => {
+  test(`a stale confirmation cannot navigate to the previous receipt after ${action}`, async t => {
     const { state, route, unmount, calls } = await harness(t, {
       detail: async no => ({ ...order(), ...(no === 'HX22' ? { orderId: 22, orderNo: 'HX22' } : {}) }),
     })
     state.changeQty('8', 1)
     await state.startPayment()
-    state.handlePaid()
-    const oldRedirect = calls.timers[0]
     if (action === 'unmount') unmount()
     else {
       route.query = { orderId: '22', orderNo: 'HX22' }
       await flush()
       assert.equal(state.order.orderId, 22)
-      assert.equal(state.paymentCompleted, false)
+      assert.equal(state.paymentSubmitted, false)
       assert.equal(state.editingLocked, false)
     }
-    assert.deepEqual(calls.canceledTimers, [1])
-    oldRedirect()
+    await state.openPaymentResult()
     assert.deepEqual(calls.replaces, [], 'A queued callback must also reject its old order context')
   })
 }
+
+test('an add-on without its own payment reference cannot report success from the base order', async t => {
+  const { state, calls } = await harness(t, { payment: async () => ({ clientSecret: 'pi_anonymous' }) })
+  state.changeQty('8', 1)
+  await state.startPayment()
+  assert.equal(state.stripeVisible, false)
+  assert.equal(calls.messages.at(-1).type, 'error')
+  await state.openPaymentResult()
+  assert.deepEqual(calls.replaces, [])
+})

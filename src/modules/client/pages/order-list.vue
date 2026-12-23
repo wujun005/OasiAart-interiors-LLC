@@ -100,7 +100,8 @@
                           {{ item.orderKindText }}<template v-if="item.cancelledText"> · {{ item.cancelledText }}</template>
                         </span>
                       </div>
-                      <strong>{{ item.amountText }}</strong>
+                      <strong v-if="hasFreeOrderPrice(item.record)"><ZeroPrice :original="item.record.originalAmountWithTax" stack /></strong>
+                      <strong v-else>{{ item.amountText }}</strong>
                     </div>
 
                     <div class="order-card__meta-row">
@@ -486,6 +487,8 @@ import { useI18n } from "vue-i18n"
 import { pickContentText } from "@/modules/client/locales/supported"
 import { customerOrderServiceProgress, customerPackageExpired, customerPackageQuota, customerPackageUsage, customerPackageVisitBlocked, packageHasRemainingVisit, serviceHasStarted } from "@/modules/client/utils/customer-fulfillment"
 import { useRoute, useRouter } from "vue-router"
+import ZeroPrice from "@/modules/client/components/ZeroPrice.vue"
+import { hasFreeOrderPrice } from "@/modules/client/utils/zero-price"
 import CancellationModalContent from "@/modules/client/components/CancellationModalContent.vue"
 import RescheduleSuccessDialog from "@/modules/client/components/RescheduleSuccessDialog.vue"
 import AddExtraServiceButton from "@/modules/client/components/AddExtraServiceButton.vue"
@@ -899,7 +902,7 @@ const formatAmount = (value?: number | string | null, fallback = "AED 0") => {
   if (!Number.isFinite(numeric) || numeric < 0) {
     return fallback
   }
-  const text = Number.isInteger(numeric) ? String(numeric) : numeric.toFixed(2)
+  const text = numeric === 0 || !Number.isInteger(numeric) ? numeric.toFixed(2) : String(numeric)
   return `AED ${text}`
 }
 

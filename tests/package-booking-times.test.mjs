@@ -48,6 +48,17 @@ test('one unavailable service or conflicting duplicate rows cannot produce an av
   assert.deepEqual(plain(await load(['7', '12'], '2099-01-01')), [{ time: '12:00', timeRange: 10, available: true }])
 })
 
+test('single-service availability rejects conflicting flags in either order and accepts legacy flags', async () => {
+  const { load } = harness(() => [
+    { time: '09:00', timeRange: 7, avaiable: true, available: false },
+    { time: '09:30', timeRange: 8, avaiable: 0, available: true },
+    { time: '10:00', timeRange: 9, avaiable: '1' },
+    { time: '10:30', timeRange: 10, available: true, avaiable: 1 },
+    { time: '11:00', timeRange: 11 },
+  ])
+  assert.deepEqual(plain(await load(['7'], '2099-01-01')).map(slot => slot.timeRange), [9, 10])
+})
+
 test('a failed or malformed availability lookup rejects the whole package and an empty service yields no common slots', async () => {
   for (const response of ['reject', null, {}]) {
     const { load } = harness(({ spuId }) => {

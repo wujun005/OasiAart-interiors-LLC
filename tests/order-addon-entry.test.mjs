@@ -16,7 +16,7 @@ const transpile = source => ts.transpileModule(source, {
 }).outputText
 const load = (source, require = name => { throw new Error(`Unexpected dependency: ${name}`) }) => {
   const exports = {}
-  runInNewContext(transpile(source), { exports, require })
+  runInNewContext(transpile(source), { exports, require, clearTimeout, setTimeout, URL })
   return exports
 }
 const supportedLocales = load(read('src/modules/client/locales/supported.ts'))
@@ -28,6 +28,7 @@ const realModule = name => load(read(`src/modules/client/utils/${name}.ts`), dep
 })
 const addons = realModule('order-addons')
 const dates = realModule('order-date-time')
+const paymentReceipt = realModule('payment-receipt')
 const localization = realModule('order-localization')
 const listPage = realModule('order-list-page')
 const visitProgress = realModule('package-visit-progress')
@@ -96,8 +97,15 @@ const invoke = (handlers, event) => {
   for (const handler of Array.isArray(handlers) ? handlers : [handlers]) handler(event)
 }
 
-function context(query = {}) {
+function context(query = {}, getOrder = ref => ({
+  orderNo: ref.startsWith('PK') ? ref : 'HX' + ref.replace(/^HX/, ''),
+  orderId: ref.replace(/^(HX|PK)/, ''), orderAmount: '105.00',
+  orderType: ref.startsWith('PK') ? 2 : 1, statusNameI18n: { en: 'Confirmed' },
+  canAddAttach: true, spuName: 'Cleaning',
+})) {
   const locale = Vue.ref('en')
+  const purchases = []
+  const cartRefreshes = []
   const route = Vue.reactive({ params: { orderNo: 'HX11' }, query })
   const pushes = []
   const router = { push: async target => { pushes.push(plain(target)) }, replace: async () => {} }
@@ -112,14 +120,19 @@ function context(query = {}) {
     if (name === 'vue-router') return { useRoute: () => route, useRouter: () => router }
     if (name === '@/modules/client/locales/supported') return supportedLocales
     if (name === '@/modules/client/utils/order-date-time') return dates
+    if (name === '@/modules/client/utils/payment-receipt') return paymentReceipt
+    if (name === '@/modules/client/api') return { getClientOrderDetail: getOrder, getClientOrderDetailById: getOrder }
+    if (name === '@/modules/client/composables/useCart') return {
+      useCart: () => ({ refreshCart: async () => cartRefreshes.push(true) }),
+    }
     if (name === '@/modules/client/utils/order-addons') return addons
     if (name === '@/modules/client/utils/tabby-checkout') return tabbyUtilsExports
     if (name === '@/modules/client/utils/order-localization') return localization
-    if (name === '@/modules/client/utils/metaPixel') return { trackPurchaseOnce() {} }
+    if (name === '@/modules/client/utils/metaPixel') return { trackPurchaseOnce: event => purchases.push(plain(event)) }
     if (name === '@/modules/client/components/AddExtraServiceButton.vue') return { __esModule: true, default: component(entry, require) }
     throw new Error(`Unexpected entry dependency: ${name}`)
   }
-  return { locale, route, pushes, require }
+  return { locale, route, pushes, purchases, cartRefreshes, require }
 }
 function component(compiled, require) {
   return { ...load(compiled.script.content, require).default, render: compiled.render }
@@ -191,14 +204,115 @@ for (const mobile of [false, true]) {
   test(`${mobile ? 'H5' : 'web'} booking success renders one prominent entry and keeps both order references when navigating`, async t => {
     const ctx = context({ kind: 'booking', orderId: '11', orderNo: 'HX11', amount: '105.00', service: 'Cleaning' })
     const { container, pushes } = await mount(t, success, { mobile }, ctx)
-    assert.equal(textOf(nodesOf(container).find(node => node.type === 'h1')), 'Payment received')
+    assert.equal(textOf(nodesOf(container).find(node => node.type === 'h1')), 'Payment successful')
     assert.ok(textOf(container).includes('Payment received. We are arranging your service professional.'))
     assert.equal(entries(container).length, 1)
     assert.equal(entries(container)[0].parent.type, 'section', 'The callout is separate from the ordinary action buttons')
     invoke(entries(container)[0].props.onClick, new Event('click'))
     assert.deepEqual(pushes, [{ name: mobile ? 'h5-order-addons' : 'order-addons', query: { orderId: '11', orderNo: 'HX11' } }])
+    const buttons = nodesOf(container).filter(node => hasClass(node, 'primary'))
+    assert.equal(buttons.length, 1)
+    invoke(buttons[0].props.onClick, new Event('click'))
+    assert.deepEqual(pushes.at(-1), { name: mobile ? 'h5-order-detail' : 'order-detail', params: { orderNo: 'HX11' } })
   })
 }
+
+test('the receipt waits for every charge, ignores URL totals, and only then updates the cart and purchase event', async t => {
+  let settled = false
+  const ctx = context({ kind: 'cart', orderId: '11,12', redirect_status: 'succeeded', amount: '999.99' }, id => ({
+    orderNo: 'HX' + id, orderId: Number(id), orderAmount: id === '11' ? '105.10' : '52.40',
+    statusNameI18n: { en: id === '11' || settled ? 'Confirmed' : 'Unpaid' },
+  }))
+  const { container, purchases, cartRefreshes, pushes } = await mount(t, success, { mobile: true }, ctx)
+  assert.match(textOf(container), /Payment pending/)
+  assert.doesNotMatch(textOf(container), /Payment successful|999\.99|Amount paid/)
+  assert.deepEqual([purchases.length, cartRefreshes.length], [0, 0])
+  const tapPrimary = () => invoke(nodesOf(container).find(node => hasClass(node, 'primary')).props.onClick, new Event('click'))
+  settled = true
+  tapPrimary()
+  await flush()
+  assert.match(textOf(container), /Payment successful.*AED 157\.50/)
+  assert.deepEqual([purchases.length, cartRefreshes.length, purchases[0].value], [1, 1, 157.5])
+  assert.deepEqual(purchases[0].contentIds, ['HX11', 'HX12'])
+  tapPrimary()
+  assert.deepEqual(pushes, [{ name: 'h5-orders' }])
+})
+
+test('a paid booking and a past extra cannot confirm a new add-on payment', async t => {
+  let extras = [{ addonPaymentId: 2, amountWithTax: '5.25', attachValueName: 'Previous extra' }]
+  const ctx = context({ kind: 'addon', orderId: '11', addonPaymentId: '7' }, () => ({
+    orderId: 11, orderNo: 'HX11', orderAmount: 120.75, orderStatus: 1, paymentStatus: 1,
+    attachSelections: extras, canAddAttach: true,
+  }))
+  const { state, route, container, purchases, cartRefreshes } = await mount(t, success, {}, ctx)
+  assert.equal(state.state, 'pending')
+  extras = [...extras, { addonPaymentId: 7, amountWithTax: '6.30', attachValueNameI18n: { en: 'Curtains' }, quantity: 2 },
+    { addonPaymentId: 7, amountWithTax: '4.20', attachValueName: 'Carpet' }]
+  state.retry++
+  await flush()
+  assert.match(textOf(container), /Payment successful.*Paid for add-ons AED 10\.50/)
+  assert.match(textOf(container), /Curtains × 2.*Carpet/)
+  assert.doesNotMatch(textOf(container), /Previous extra/)
+  assert.equal(entries(container).length, 0)
+  assert.deepEqual([purchases.length, cartRefreshes.length], [0, 0])
+  route.query = { orderId: '11' }
+  await flush()
+  assert.match(textOf(container), /Amount paid AED 105\.00/)
+  assert.equal(purchases[0].value, 105)
+})
+
+test('invalid receipts, API failures, refunds and cancelled payments never show a paid receipt', async t => {
+  const ctx = context({}, id => {
+    if (id === '5') throw new Error('offline')
+    return { orderId: id, orderNo: 'HX' + id, orderAmount: 50,
+      statusNameI18n: { en: ({ 1: 'Cancelled', 2: 'Refunded', 3: 'Unpaid', 4: 'Not confirmed' })[id] || 'Confirmed' } }
+  })
+  const { route, container, state, purchases, cartRefreshes } = await mount(t, success, {}, ctx)
+  for (const [query, expected] of [
+    [{ redirect_status: 'succeeded' }, 'unknown'],
+    [{ orderId: '1' }, 'closed'], [{ orderId: '2' }, 'closed'],
+    [{ orderId: '3', outcome: 'failed' }, 'failed'], [{ orderId: '4' }, 'unknown'],
+    [{ orderId: '5' }, 'unknown'], [{ orderId: '6', orderNo: 'HX7' }, 'unknown'],
+    [{ orderId: '6,6' }, 'unknown'], [{ orderId: '6,7', orderNo: 'HX6' }, 'unknown'],
+    [{ orderId: '6', kind: 'addon' }, 'unknown'], [{ orderId: '6', addonPaymentId: '0' }, 'unknown'],
+  ]) {
+    route.query = query
+    await flush()
+    assert.equal(state.state, expected, JSON.stringify(query))
+    assert.doesNotMatch(textOf(container), /Payment successful|Amount paid/)
+    assert.equal(entries(container).length, 0)
+  }
+  assert.deepEqual([purchases.length, cartRefreshes.length], [0, 0])
+})
+
+test('a late response cannot replace a newer free booking or trigger purchase tracking', async t => {
+  let finish
+  const ctx = context({ orderId: '11' }, id => id === '11' ? new Promise(resolve => { finish = resolve })
+    : { orderId: 12, orderNo: 'HX12', orderAmount: 0, statusNameI18n: { zh: '已确认' } })
+  const { route, state, container, purchases, cartRefreshes } = await mount(t, success, {}, ctx)
+  assert.equal(state.state, 'checking')
+  route.query = { orderId: '12' }
+  await flush()
+  finish({ orderId: 11, orderNo: 'HX11', orderStatus: 1, orderAmount: 125 })
+  await flush()
+  assert.match(textOf(container), /Order placed.*HX12/)
+  assert.doesNotMatch(textOf(container), /HX11|Payment successful|Amount paid/)
+  assert.deepEqual([purchases.length, cartRefreshes.length], [0, 1])
+})
+
+test('payment redirects remove Stripe credentials before login and analytics, preserving booking references', () => {
+  const { cleanPaymentReturn } = realModule('payment-return')
+  const site = 'https://hourx.test'
+  const stripe = 'payment_intent_client_secret=secret&payment_intent=pi_1&redirect_status=succeeded'
+  const path = '/orders/success?orderId=11&kind=addon&addonPaymentId=7'
+  assert.equal(cleanPaymentReturn(site + path + '&' + stripe, false), site + path)
+  assert.equal(cleanPaymentReturn(site + '/h5/?' + stripe + '#' + path, true), site + '/h5/#' + path)
+  assert.equal(cleanPaymentReturn(site + '/h5/#' + path + '&' + stripe, true), site + '/h5/#' + path)
+  assert.equal(cleanPaymentReturn(site + '/payment/success?orderNo=HX11', false), site + '/orders/success?orderNo=HX11')
+  assert.equal(cleanPaymentReturn(site + '/payment/failure', false), site + '/orders/success?outcome=failed')
+  assert.equal(cleanPaymentReturn(site + '/h5/?redirect_status=canceled#' + path, true), site + '/h5/#' + path + '&outcome=failed')
+  assert.equal(cleanPaymentReturn(site + '/profile?setup_intent=si_1', false), undefined)
+})
 
 test('customer booking status follows supplier acceptance, operations and refund-provider data', async t => {
   const { state, locale } = await detailHarness(t, true)
@@ -239,10 +353,10 @@ test('success entry accepts either single reference and reacts when the current 
 test('package and mixed checkout receipts confirm payment without claiming a supplier has been arranged', async t => {
   const ctx = context({ kind: 'package', orderNo: 'PK11' })
   const { container, route } = await mount(t, success, {}, ctx)
-  assert.ok(textOf(container).includes('You can find the latest status in My Packages.'))
+  assert.ok(textOf(container).includes('View your package to manage your visits.'))
   route.query = { orderNo: 'HX11, PK11' }
   await flush()
-  assert.ok(textOf(container).includes('You can check the latest status of each order.'))
+  assert.ok(textOf(container).includes('Check each booking for its latest status.'))
   assert.ok(!textOf(container).includes('We are arranging your service professional.'))
 })
 
@@ -277,6 +391,7 @@ async function detailHarness(t, mobile, statusFields = {}, apiOverrides = {}) {
     if (name === '@/modules/client/composables/useCart') return { useCart: () => ({ cartCount: Vue.ref(0), refreshCart: async () => {} }) }
     if (name === '@/modules/client/utils/tabby-checkout') return tabbyUtilsExports
     if (name === '@/modules/client/utils/order-localization') return localization
+    if (name === '@/modules/client/utils/zero-price') return load(read('src/modules/client/utils/zero-price.ts'));
     if (name === '@/modules/client/utils/order-list-page') return listPage
     if (name === '@/modules/client/utils/package-visit-progress') return visitProgress
     if (name === '@/modules/client/utils/customer-fulfillment') return fulfillment
@@ -295,6 +410,51 @@ async function detailHarness(t, mobile, statusFields = {}, apiOverrides = {}) {
 }
 
 for (const mobile of [false, true]) {
+  test(`${mobile ? 'H5' : 'web'} voucher uses the order translation and keeps the paid totals`, async t => {
+    const zh = '二折优惠 · 最高优惠 10 迪拉姆'
+    const en = '80% off · up to AED 10'
+    const ar = 'خصم 80% بحد أقصى 10 دراهم'
+    const { state, locale } = await detailHarness(t, mobile, {
+      paymentSummary: {
+        rows: [
+          { name: 'Painting', amount: '0.72' },
+          { name: 'Home Size', amount: '2.43' },
+          { name: 'Wall + Ceiling', amount: '2.10' },
+        ],
+        voucherCode: 'TEST00', voucherOffer: zh, savedAmount: '10.00', vat: '0.25', total: '5.25',
+      },
+      coupon: { couponCode: 'TEST00', offerI18n: { zh, en, ar }, offerText: zh, discountAmount: '10.00' },
+    })
+    for (const [language, expected] of [
+      ['en', `Voucher · TEST00 · ${en}`],
+      ['zh', `优惠券 · TEST00 · ${zh}`],
+      ['ar', `قسيمة · TEST00 · ${ar}`],
+    ]) {
+      locale.value = language
+      assert.equal(state.paymentVoucherLabel, expected)
+      assert.equal(state.couponLabel, expected)
+      assert.equal(state.serverPaymentSummary.savedAmount, 10)
+      assert.equal(state.displayedVat, 0.25)
+      assert.equal(state.displayedOrderTotal, 5.25)
+    }
+    locale.value = 'en'
+    state.order.paymentSummary.voucherCode = ''
+    assert.equal(state.paymentVoucherLabel, 'Voucher')
+    state.order.paymentSummary.voucherCode = 'TEST00'
+    state.order.coupon.couponCode = 'OTHER'
+    assert.equal(state.paymentVoucherLabel, 'Voucher · TEST00')
+    state.order.coupon.couponCode = 'TEST00'
+    state.order.coupon.offerI18n = { zh, en: zh }
+    assert.equal(state.paymentVoucherLabel, 'Voucher · TEST00')
+    assert.equal(state.couponLabel, 'Voucher · TEST00')
+    state.order.paymentSummary.voucherOffer = en
+    assert.equal(state.paymentVoucherLabel, `Voucher · TEST00 · ${en}`)
+    locale.value = 'ar'
+    assert.equal(state.paymentVoucherLabel, `قسيمة · TEST00 · ${en}`)
+    state.order.paymentSummary = null
+    assert.equal(state.couponLabel, 'قسيمة · TEST00')
+  })
+
   test(`${mobile ? 'H5' : 'web'} payment summary hides legacy Tabby without attributing it to a card`, async t => {
     const { state } = await detailHarness(t, mobile)
     const order = { ...state.order, cardLast4: '4242', cardBrand: 'Visa' }
@@ -403,6 +563,104 @@ test('package detail preserves aggregate status and milestone times and locks re
   assert.equal(state.rescheduleDialogVisible, false)
 })
 
+for (const mobile of [false, true]) {
+  test(`${mobile ? 'H5' : 'web'} reschedules only the eligible visit even when the package refund check disallows rescheduling`, async t => {
+    const calls = []
+    const fulfillmentList = [
+      visit({ seqNo: 1, timeRange: 7, rescheduleUsed: true, canReschedule: false }),
+      // A previous time change did not consume this customer's free reschedule.
+      visit({ seqNo: 2, fulfillmentNo: 'HX11-SKU7-N2', timeRange: 7, serviceDate: '2099-06-02',
+        serviceDateTime: '2099-06-02 09:00–10:00', rescheduled: true, rescheduleUsed: false, canReschedule: true }),
+    ]
+    // The post-submit refresh deliberately returns the pre-change snapshot.
+    const { state } = await detailHarness(t, mobile, { orderType: 2, packageView: { fulfillmentList } }, {
+      checkOrderRefund: async () => ({ canReschedule: false }),
+      getAvailableSelectTime: async () => [{ time: '11:00–11:30', timeRange: 11, available: true }],
+      reschedulePackageFulfillment: async data => { calls.push(plain(data)); return true },
+    })
+    const [used, eligible] = state.packageFulfillmentViews
+    assert.equal(used.canReschedule, false)
+    assert.match(used.rescheduleNotice, /already used.*free reschedule/i)
+    state.openVisitReschedule(used)
+    assert.equal(state.rescheduleDialogVisible, false)
+    assert.equal(eligible.canReschedule, true)
+    assert.ok(!eligible.rescheduleNotice)
+    state.openVisitReschedule(eligible)
+    assert.equal(state.rescheduleDialogVisible, true)
+    assert.equal(state.rescheduleLeadHours, 21)
+    assert.match(state.packageRescheduleGuidance, /once, at least 2 hours/)
+    assert.doesNotMatch(state.packageRescheduleGuidance, /for free|21 hours/)
+    if (mobile) state.changeMobileRescheduleDate('2099-06-03')
+    else {
+      state.rescheduleForm.serviceTime = '2099-06-03'
+      state.handleRescheduleDateChange()
+    }
+    await flush()
+    state.rescheduleForm.timeRange = 11
+    await state.submitReschedule()
+    assert.deepEqual(calls, [{ fulfillmentNo: 'HX11-SKU7-N2', serviceDate: '2099-06-03', timeRange: 11 }])
+    assert.equal(state.rescheduleConfirmationOpen, true)
+    assert.equal(state.packageFulfillmentViews[1].canReschedule, false)
+    assert.ok(state.packageFulfillmentViews[1].rescheduleNotice)
+  })
+
+  test(`${mobile ? 'H5' : 'web'} derives legacy visit eligibility independently and hides notices for inactive visits`, async t => {
+    const fulfillmentList = [
+      { rescheduled: true }, {}, { serviceDate: '2001-06-01', serviceDateTime: '2001-06-01 09:00–10:00' },
+      { scheduleStatus: 2 }, { serviceStatus: 3 },
+      { serviceStatus: 1 }, { serviceStatus: 2 }, { scheduleStatus: 0 },
+    ].map((fields, index) => visit({ seqNo: index + 1, fulfillmentNo: `HX11-SKU7-N${index + 1}`, ...fields }))
+    const { state, locale } = await detailHarness(t, mobile, { orderType: 2, fulfillmentList }, {
+      checkOrderRefund: async () => ({ canReschedule: false }),
+    })
+    locale.value = 'zh'
+    const views = state.packageFulfillmentViews
+    assert.deepEqual(plain(views.filter(item => item.canReschedule).map(item => item.fulfillmentNo)), ['HX11-SKU7-N2'])
+    assert.match(views[0].rescheduleNotice, /免费改期.*已使用/)
+    assert.ok(!views[1].rescheduleNotice)
+    assert.match(views[2].rescheduleNotice, /不足 2 小时/)
+    assert.ok(views.slice(3).every(item => !item.rescheduleNotice))
+  })
+}
+
+test('a per-visit refusal and a missing sequence are handled independently of the order header', async t => {
+  const fulfillmentList = [
+    visit({ fulfillmentNo: 'HX11-SPU8-N2', canReschedule: true, rescheduled: true }),
+    visit({ fulfillmentNo: 'HX11-SPU8-N1', canReschedule: false, cannotRescheduleReason: { zh: '当前无法更改此预约' } }),
+  ]
+  const { state, locale } = await detailHarness(t, true, { orderType: 2, rescheduled: true, fulfillmentList }, {
+    getAvailableSelectTime: async () => [],
+  })
+  locale.value = 'zh'
+  const [second, first] = state.packageFulfillmentViews
+  assert.equal(first.canReschedule, false)
+  assert.equal(first.rescheduleNotice, '当前无法更改此预约')
+  assert.equal(second.canReschedule, true)
+  state.openVisitReschedule(second)
+  await flush()
+  assert.equal(state.rescheduleLeadHours, 21)
+  assert.match(state.packageRescheduleGuidance, /改期一次.*2 小时/)
+  assert.doesNotMatch(state.packageRescheduleGuidance, /免费|21 小时/)
+})
+
+test('Dubai package visits allow exactly two hours before the original visit and 21 hours before a repeat slot', () => {
+  const noon = Date.parse('2099-06-01T12:00:00+04:00')
+  const original = visit({ timeRange: 17, serviceDateTime: '2099-06-01 14:00–14:30' })
+  assert.equal(fulfillment.packageVisitRescheduleCutoff(original), noon)
+  assert.equal(fulfillment.packageVisitRescheduleCutoff(visit({ serviceDateTime: '2099-06-01 2:00 PM' })), noon)
+  assert.equal(fulfillment.packageVisitRescheduleBlock(original, noon), null)
+  assert.equal(fulfillment.packageVisitRescheduleBlock(original, noon + 1), 'tooLate')
+  assert.equal(fulfillment.packageSlotMeetsLead('2099-06-02', 7, 21, new Date(noon)), true)
+  assert.equal(fulfillment.packageSlotMeetsLead('2099-06-02', 7, 21, new Date(noon + 1)), false)
+})
+
+test('the Dubai 09:00 visit cutoff is independent of the customer’s time zone and local calendar day', () => {
+  const morning = visit({ timeRange: '7' })
+  assert.equal(fulfillment.packageVisitRescheduleCutoff(morning), Date.parse('2099-06-01T03:00:00Z'))
+  assert.equal(fulfillment.packageVisitRescheduleBlock(morning, Date.parse('2099-05-31T20:00:00-07:00')), null)
+  assert.equal(fulfillment.packageVisitRescheduleBlock(morning, Date.parse('2099-06-01T11:00:00.001+08:00')), 'tooLate')
+})
+
 test('package reschedule uses the visit endpoint, reads back the new date, and rejects a stale dialog', async t => {
   const calls = []
   let latest = visit()
@@ -431,9 +689,12 @@ test('package reschedule uses the visit endpoint, reads back the new date, and r
   assert.equal(state.rescheduleConfirmationOpen, false)
   assert.equal(state.highlightedVisit, latest.fulfillmentNo)
 
-  state.openVisitReschedule(state.packageFulfillmentViews[0])
-  latest = { ...latest, suppliers: [{ supplierName: 'Just departed', serviceStatus: 3 }] }
-  state.order = order()
+  const visits = state.order.packageView.fulfillmentList
+  visits.push(visit({ fulfillmentNo: 'HX11-SKU7-N2', seqNo: 2, serviceDate: '2099-06-04', serviceDateTime: '2099-06-04 09:00–10:00' }))
+  state.openVisitReschedule(state.packageFulfillmentViews[1])
+  assert.equal(state.rescheduleDialogVisible, true)
+  await flush()
+  visits[1].suppliers = [{ supplierName: 'Just departed', serviceStatus: 3 }]
   state.rescheduleForm.timeRange = 9
   await state.submitReschedule()
   assert.equal(state.rescheduleDialogVisible, false)

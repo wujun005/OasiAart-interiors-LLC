@@ -55,6 +55,8 @@ export type OrderExportPayload = {
   orderStatuses?: number[];
   paymentStatus?: number;
   paymentStatuses?: number[];
+  acceptStatus?: number;
+  acceptStatuses?: number[];
   pageNum?: number;
   pageSize?: number;
   serviceTimeStart?: string;

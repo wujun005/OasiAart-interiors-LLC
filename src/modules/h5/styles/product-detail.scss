@@ -552,34 +552,6 @@
   text-align: justify;
 }
 
-.h5-detail-included-prices {
-  margin: 0.75rem 0 0;
-}
-
-.h5-detail-included-prices > div {
-  padding-block: 0.625rem;
-}
-
-.h5-detail-included-prices dt,
-.h5-detail-included-prices dd {
-  margin: 0;
-  font-size: 0.875rem;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.h5-detail-included-prices dt small {
-  display: block;
-  margin-bottom: 0.25rem;
-  color: var(--hourx-client-muted);
-  font-size: 0.75rem;
-}
-
-.h5-detail-included-prices dd {
-  margin-top: 0.25rem;
-  font-weight: 650;
-}
-
 .h5-detail-card__review-summary {
   display: inline-flex;
   align-items: center;

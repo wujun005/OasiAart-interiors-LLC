@@ -66,7 +66,9 @@ export const loadPackageBookingTimes = async (
       const timeRange = Number(row.timeRange);
       if (!time || !Number.isSafeInteger(timeRange) || timeRange <= 0) continue;
       const key = `${timeRange}:${normalizeTime(time)}`;
-      const available = isAvailable(row.avaiable ?? row.available);
+      // Some API versions return both spellings. Neither may override a closed slot.
+      const flags = [row.avaiable, row.available].filter(flag => flag != null);
+      const available = flags.length > 0 && flags.every(isAvailable);
       const previous = values.get(key);
       values.set(key, { time, timeRange, available: available && (previous?.available ?? true) });
     }

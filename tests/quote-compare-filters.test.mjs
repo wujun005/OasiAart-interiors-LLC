@@ -153,6 +153,17 @@ test('filtering and winner recalculation do not mutate the source matrix or reus
   assert.equal(source.skus[0].cells[22].best, true)
 })
 
+test('add-on rows stay searchable by attach name and type', () => {
+  const source = matrix([
+    row(101, { 11: cell(40) }),
+    { key: 'attach-88', kind: 'attach', skuId: 0, skuCode: 'Sofa', attachValueId: 88,
+      attachValueName: 'Sofa', attachTypeName: 'Furniture', spuId: 10, spuName: 'Villa cleaning',
+      platformPrice: 105, cells: { 11: cell(80) } },
+  ])
+  const view = filterQuoteCompareMatrix(source, { search: 'furniture' })
+  assert.deepEqual(view.skus.map(sku => sku.key), ['attach-88'])
+})
+
 test('invalid profit rates never win and negative finite margins still compare correctly', () => {
   const source = matrix([row(101, { 11: cell(10, { profitRate: Infinity }),
     22: cell(20, { profitRate: -0.1 }), 33: cell(30, { profitRate: -0.2 }) })])

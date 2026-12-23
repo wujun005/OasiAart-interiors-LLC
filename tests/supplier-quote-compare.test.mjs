@@ -79,6 +79,36 @@ test('quote comparison lays suppliers out by their best margin and marks each ro
   assert.equal(formatProfitPercent(null), '—')
 })
 
+test('quote comparison keeps add-on rows even when skuId is empty', () => {
+  const matrix = buildQuoteCompareMatrix([
+    {
+      supplierId: 11, supplierName: 'High Margin Co', supplierNo: 'VED001',
+      spuId: 184, spuName: 'Carpet clean', skuId: 101, skuCode: 'SKU-101',
+      quotePrice: 90, profitRate: 0.14, platformPriceWithTax: 105, status: 2,
+    },
+    {
+      supplierId: 11, supplierName: 'High Margin Co', supplierNo: 'VED001',
+      spuId: 184, spuName: 'Carpet clean', skuId: null, skuCode: 'Sofa',
+      attachTypeId: 31, attachTypeName: 'Furniture', attachValueId: 88, attachValueName: 'Sofa',
+      quotePrice: 80, profitRate: 0.2381, platformPriceWithTax: 105, status: 2,
+    },
+    {
+      supplierId: 19, supplierName: 'Low Margin Co', supplierNo: 'VED002',
+      spuId: 184, spuName: 'Carpet clean', skuId: null, skuCode: 'Sofa',
+      attachTypeId: 31, attachTypeName: 'Furniture', attachValueId: 88, attachValueName: 'Sofa',
+      quotePrice: 70, profitRate: 0.3333, platformPriceWithTax: 105, status: 1,
+    },
+  ])
+  assert.deepEqual(matrix.skus.map((item) => item.key), ['101', 'attach-88'])
+  assert.equal(matrix.skus[0].kind, 'sku')
+  assert.equal(matrix.skus[1].kind, 'attach')
+  assert.equal(matrix.skus[1].attachValueName, 'Sofa')
+  assert.equal(matrix.skus[1].attachTypeName, 'Furniture')
+  assert.equal(matrix.skus[1].cells[11].quotePrice, 80)
+  assert.equal(matrix.skus[1].cells[19].quotePrice, 70)
+  assert.equal(matrix.skus[1].cells[19].best, true)
+})
+
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 const transpile = (source) => ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -187,6 +217,7 @@ assert.deepEqual(template.errors, [])
 const templateExports = {}
 runInNewContext(transpile(template.code), { exports: templateExports, require: () => Vue })
 const i18n = loadModule('src/modules/admin/utils/i18n.ts')
+const quoteTypes = loadModule('src/modules/admin/utils/productQuoteType.ts')
 const messages = Object.fromEntries(['en', 'zh'].map(language => [language,
   loadModule(`src/modules/admin/locales/${language}.ts`).default,
 ]))
@@ -248,8 +279,17 @@ async function dialogHarness(t, get = async () => successPayload(), overrides = 
     if (name === 'vue') return Vue
     if (name === 'vue-i18n') return { useI18n: () => ({ t: (key, params) => translate(key, params, locale.value), locale }) }
     if (name === '@/modules/admin/api/supplierWorkbench') return api
-    if (name === '@/modules/admin/api/spu') return { listBySpu: getSpecs }
+    if (name === '@/modules/admin/api/spu') return {
+      listBySpu: getSpecs,
+      detial: async (id) => ({
+        data: {
+          spu: { id, quoteType: 2 },
+          quoteTypeI18n: { en: 'Quote add-ons only', zh: '只对附加项报价' },
+        },
+      }),
+    }
     if (name === '@/modules/admin/utils/i18n') return i18n
+    if (name === '@/modules/admin/utils/productQuoteType') return quoteTypes
     if (name === '@/modules/admin/utils/supplierQuoteCompare') return compareUtils
     if (name === '@/modules/admin/utils/quoteCompareFilters') return compareFilters
     if (name === '@/modules/admin/components/QuoteComparePriceChart.vue') return { __esModule: true, default: {
@@ -312,6 +352,9 @@ test('preview renders all returned suppliers and option prices from the real API
   assert.match(textOf(container), /1000\.00/)
   assert.match(textOf(container), /Pending review/)
   assert.match(textOf(container), /No quote/)
+  assert.equal(state.quoteType, 2)
+  assert.equal(state.quoteTypeText, 'Quote add-ons only')
+  assert.match(textOf(container), /Quote type · Quote add-ons only/)
   assert.deepEqual(renderErrors, [])
 })
 
@@ -700,6 +743,46 @@ test('changing the comparison target discards a slower earlier response', async 
   await flush()
   assert.equal(state.matrix.skus.length, 1)
   assert.equal(state.matrix.skus[0].skuCode, 'CURRENT')
+})
+
+test('preview renders add-on quotes that arrive without a skuId', async (t) => {
+  const attachRows = [
+    {
+      supplierId: 11, supplierName: 'High Margin Co', supplierNo: 'VED001',
+      spuId: 184, spuName: 'Carpet clean', skuId: null, skuCode: 'Sofa',
+      attachTypeId: 31, attachTypeName: 'Furniture', attachValueId: 88, attachValueName: 'Sofa',
+      quotePrice: 80, profitRate: 0.2381, platformPriceWithTax: 105, status: 2,
+      statusI18n: { en: 'Approved', zh: '已通过' }, quoteMode: 1,
+    },
+    {
+      supplierId: 19, supplierName: 'Low Margin Co', supplierNo: 'VED002',
+      spuId: 184, spuName: 'Carpet clean', skuId: 101, skuCode: 'SKU-101',
+      quotePrice: 90, profitRate: 0.14, platformPriceWithTax: 105, status: 2,
+      statusI18n: { en: 'Approved', zh: '已通过' }, quoteMode: 1,
+    },
+  ]
+  const { state, container, renderErrors } = await dialogHarness(
+    t, async () => successPayload(attachRows), { modelValue: true, spuId: 184 },
+  )
+  assert.equal(state.matrix.skus.length, 2)
+  assert.deepEqual(plain(state.matrix.skus.map(sku => sku.key)), ['101', 'attach-88'])
+  assert.equal(quoteAmounts(container).length, 2)
+  assert.match(textOf(container), /Sofa/)
+  assert.match(textOf(container), /Add-on/)
+  assert.match(textOf(container), /Furniture/)
+  assert.match(textOf(container), /80\.00/)
+  state.search = 'Furniture'
+  await flush()
+  assert.deepEqual(plain(state.visibleSkus.map(sku => sku.key)), ['attach-88'])
+  assert.deepEqual(renderErrors, [])
+})
+
+test('package comparison does not show a service quote type', async (t) => {
+  const { state, container, renderErrors } = await dialogHarness(t, async () => successPayload(),
+    { modelValue: true, packageId: 9, spuId: null })
+  assert.equal(state.quoteTypeText, '')
+  assert.doesNotMatch(textOf(container), /Quote type/)
+  assert.deepEqual(renderErrors, [])
 })
 
 test('closing, clearing the target or unmounting invalidates in-flight preview requests', async (t) => {

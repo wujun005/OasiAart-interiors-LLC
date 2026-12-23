@@ -127,7 +127,10 @@
               </div>
               <div class="booking-card__price">
                 <span>{{ t("client.productDetail.booking.selectedService") }}</span>
-                <strong v-if="!(skuAvailabilityReady && !skuOffered)">
+                <strong v-if="freeQuote && !(skuAvailabilityReady && !skuOffered)">
+                  <ZeroPrice :original="catalogServicePrice" />
+                </strong>
+                <strong v-else-if="!(skuAvailabilityReady && !skuOffered)">
                   <s v-if="showServiceStrike">{{ formatAed(catalogServicePrice || 0) }}</s>
                   {{ canQuoteAmount ? formatAed(selectedServicePrice) : "—" }}
                 </strong>
@@ -272,7 +275,8 @@
                     {{ t("client.productDetail.booking.selectedService") }}
                     <small v-if="selectedSpecSummary">{{ selectedSpecSummary }}</small>
                   </span>
-                  <strong>
+                  <strong v-if="freeQuote"><ZeroPrice :original="catalogServicePrice" /></strong>
+                  <strong v-else>
                     <s v-if="showServiceStrike">{{ formatAed(catalogServicePrice || 0) }}</s>
                     {{ canQuoteAmount ? formatAed(selectedServicePrice) : "—" }}
                   </strong>
@@ -283,7 +287,8 @@
                   class="booking-summary__row"
                 >
                   <span>{{ line.label }} × {{ line.quantity }}</span>
-                  <strong>{{ formatAed(line.amount) }}</strong>
+                  <strong v-if="freeQuote"><ZeroPrice :original="line.original" /></strong>
+                  <strong v-else>{{ formatAed(line.amount) }}</strong>
                 </div>
                 <div v-if="selectedAttachLines.length" class="booking-summary__row">
                   <span>{{ t("client.productDetail.booking.attachTotal") }}</span>
@@ -298,7 +303,8 @@
                 </div>
                 <div class="booking-summary__row booking-summary__row--total">
                   <span>{{ t("client.productDetail.booking.total") }}</span>
-                  <strong aria-live="polite">
+                  <strong v-if="freeQuote" aria-live="polite"><ZeroPrice :original="skuPrice?.totalOriginalPriceWithTax" /></strong>
+                  <strong v-else aria-live="polite">
                     {{ canQuoteAmount ? formatAed(totalPrice) : skuQuoteLoading ? t("client.home.packages.priceLoading") : "—" }}
                   </strong>
                 </div>
@@ -535,9 +541,10 @@
 </template>
 
 <script setup lang="ts">
+import ZeroPrice from "@/modules/client/components/ZeroPrice.vue"
 import { pickContentList, pickContentText } from "@/modules/client/locales/supported"
 import { ElMessage } from "element-plus"
-import { computed, ref, watch } from "vue"
+import { computed, onMounted, onScopeDispose, ref, watch } from "vue"
 import { bizTagLabels } from "@/modules/client/utils/biz-tag"
 import { attachShownAt } from "@/modules/client/utils/order-addons"
 import { localizeOrderText } from "@/modules/client/utils/order-localization"
@@ -644,6 +651,7 @@ type ProductSkuRecord = {
   priceWithTax?: number | string
   totalOriginalPriceWithTax?: number | string
   totalPriceWithTax?: number | string
+  payableWithTax?: number | string
   attachTotalPrice?: number | string
   attachTotalPriceWithTax?: number | string
   totalTaxPrice?: number | string
@@ -887,12 +895,12 @@ const resolveNumber = (value: unknown): number => {
 }
 
 const resolveOptionalNumber = (value: unknown): number | null => {
-  if (value === undefined || value === null || value === "") return null
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null
   const numeric = Number(value)
   if (!Number.isFinite(numeric)) {
     return null
   }
-  return numeric >= 0 ? numeric : 0
+  return numeric >= 0 ? numeric : null
 }
 
 const normalizeIdForApi = (value: string): number | string => {
@@ -1039,6 +1047,8 @@ const skuPrice = computed(() =>
   quotedSku.value?.signature === skuRequestSignature.value ? quotedSku.value.price : null,
 )
 const taxInclusiveQuote = computed(() => {
+  const payable = resolveOptionalNumber(skuPrice.value?.payableWithTax)
+  if (payable !== null) return payable
   const total = resolveOptionalNumber(skuPrice.value?.totalPriceWithTax)
   if (total !== null) return total
   const subtotal = resolveOptionalNumber(skuPrice.value?.totalPrice)
@@ -1046,6 +1056,7 @@ const taxInclusiveQuote = computed(() => {
   return subtotal !== null && tax !== null ? Math.round((subtotal + tax) * 100) / 100 : null
 })
 const canQuoteAmount = computed(() => taxInclusiveQuote.value !== null)
+const freeQuote = computed(() => taxInclusiveQuote.value === 0 && subtotalPrice.value === 0)
 const canStartBooking = computed(() =>
   !isLoading.value && !isCreatingOrder.value && !skuQuoteLoading.value && canQuoteAmount.value,
 )
@@ -1469,7 +1480,7 @@ const selectedAttachLines = computed(() => {
     group.options.flatMap((option) => {
       const quantity = Math.max(0, Number(attachQuantities.value[option.id] || 0))
       if (!quantity) return []
-      const unitPrice = Number(option.price) || 0
+      const original = Math.round((Number(option.price) || 0) * quantity * 100) / 100
       return [{
         id: option.id,
         label: option.label,
@@ -1477,7 +1488,8 @@ const selectedAttachLines = computed(() => {
         unit: option.unit || undefined,
         unitI18n: record?.attachValueUnitI18n?.[option.id],
         quantity,
-        amount: Math.round(unitPrice * quantity * 100) / 100,
+        original,
+        amount: freeQuote.value ? 0 : original,
       }]
     }),
   )
@@ -1663,6 +1675,29 @@ watch(
   { immediate: true },
 )
 
+const skuQuoteSession = () => {
+  const auth = getStoredAuthSnapshot()
+  return auth.isLoggedIn ? String(auth.token || auth.userInfo?.userId || "") : ""
+}
+let activeSkuSession = skuQuoteSession()
+const refreshSkuForSession = () => {
+  const next = skuQuoteSession()
+  if (next === activeSkuSession) return
+  activeSkuSession = next
+  const payload = skuRequestPayload.value
+  if (payload) void loadSkuPrice(payload)
+}
+onMounted(() => {
+  if (typeof window === "undefined") return
+  window.addEventListener("storage", refreshSkuForSession)
+  window.addEventListener("focus", refreshSkuForSession)
+})
+onScopeDispose(() => {
+  if (typeof window === "undefined") return
+  window.removeEventListener("storage", refreshSkuForSession)
+  window.removeEventListener("focus", refreshSkuForSession)
+})
+
 const formatAed = (value: number) => `AED ${value.toFixed(2)}`
 
 const selectSpecValue = (typeId: string, valueId: string) => {
@@ -1732,7 +1767,7 @@ const attachCheckoutQuery = () => {
   const lines = selectedAttachLines.value
   if (!lines.length) return {}
   return {
-    attachLines: JSON.stringify(lines),
+    attachLines: JSON.stringify(lines.map(({ original, ...line }) => line)),
     serviceAmount: selectedServicePrice.value.toFixed(2),
   }
 }
@@ -1747,6 +1782,10 @@ const checkoutDetails = () => ({
   specValueNameI18n: JSON.stringify(productDetail.value?.specValueNameI18n || {}),
   ...attachCheckoutQuery(),
   subtotal: subtotalPrice.value.toFixed(2),
+  ...(freeQuote.value && skuPrice.value?.totalOriginalPrice
+    ? { originalSubtotal: String(skuPrice.value.totalOriginalPrice) } : {}),
+  ...(freeQuote.value && skuPrice.value?.totalOriginalPriceWithTax
+    ? { originalTotal: String(skuPrice.value.totalOriginalPriceWithTax) } : {}),
   tax: vatPrice.value.toFixed(2),
   total: totalPrice.value.toFixed(2),
 })

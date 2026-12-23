@@ -65,7 +65,7 @@ export function filterQuoteCompareMatrix(
 
   if (!invalidRange) for (const sku of matrix.skus) {
     if (skuKeys && !skuKeys.has(sku.key)) continue
-    if (search && !`${labels[sku.key] || ''} ${sku.skuCode} ${sku.spuName}`.toLocaleLowerCase().includes(search)) continue
+    if (search && !`${labels[sku.key] || ''} ${sku.skuCode} ${sku.spuName} ${sku.attachValueName || ''} ${sku.attachTypeName || ''}`.toLocaleLowerCase().includes(search)) continue
 
     const cells: Record<number, CompareCell> = {}
     const excludedSupplierIds: number[] = []

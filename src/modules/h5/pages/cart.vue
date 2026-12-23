@@ -85,7 +85,8 @@
                 <span v-for="addon in itemAddOns(item)" :key="addon">{{ addon }}</span>
               </div>
               <div class="h5-cart-item__footer">
-                <strong>{{ formatAed(item.unitPrice) }}</strong>
+                <strong v-if="item.free"><ZeroPrice :original="item.originalPrice" /></strong>
+                <strong v-else>{{ formatAed(item.unitPrice) }}</strong>
                 <button type="button" @click="goDetails(item)">
                   {{ t('client.cart.edit') }}
                   <van-icon name="arrow" />
@@ -141,7 +142,8 @@
             </div>
             <div class="is-total">
               <dt>{{ t('client.cart.estimatedTotal') }}</dt>
-              <dd><bdi dir="ltr">{{ formatAed(total) }}</bdi></dd>
+              <dd v-if="selectionIsFree"><ZeroPrice /></dd>
+              <dd v-else><bdi dir="ltr">{{ formatAed(total) }}</bdi></dd>
             </div>
           </dl>
         </div>
@@ -187,7 +189,8 @@
         <div v-for="item in checkoutItems" :key="item.id">
           <img :src="item.image || fallbackImage" :alt="itemTitle(item)" />
           <span>{{ itemTitle(item) }}</span>
-          <strong>{{ formatAed(item.unitPrice) }}</strong>
+          <strong v-if="item.free"><ZeroPrice :original="checkoutOriginalTotal ? null : item.originalPrice" stack /></strong>
+          <strong v-else>{{ formatAed(item.unitPrice) }}</strong>
         </div>
       </div>
       <dl>
@@ -195,10 +198,10 @@
           <dt>{{ t('client.cart.subtotal') }}</dt><dd>{{ formatAed(checkoutSubtotal) }}</dd>
         </div>
         <CheckoutPromoRow
-          v-if="checkoutItems.length === 1"
+          v-if="checkoutItems.length === 1 && !cartIsFree"
           v-model="promoCode"
           class="pay-promo"
-          :loading="promoLoading"
+          :loading="promoLoading || isCheckingOut"
           :error="promoError"
           :notice="promoNotice"
           :applied-code="activeCoupon?.couponCode || ''"
@@ -206,15 +209,19 @@
           @apply="applyPromo"
           @remove="resetPromo"
         />
-        <p v-else-if="checkoutItems.length > 1" class="h5-cart-checkout__promo-note">{{ t('client.productDetail.booking.promoSingleOnly') }}</p>
+        <p v-else-if="checkoutItems.length > 1 && !cartIsFree" class="h5-cart-checkout__promo-note">{{ t('client.productDetail.booking.promoSingleOnly') }}</p>
         <div>
           <dt>{{ t('client.cart.vat') }}</dt><dd>{{ formatAed(payableTax) }}</dd>
         </div>
         <div class="h5-cart-checkout__total">
-          <dt>{{ t('client.cart.estimatedTotal') }}</dt><dd>{{ formatAed(payableTotal) }}</dd>
+          <dt>{{ t('client.cart.estimatedTotal') }}</dt>
+          <dd v-if="cartIsFree"><ZeroPrice :original="checkoutOriginalTotal" /></dd>
+          <dd v-else>{{ formatAed(payableTotal) }}</dd>
         </div>
       </dl>
+      <NoPaymentNotice v-if="cartIsFree" />
       <BookingPolicyDetails
+        :free-booking="cartIsFree"
         class="h5-cart-checkout__policy"
         compact
         show-intro
@@ -224,11 +231,13 @@
         @update:agreed="checkoutPolicyAgreed = $event"
         @read-policy="openLegal('terms')"
       />
-      <button class="h5-cart-checkout__confirm" type="button" :disabled="!checkoutPolicyAgreed || isCheckingOut" @click="confirmCheckout">
-        {{ t('client.cart.checkoutDialog.confirm') }}
+        <button class="h5-cart-checkout__confirm" type="button" :disabled="!checkoutPolicyAgreed || isCheckingOut || promoLoading" @click="confirmCheckout">
+        {{ cartIsFree ? t('client.cart.checkoutDialog.confirmBooking') : t('client.cart.checkoutDialog.confirm') }}
       </button>
     </van-popup>
     <StripePaymentModal
+      v-if="checkoutDestination"
+      :destination="checkoutDestination"
       :visible="stripeVisible"
       :client-secret="stripeClientSecret"
       :customer-session-client-secret="stripeCustomerSessionClientSecret"
@@ -237,9 +246,9 @@
       :voucher-discount="activeCoupon?.discountAmount || 0"
       :tax="payableTax"
       :total="payableTotal"
-      @close="stripeVisible = false"
+      @close="dismissStripe"
       @error="handleStripeError"
-      @paid="handlePaymentSuccess"
+      @submitted="openPaymentResult"
     />
     <AgreementDialog v-model="legalDialogVisible" :doc-type="legalDocType" />
   </div>
@@ -255,11 +264,15 @@ import fallbackImage from '@/assets/images/client/kv.png';
 import { useCart, type CartItem, type CartLocalizedText } from '@/modules/client/composables/useCart';
 import { useAuth } from '@/modules/h5/composables/useAuth';
 import { checkoutCart } from '@/modules/client/api';
+import { cartCheckoutResult, type CheckoutResultRoute } from '@/modules/client/utils/checkout-result';
 import { checkoutRedirectUrl } from '@/modules/client/utils/tabby-checkout';
 import CheckoutPromoRow from '@/modules/client/components/CheckoutPromoRow.vue';
+import NoPaymentNotice from '@/modules/client/components/NoPaymentNotice.vue';
+import ZeroPrice from '@/modules/client/components/ZeroPrice.vue';
 import { usePromoCode } from '@/modules/client/composables/usePromoCode';
 import { cartItemCouponBody } from '@/modules/client/utils/promo-code';
 import { trackInitiateCheckout } from '@/modules/client/utils/metaPixel';
+import { freeCartOriginalTotal, isZeroAmount, moneyAmount, ZERO_PRICE_PAYMENT_METHOD } from '@/modules/client/utils/zero-price';
 import StripePaymentModal from '@/modules/client/components/StripePaymentModal.vue';
 import AgreementDialog from '@/modules/client/components/agreement-dialog.vue';
 import BookingPolicyDetails from '@/modules/client/components/booking-policy-details.vue';
@@ -280,8 +293,7 @@ const stripeClientSecret = ref('');
 const stripeCustomerSessionClientSecret = ref('');
 const legalDialogVisible = ref(false);
 const legalDocType = ref<LegalDocType>('terms');
-const checkoutSummary = ref({ orderNo: '', orderId: '', service: '', scheduled: '', amount: '' });
-const checkedOutItemIds = ref<string[]>([]);
+const checkoutDestination = ref<CheckoutResultRoute | null>(null);
 const checkoutItemIds = ref<string[]>([]);
 const {
   items,
@@ -319,10 +331,16 @@ const {
   dropped: promoDropped,
   active: activeCoupon,
   apply: submitPromo,
+  rejectCheckout: rejectPromo,
   reset: resetPromo,
 } = usePromoCode(() => promoSignature.value);
 const payableTax = computed(() => activeCoupon.value?.payableTax ?? checkoutTax.value);
 const payableTotal = computed(() => activeCoupon.value?.payableWithTax ?? checkoutTotal.value);
+const selectionIsFree = computed(() => selectedItems.value.length > 0 && selectedItems.value.every(item => item.free));
+const checkoutOriginalTotal = computed(() => freeCartOriginalTotal(checkoutItems.value));
+const cartIsFree = computed(() =>
+  checkoutItems.value.length > 0 && checkoutItems.value.every(item => item.free) && isZeroAmount(payableTotal.value),
+);
 const promoNotice = computed(() => (
   promoDropped.value ? t('client.productDetail.booking.promoRemoved') : ''
 ));
@@ -375,6 +393,8 @@ const cartBookingRoute = (item: CartItem, resumeCart = false) => {
         ? { attachSelections: JSON.stringify(item.attachSelections) }
         : {}),
       subtotal: subtotal.toFixed(2),
+      ...(item.free && item.originalPrice ? { originalSubtotal: item.originalPrice.toFixed(2) } : {}),
+      ...(item.free && item.originalPriceWithTax ? { originalTotal: item.originalPriceWithTax.toFixed(2) } : {}),
       tax: (total - subtotal).toFixed(2),
       total: total.toFixed(2),
     },
@@ -438,6 +458,7 @@ const openCheckout = async () => {
 };
 
 const applyPromo = async () => {
+  if (isCheckingOut.value) return;
   const item = checkoutItems.value.length === 1 ? checkoutItems.value[0] : null;
   if (!item) return;
   await submitPromo(
@@ -454,7 +475,7 @@ const openLegal = (docType: LegalDocType) => {
 };
 
 const confirmCheckout = async () => {
-  if (!checkoutPolicyAgreed.value || isCheckingOut.value) return;
+  if (!checkoutPolicyAgreed.value || isCheckingOut.value || promoLoading.value) return;
   const checkoutIds = [...checkoutItemIds.value];
   if (!checkoutIds.length || checkoutItems.value.length !== checkoutIds.length) return;
   isCheckingOut.value = true;
@@ -463,30 +484,36 @@ const confirmCheckout = async () => {
       checkoutVisible.value = false;
       return;
     }
-    checkedOutItemIds.value = checkoutIds;
+    const singlePackage = checkoutIds.length === 1 && checkoutItems.value[0]?.isPackage === true;
+    const freeCheckout = cartIsFree.value;
     const result = await checkoutCart(
-      checkedOutItemIds.value,
-      'STRIPE',
-      window.location.href,
-      activeCoupon.value?.couponCode,
+      checkoutIds,
+      freeCheckout ? ZERO_PRICE_PAYMENT_METHOD : 'STRIPE',
+      freeCheckout ? undefined : window.location.origin + window.location.pathname,
+      freeCheckout ? undefined : activeCoupon.value?.couponCode,
     );
     const payment = result?.payment;
-    checkoutSummary.value = {
-      orderNo: (result?.orderNos || []).join(', '),
-      orderId: (result?.orderIds || []).join(', '),
-      service: checkoutItems.value.length === 1 && checkoutItems.value[0]
-        ? itemTitle(checkoutItems.value[0])
-        : (locale.value.startsWith('ar') ? `${checkoutItems.value.length} خدمات منزلية` : locale.value === 'zh' ? `${checkoutItems.value.length} 项家居服务` : `${checkoutItems.value.length} home services`),
-      scheduled: checkoutItems.value.length === 1 ? itemSchedule(checkoutItems.value[0]!) : '',
-      amount: String(result?.totalAmount || payableTotal.value || ''),
-    };
+    const settledAmount = moneyAmount(result?.totalAmount) ?? moneyAmount(payableTotal.value);
+    if (!result) throw new Error(t('client.orderConfirm.summary.confirmFailed'));
+    const destination = cartCheckoutResult(true, result, singlePackage);
+    if (payment?.paid === true) {
+      checkoutVisible.value = false;
+      await router.replace(destination);
+      return;
+    }
+    if (freeCheckout || isZeroAmount(settledAmount)) {
+      await refreshCart();
+      throw new Error(t('client.orderConfirm.summary.confirmFailed'));
+    }
     const approvalUrl = checkoutRedirectUrl(payment?.approvalUrl);
     const clientSecret = String(payment?.clientSecret || '').trim();
     if (approvalUrl || clientSecret) {
       trackInitiateCheckout({
         contentIds: result?.orderIds,
-        contentName: checkoutSummary.value.service,
-        value: result?.totalAmount || payableTotal.value,
+        contentName: checkoutItems.value.length === 1 && checkoutItems.value[0]
+          ? itemTitle(checkoutItems.value[0])
+          : (locale.value.startsWith('ar') ? `${checkoutItems.value.length} خدمات منزلية` : locale.value === 'zh' ? `${checkoutItems.value.length} 项家居服务` : `${checkoutItems.value.length} home services`),
+        value: settledAmount ?? payableTotal.value,
         numItems: checkoutItems.value.length,
       });
     }
@@ -496,11 +523,12 @@ const confirmCheckout = async () => {
     }
     if (!clientSecret) throw new Error(locale.value.startsWith('ar') ? 'معلمات الدفع غير مكتملة' : locale.value === 'zh' ? '未获取到支付参数' : 'Missing payment parameters');
     checkoutVisible.value = false;
+    checkoutDestination.value = destination;
     stripeClientSecret.value = clientSecret;
     stripeCustomerSessionClientSecret.value = String(payment?.customerSessionClientSecret || '').trim();
     stripeVisible.value = true;
   } catch (error: any) {
-    checkedOutItemIds.value = [];
+    if (rejectPromo(error, locale.value)) return;
     showFailToast(error?.message || (locale.value.startsWith('ar') ? 'فشل إتمام السلة' : locale.value === 'zh' ? '购物车结算失败' : 'Cart checkout failed'));
   } finally {
     isCheckingOut.value = false;
@@ -508,19 +536,15 @@ const confirmCheckout = async () => {
 };
 
 const handleStripeError = (message: string) => showFailToast(message);
-const handlePaymentSuccess = async () => {
+const dismissStripe = () => {
   stripeVisible.value = false;
-  const completedIds = [...checkedOutItemIds.value];
-  checkedOutItemIds.value = [];
-  try {
-    if (completedIds.length) await removeItems(completedIds);
-    else await refreshCart();
-  } catch (error) {
-    console.warn('Payment succeeded but refreshing the cart failed:', error);
-    void refreshCart();
-  }
-  showSuccessToast(locale.value.startsWith('ar') ? 'تم الدفع بنجاح' : locale.value === 'zh' ? '支付成功' : 'Payment successful');
-  window.setTimeout(() => void router.push({ name: 'h5-booking-success', query: checkoutSummary.value }), 2000);
+  checkoutDestination.value = null;
+  void refreshCart();
+};
+const openPaymentResult = async () => {
+  if (!stripeVisible.value || !checkoutDestination.value) return;
+  stripeVisible.value = false;
+  await router.replace(checkoutDestination.value);
 };
 
 onMounted(async () => {
@@ -1078,7 +1102,7 @@ onMounted(async () => {
 .h5-cart-checkout header span { color: var(--hourx-client-text); font-size: 9px; font-weight: 900; letter-spacing: 0.16em; }
 .h5-cart-checkout h2 { margin: 4px 0 0; font-size: 22px; }
 .h5-cart-checkout header button { width: 2.75rem; height: 2.75rem; flex: none; border: 0; border-radius: 11px; background: #f2f5f8; color: #64748b; }
-.h5-cart-checkout > p { margin: 12px 0 16px; color: #7d899a; font-size: 12px; line-height: 1.55; }
+.h5-cart-checkout > .no-payment-notice { margin: 12px 0 16px; }
 .h5-cart-checkout__items { display: grid; gap: 8px; }
 .h5-cart-checkout__items > div {
   min-width: 0;

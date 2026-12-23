@@ -4,9 +4,9 @@
       <div class="order-confirm-container order-confirm-subheader__inner">
         <button class="order-confirm-back" type="button" @click="goBack">
           <span class="order-confirm-back__icon" aria-hidden="true">&lt;</span>
-          <span>{{ t("client.orderConfirm.pageTitle") }}</span>
+          <span>{{ isZeroCheckout ? t("client.orderConfirm.summary.confirmBooking") : t("client.orderConfirm.pageTitle") }}</span>
         </button>
-        <p class="order-confirm-secure">
+        <p v-if="!freeQuote" class="order-confirm-secure">
           {{ t("client.orderConfirm.securePay") }}
         </p>
       </div>
@@ -48,7 +48,8 @@
 
             <div class="order-package-guidance" role="note">
               <span aria-hidden="true">i</span>
-              <p>
+              <p v-if="freeQuote">{{ t("client.home.packages.freeVisitGuide") }}</p>
+              <p v-else>
                 {{
                   locale.startsWith('ar') ? "يشمل حجزك الأول زيارة واحدة لكل خدمة في هذه الباقة. أدخل العنوان والوقت؛ يؤكد الدفع هذه الزيارات تلقائياً. احجز الزيارات المتبقية من طلباتك." : locale === "zh"
                     ? "首次预约包含套餐内每个服务各一次。填写统一的上门地址和时间，支付成功后自动预约，剩余次数可在订单中继续预约。"
@@ -315,7 +316,7 @@
                 <h3>{{ summaryTitle }}</h3>
                 <p>{{ summaryMeta }}</p>
               </div>
-              <strong>{{ formatAed(summaryServiceAmount) }}</strong>
+              <strong v-if="!freeQuote">{{ formatAed(summaryServiceAmount) }}</strong>
             </div>
             <div v-if="summaryAttachLines.length" class="order-summary-card__addons">
               <p>{{ t("client.orderList.addOns") }}</p>
@@ -328,7 +329,8 @@
             <div class="order-summary-card__prices">
               <div>
                 <span>{{ t("client.orderConfirm.summary.subtotal") }}</span>
-                <span>{{ formatAed(subtotal) }}</span>
+                <span v-if="!originalTotal && originalSubtotal"><ZeroPrice :original="originalSubtotal" /></span>
+                <span v-else>{{ formatAed(subtotal) }}</span>
               </div>
               <CheckoutPromoRow
                 v-if="canEditPromo"
@@ -342,7 +344,7 @@
                 @apply="applyCheckoutPromo"
                 @remove="removeCheckoutPromo"
               />
-              <div v-else-if="voucherDiscount > 0" class="order-summary-card__voucher">
+              <div v-else-if="!isZeroCheckout && voucherDiscount > 0" class="order-summary-card__voucher">
                 <span>{{ voucherLabel }}</span>
                 <span>-{{ formatAed(voucherDiscount) }}</span>
               </div>
@@ -352,12 +354,14 @@
               </div>
               <div class="order-summary-card__total">
                 <span>{{ t("client.orderConfirm.summary.total") }}</span>
-                <span>{{ formatAed(total) }}</span>
+                <span v-if="freeQuote"><ZeroPrice :original="originalTotal" /></span>
+                <span v-else>{{ formatAed(total) }}</span>
               </div>
             </div>
 
+            <NoPaymentNotice v-if="freeQuote" />
             <TabbyPaymentOptions
-              v-if="TabbyPaymentOptions"
+              v-if="TabbyPaymentOptions && !freeQuote"
               v-model="checkoutPaymentMethod"
               :available="tabbyAvailable"
               :active="tabbyActive"
@@ -372,7 +376,7 @@
             <button
               class="order-summary-card__submit"
               type="button"
-              :disabled="isSubmitting || promoLoading || tabbyBlocked"
+              :disabled="isSubmitting || promoLoading || tabbyBlocked || payableBlocked"
               @click="handleConfirm"
             >
               {{
@@ -386,10 +390,15 @@
                     ? locale.startsWith('ar') ? "إضافة إلى سلة الحجز" : locale === "zh"
                       ? "加入预订购物车"
                       : "Add to Booking Cart"
-                    : t("client.orderConfirm.summary.confirmPay")
+                    : isZeroCheckout
+                      ? t("client.orderConfirm.summary.confirmBooking")
+                      : t("client.orderConfirm.summary.confirmPay")
               }}
             </button>
-            <p class="order-summary-card__ssl">
+            <p v-if="orderAmountChanged" class="order-summary-card__ssl">
+              {{ t("client.orderConfirm.summary.amountUpdated") }}
+            </p>
+            <p v-if="!freeQuote" class="order-summary-card__ssl">
               {{ t("client.orderConfirm.summary.ssl") }}
             </p>
           </section>
@@ -402,6 +411,9 @@
       :agreed="agreedPolicy"
       :package-visit="isPackageMode"
       :submitting="isSubmitting"
+      :free-booking="isZeroCheckout"
+      :original-total="originalTotal"
+      :original-subtotal="originalSubtotal"
       show-order-summary
       :order-summary-items="policySummaryItems"
       :subtotal-text="formatAed(subtotal)"
@@ -488,6 +500,7 @@
 
 <script setup lang="ts">
 import { pickContentText } from "@/modules/client/locales/supported"
+import { promoRequestFailure } from "@/modules/client/utils/promo-code"
 import { ElMessage } from "element-plus"
 import elLocaleEn from "element-plus/es/locale/lang/en"
 import elLocaleZhCn from "element-plus/es/locale/lang/zh-cn"
@@ -503,17 +516,18 @@ import {
   type AddressCategory,
   type ClientAddressRecord,
   type LatestAddressRecord,
-  getAvailableSelectTime,
   getClientOrderDetailById,
-  packageDetail,
   createPay,
   applyOrderCoupon,
   type CartSkuDetail,
   type OrderCouponCheckoutResult,
 } from "@/modules/client/api"
 import CheckoutPromoRow from "@/modules/client/components/CheckoutPromoRow.vue"
+import NoPaymentNotice from "@/modules/client/components/NoPaymentNotice.vue"
+import ZeroPrice from "@/modules/client/components/ZeroPrice.vue"
 import { useCart } from "@/modules/client/composables/useCart"
 import { TabbyPaymentOptions, useTabbyCheckout } from "@/modules/client/composables/useTabbyCheckout"
+import { checkoutResult, checkStripeSubmission, stripeReturnUrl } from "@/modules/client/utils/checkout-result"
 import { TABBY_CHECKOUT_ENABLED, checkoutRedirectUrl } from "@/modules/client/utils/tabby-checkout"
 import AgreementDialog from "@/modules/client/components/agreement-dialog.vue"
 import BookingPolicyConfirm from "@/modules/client/components/booking-policy-confirm.vue"
@@ -526,17 +540,16 @@ import {
 } from "@/modules/client/utils/order-localization"
 import { toPlainText } from "@/modules/client/utils/plain-text"
 import { trackAddToCart, trackInitiateCheckout } from "@/modules/client/utils/metaPixel"
+import {
+  isOrderPaid,
+  isZeroAmount,
+  moneyAmount,
+  ZERO_PRICE_PAYMENT_METHOD,
+} from "@/modules/client/utils/zero-price"
 import { usePackageFirstBooking } from "@/modules/client/composables/usePackageFirstBooking"
-import { dubaiCalendarDate, loadPackageBookingTimes, packageDeadlineDate, packageValidityLastDate } from "@/modules/client/utils/package-booking-times"
+import { useCheckoutSchedule } from "@/modules/client/composables/useCheckoutSchedule"
 
 type I18nText = Record<string, string>
-
-type AvailableTimeRecord = {
-  time?: string
-  avaiable?: boolean
-  available?: boolean
-  timeRange?: number | string
-}
 
 type CheckoutAddressEditorHandle = {
   openCreate: (prefill?: {
@@ -561,11 +574,6 @@ const getQueryText = (key: string) => {
 const isPackageCartMode = computed(() => getQueryText("mode") === "cart-package-visit")
 const isNewPackageCart = computed(() => getQueryText("mode") === "cart-package")
 const isPackageMode = computed(() => isPackageCartMode.value || isNewPackageCart.value || getQueryText("mode") === "package")
-const packageBookingIdentity = () => isPackageCartMode.value
-  ? getQueryText("cartItemId")
-  : isNewPackageCart.value
-    ? `new:${getQueryText("packageId")}`
-    : getQueryText("orderId")
 const packageCartSelections = () => {
   if (!isNewPackageCart.value) return null
   try {
@@ -591,14 +599,6 @@ const {
 )
 const packageServiceSpuIds = computed(() => [...new Set(packageServiceOptions.value.map((item) => item.spuId))].sort())
 const DEFAULT_COUNTRY_CODE = "+971"
-const DEFAULT_BOOKING_LEAD_MINUTES = 60
-const configuredBookingLeadMinutes = Number(import.meta.env.VITE_BOOKING_LEAD_MINUTES)
-const bookingLeadMinutes =
-  Number.isFinite(configuredBookingLeadMinutes) && configuredBookingLeadMinutes >= 0
-    ? configuredBookingLeadMinutes
-    : DEFAULT_BOOKING_LEAD_MINUTES
-const DUBAI_UTC_OFFSET = "+04:00"
-const bookingThreshold = () => Date.now() + bookingLeadMinutes * 60 * 1000
 const COUNTRY_CODE_ENTRIES = [
   { value: "+971", labelEn: "UAE +971", labelZh: "阿联酋 +971" },
   { value: "+966", labelEn: "Saudi Arabia +966", labelZh: "沙特阿拉伯 +966" },
@@ -626,13 +626,10 @@ const form = reactive({
   timeRange: "",
 })
 
-const availableTimeRecords = ref<AvailableTimeRecord[]>([])
-const isTimeOptionsLoading = ref(false)
-const lastLoadedServiceDate = ref("")
-const pendingTimeText = ref("")
-const pendingTimeRange = ref("")
-let availableTimesRequestSeq = 0
-onScopeDispose(() => { availableTimesRequestSeq += 1 })
+const {
+  minServiceDate, packageLastDate, availableTimeRecords, selectableTimeOptions,
+  isTimeOptionsLoading, timeLoadFailed, fetchAvailableTimes, restoreSchedule, buildServiceDateTime, recheckServiceSlot,
+} = useCheckoutSchedule(form, getQueryText, isPackageMode, packageServiceSpuIds, packageServiceValidationMessage)
 
 const agreedPolicy = ref(false)
 const policyDialogVisible = ref(false)
@@ -655,7 +652,6 @@ const serviceDatePickerRef = ref<{
 } | null>(null)
 const ORDER_PAYMENT_METHOD = "stripe"
 const CREATE_PAY_METHOD = "stripe"
-const PAYMENT_STATUS_SYNC_DELAY_MS = 2000
 const STRIPE_SCRIPT_ID = "hourx-stripe-js"
 const stripePublishableKey =
   typeof import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY === "string"
@@ -720,17 +716,6 @@ const getDateText = (date: Date): string => {
   const mm = `${date.getMonth() + 1}`.padStart(2, "0")
   const dd = `${date.getDate()}`.padStart(2, "0")
   return `${yyyy}-${mm}-${dd}`
-}
-
-const getDubaiDateText = (timestamp: number): string => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Dubai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(timestamp))
-  const partMap = Object.fromEntries(parts.map((part) => [part.type, part.value]))
-  return `${partMap.year}-${partMap.month}-${partMap.day}`
 }
 
 const normalizeText = (value: unknown): string =>
@@ -936,53 +921,9 @@ const normalizeTimeRangeValue = (value: unknown): string => {
   return text
 }
 
-const minServiceDate = computed(() => getDubaiDateText(bookingThreshold()))
-
 const datePickerLocale = computed(() =>
   locale.value.startsWith("ar") ? elLocaleAr : locale.value.startsWith("zh") ? elLocaleZhCn : elLocaleEn,
 )
-
-const packageLastDate = ref("")
-let packageWindowRequest = 0
-const refreshPackageWindow = async () => {
-  const request = ++packageWindowRequest
-  if (!isPackageMode.value) {
-    packageLastDate.value = ""
-    return
-  }
-  const apply = (value: string) => {
-    if (request === packageWindowRequest) packageLastDate.value = value
-  }
-  try {
-    const orderId = getQueryText("orderId")
-    if (orderId) {
-      const detail = await getClientOrderDetailById(orderId)
-      if (request !== packageWindowRequest) return
-      const until = packageDeadlineDate(detail?.validUntil)
-      if (until) {
-        apply(until)
-        return
-      }
-      const snapshot = detail?.packageSnapshot as { validDays?: number } | undefined
-      const days = Number(snapshot?.validDays)
-      apply(days > 0 ? packageValidityLastDate(dubaiCalendarDate(), days) : "")
-      return
-    }
-    const packageId = getQueryText("packageId")
-    if (!packageId) {
-      apply("")
-      return
-    }
-    const card = await packageDetail(packageId)
-    if (request !== packageWindowRequest) return
-    const days = Number(card?.validDays)
-    apply(days > 0 ? packageValidityLastDate(dubaiCalendarDate(), days) : "")
-  } catch {
-    apply("")
-  }
-}
-watch(isPackageMode, () => { void refreshPackageWindow() }, { immediate: true })
-watch(() => [getQueryText("orderId"), getQueryText("packageId")] as const, () => { void refreshPackageWindow() })
 
 const isServiceDateDisabled = (date: Date) => {
   const day = getDateText(date)
@@ -1017,97 +958,6 @@ const localizedServiceDate = computed(() => {
   }).format(new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))))
 })
 
-const extractServiceStartTime = (value: string): string => {
-  const text = normalizeText(value)
-  if (!text) {
-    return ""
-  }
-  const [rangeStart = ""] = text.split("-")
-  const normalized = normalizeText(rangeStart)
-  const matched = /^(\d{1,2}):(\d{2})$/.exec(normalized)
-  if (!matched) {
-    return normalized
-  }
-  return `${matched[1].padStart(2, "0")}:${matched[2]}`
-}
-
-const isFutureServiceSlot = (dateText: string, timeText: string): boolean => {
-  const startTime = extractServiceStartTime(timeText)
-  if (!dateText || !startTime) {
-    return false
-  }
-  const slotTimestamp = Date.parse(`${dateText}T${startTime}:00${DUBAI_UTC_OFFSET}`)
-  if (Number.isNaN(slotTimestamp)) {
-    return false
-  }
-  return slotTimestamp >= bookingThreshold()
-}
-
-const selectableTimeOptions = computed(() => {
-  const selectedDate = normalizeText(form.serviceDate)
-  if (!selectedDate) {
-    return [] as Array<{ time: string; available: boolean; timeRange: string }>
-  }
-
-  if (selectedDate < minServiceDate.value) {
-    return []
-  }
-
-  return availableTimeRecords.value
-    .map((item) => {
-      const timeRange = normalizeTimeRangeValue(item.timeRange)
-      const time = normalizeText(item.time)
-      if (!time || !timeRange) {
-        return null
-      }
-      const apiAvailable = item.avaiable ?? item.available ?? false
-      return {
-        time,
-        timeRange,
-        available:
-          Boolean(apiAvailable) && isFutureServiceSlot(selectedDate, time),
-      }
-    })
-    .filter(
-      (item): item is { time: string; available: boolean; timeRange: string } =>
-        Boolean(item),
-    )
-})
-
-const selectedTimeOption = computed(
-  () =>
-    selectableTimeOptions.value.find(
-      (item) => item.timeRange === normalizeTimeRangeValue(form.timeRange),
-    ) || null,
-)
-
-const applyPendingTimeText = () => {
-  if (pendingTimeRange.value) {
-    const matched = selectableTimeOptions.value.find(
-      (item) => item.timeRange === pendingTimeRange.value,
-    )
-    if (matched) {
-      form.timeRange = matched.timeRange
-    }
-    pendingTimeRange.value = ""
-  }
-
-  if (!pendingTimeText.value) {
-    return
-  }
-  const matched = selectableTimeOptions.value.find((item) => {
-    const time = normalizeText(item.time)
-    return (
-      time === pendingTimeText.value ||
-      extractServiceStartTime(time) === pendingTimeText.value
-    )
-  })
-  if (matched) {
-    form.timeRange = matched.timeRange
-  }
-  pendingTimeText.value = ""
-}
-
 const openServiceDatePicker = () => {
   const picker = serviceDatePickerRef.value
   if (!picker) return
@@ -1130,79 +980,12 @@ const serviceTimePlaceholder = computed(() => {
   if (isTimeOptionsLoading.value) {
     return locale.value.startsWith('ar') ? "جارٍ تحميل الأوقات..." : locale.value === "zh" ? "时间加载中..." : "Loading times..."
   }
-  if (!selectableTimeOptions.value.length) {
+  if (timeLoadFailed.value) return t("client.orderConfirm.fields.serviceTimeRetry")
+  if (!availableTimeRecords.value.length) {
     return locale.value.startsWith('ar') ? "لا توجد أوقات متاحة" : locale.value === "zh" ? "暂无可选时间" : "No available times"
   }
   return locale.value.startsWith('ar') ? "يرجى اختيار الوقت" : locale.value === "zh" ? "请选择时间" : "Please select time"
 })
-
-const clearAvailableTimes = (clearPendingRange = true) => {
-  availableTimesRequestSeq += 1
-  availableTimeRecords.value = []
-  lastLoadedServiceDate.value = ""
-  pendingTimeText.value = ""
-  if (clearPendingRange) {
-    pendingTimeRange.value = ""
-  }
-  form.timeRange = ""
-  isTimeOptionsLoading.value = false
-}
-
-const fetchAvailableTimes = async (force = false) => {
-  const serviceDate = normalizeText(form.serviceDate)
-  const spuIds = isPackageMode.value ? packageServiceSpuIds.value : [getQueryText("spuId")].filter(Boolean)
-  if (!serviceDate) {
-    return
-  }
-  if (!spuIds.length || (isPackageMode.value && packageServiceValidationMessage.value)) {
-    return
-  }
-  const requestKey = `${isPackageMode.value ? packageBookingIdentity() : "service"}:${spuIds.join(",")}:${serviceDate}`
-  if (
-    !force &&
-    lastLoadedServiceDate.value === requestKey &&
-    availableTimeRecords.value.length
-  ) {
-    return
-  }
-
-  const requestSeq = ++availableTimesRequestSeq
-  if (isPackageMode.value) {
-    availableTimeRecords.value = []
-    form.timeRange = ""
-  }
-  isTimeOptionsLoading.value = true
-  try {
-    const payload = isPackageMode.value
-      ? await loadPackageBookingTimes(
-          spuIds,
-          serviceDate,
-          getQueryText("orderNo"),
-          getQueryText("packageId"),
-        )
-      : await getAvailableSelectTime({
-          spuId: Number.isFinite(Number(spuIds[0])) ? Number(spuIds[0]) : spuIds[0],
-          serviceTime: serviceDate,
-        })
-    if (requestSeq !== availableTimesRequestSeq) {
-      return
-    }
-    availableTimeRecords.value = Array.isArray(payload) ? payload : []
-    lastLoadedServiceDate.value = requestKey
-    applyPendingTimeText()
-  } catch (error) {
-    if (requestSeq !== availableTimesRequestSeq) {
-      return
-    }
-    console.error("load available select time failed:", error)
-    availableTimeRecords.value = []
-    lastLoadedServiceDate.value = ""
-  } finally {
-    if (requestSeq === availableTimesRequestSeq) {
-      isTimeOptionsLoading.value = false
-    }
-  }
-}
 
 const handleServiceTimeOpen = async () => {
   if (isPackageMode.value && packageServiceValidationMessage.value) {
@@ -1219,36 +1002,6 @@ const handleServiceTimeOpen = async () => {
   }
   await fetchAvailableTimes()
 }
-
-watch(
-  () => form.serviceDate,
-  (value, oldValue) => {
-    if (value !== oldValue) {
-      clearAvailableTimes(false)
-      if (normalizeText(value)) {
-        void fetchAvailableTimes(true)
-      }
-    }
-  },
-)
-
-watch(
-  () => [isPackageMode.value, packageBookingIdentity(), packageServiceSpuIds.value.join(","), packageServicesLoading.value, packageServicesError.value] as const,
-  ([packageMode], [previousPackageMode]) => {
-    if (!packageMode && !previousPackageMode) {
-      return
-    }
-    clearAvailableTimes(!isPackageCartMode.value)
-    if (
-      packageMode &&
-      !packageServiceValidationMessage.value &&
-      packageServiceSpuIds.value.length &&
-      normalizeText(form.serviceDate)
-    ) {
-      void fetchAvailableTimes(true)
-    }
-  },
-)
 
 watch(
   () => [
@@ -1269,30 +1022,6 @@ watch(
     }
   },
   { flush: "sync" },
-)
-
-watch(
-  () =>
-    selectableTimeOptions.value
-      .map((item) => `${item.timeRange}:${item.available}`)
-      .join("|"),
-  () => {
-    if (isTimeOptionsLoading.value) {
-      return
-    }
-    applyPendingTimeText()
-    const currentValue = normalizeTimeRangeValue(form.timeRange)
-    const currentExists = selectableTimeOptions.value.some(
-      (item) => item.timeRange === currentValue && item.available,
-    )
-    if (!currentExists) {
-      const firstAvailable = selectableTimeOptions.value.find(
-        (item) => item.available,
-      )
-      form.timeRange = firstAvailable?.timeRange || ""
-    }
-  },
-  { immediate: true },
 )
 
 watch(
@@ -1364,11 +1093,11 @@ const {
   checking: tabbyChecking, feedback: tabbyFeedback, resumeUrl: tabbyResumeUrl,
   returned: tabbyReturned, blocked: tabbyBlocked,
 } = tabby
-const canEditPromo = computed(() => !isCartMode.value && orderId.value !== null && !tabbyBlocked.value)
+const canEditPromo = computed(() => !isCartMode.value && orderId.value !== null && !tabbyBlocked.value && !isZeroCheckout.value)
 const cartSkuDetail = computed(() =>
   parseQueryJson<CartSkuDetail | null>("cartSkuDetail", null),
 )
-const { addItem, addPackageVisit, refreshCart, removeItems, replacePackageVisit } = useCart({
+const { addItem, addPackageVisit, removeItems, replacePackageVisit } = useCart({
   initialize: !isPackageMode.value,
 })
 
@@ -1427,17 +1156,94 @@ const packageImageUrl = computed(() => {
 
 const explicitSubtotal = computed(() => getQueryNumber("subtotal", 0))
 const explicitTax = computed(() => getQueryNumber("tax", 0))
-const total = computed(() =>
+const queryTotal = computed(() =>
   getQueryText("total")
     ? getQueryNumber("total", 0)
     : explicitSubtotal.value + explicitTax.value,
 )
-const subtotal = computed(() =>
-  getQueryText("subtotal") ? explicitSubtotal.value : total.value / 1.05,
+const serverOrderAmount = ref<number | null>(null)
+const serverOriginalSubtotal = ref<number | null>(null)
+const serverOriginalTotal = ref<number | null>(null)
+const orderAmountChanged = ref(false)
+// A cart draft has no order yet. A confirmed quote of 0 is distinct from a missing price.
+const freeQuote = computed(() =>
+  isZeroAmount(serverOrderAmount.value ?? getQueryText("total")),
 )
-const tax = computed(() =>
-  getQueryText("tax") ? explicitTax.value : Math.max(0, total.value - subtotal.value),
+const originalTotal = computed(() => {
+  if (!freeQuote.value) return null
+  if (serverOriginalTotal.value != null) return serverOriginalTotal.value
+  return isZeroAmount(getQueryText("total")) ? moneyAmount(getQueryText("originalTotal")) : null
+})
+const originalSubtotal = computed(() => {
+  if (!freeQuote.value) return null
+  if (serverOriginalSubtotal.value != null) return serverOriginalSubtotal.value
+  return isZeroAmount(getQueryText("subtotal")) && isZeroAmount(getQueryText("total"))
+    ? moneyAmount(getQueryText("originalSubtotal"))
+    : null
+})
+const isZeroCheckout = computed(() => !isCartMode.value && freeQuote.value)
+const payableBlocked = computed(() => {
+  if (isCartMode.value || orderId.value == null) return false
+  if (serverOrderAmount.value != null) return serverOrderAmount.value < 0
+  if (!Number.isFinite(queryTotal.value) || queryTotal.value < 0) return true
+  return isZeroAmount(queryTotal.value)
+})
+const total = computed(() => serverOrderAmount.value ?? queryTotal.value)
+const quotedBreakdownMatches = computed(() =>
+  serverOrderAmount.value == null || Math.abs(serverOrderAmount.value - queryTotal.value) < 0.005,
 )
+const subtotal = computed(() => {
+  if (freeQuote.value) return 0
+  if (!quotedBreakdownMatches.value) return isZeroAmount(serverOrderAmount.value) ? 0 : serverOrderAmount.value ?? 0
+  return getQueryText("subtotal") ? explicitSubtotal.value : total.value / 1.05
+})
+const tax = computed(() => {
+  if (freeQuote.value) return 0
+  if (!quotedBreakdownMatches.value) return 0
+  return getQueryText("tax") ? explicitTax.value : Math.max(0, total.value - subtotal.value)
+})
+let payableRequest = 0
+let announcedPayableOrderId: number | null = null
+const refreshServerPayable = async () => {
+  const request = ++payableRequest
+  if (isCartMode.value) {
+    serverOrderAmount.value = null
+    orderAmountChanged.value = false
+    return
+  }
+  const id = orderId.value
+  if (id == null || typeof getClientOrderDetailById !== "function") return
+  try {
+    const detail = await getClientOrderDetailById(id)
+    if (request !== payableRequest || orderId.value !== id) return
+    const amount = moneyAmount(detail?.orderAmount)
+    if (amount == null || amount < 0) return
+    const changed = Math.abs(amount - queryTotal.value) >= 0.005
+    orderAmountChanged.value = changed
+    if (changed && announcedPayableOrderId !== id) {
+      announcedPayableOrderId = id
+      ElMessage.warning(t("client.orderConfirm.summary.amountUpdated"))
+    }
+    serverOriginalTotal.value = moneyAmount(detail?.originalAmountWithTax)
+    serverOriginalSubtotal.value = moneyAmount(
+      detail?.originalAmountWithoutTax ?? (detail?.packageId && !detail.coupon ? detail.originalPrice : null),
+    )
+    serverOrderAmount.value = amount
+  } catch (error) {
+    if (request !== payableRequest) return
+    console.warn("load order payable failed:", error)
+  }
+}
+watch([orderId, isCartMode], () => {
+  serverOrderAmount.value = null
+  serverOriginalTotal.value = null
+  serverOriginalSubtotal.value = null
+  orderAmountChanged.value = false
+  stripeDialogVisible.value = false
+  promoCode.value = ""
+  promoError.value = ""
+  void refreshServerPayable()
+}, { immediate: true })
 const voucherCode = computed(() => getQueryText("couponCode"))
 const voucherDiscount = computed(() => Math.max(0, getQueryNumber("couponDiscount", 0)))
 const voucherLabel = computed(() => (
@@ -1635,7 +1441,7 @@ const initStripeElements = async () => {
         },
       )
       expressElement.on?.("confirm", async () => {
-        await handleStripeExpressConfirm()
+        await handleStripeConfirm()
       })
       expressElement.mount(expressContainer)
       stripeExpressElement.value = expressElement
@@ -1659,96 +1465,21 @@ const openStripeDialog = async (
   await initStripeElements()
 }
 
-const handleStripeSuccess = async () => {
-  stripeDialogVisible.value = false
-  ElMessage.success(t("client.orderConfirm.validation.orderSuccess"))
-  await new Promise<void>((resolve) => {
-    window.setTimeout(resolve, PAYMENT_STATUS_SYNC_DELAY_MS)
-  })
-  if (!isPackageMode.value) {
-    try {
-      await refreshCart()
-    } catch (error) {
-      console.warn("Payment succeeded but refreshing the cart failed:", error)
-    }
-  }
-  await router.push({
-    name: "booking-success",
-    query: {
-      orderId: String(orderId.value || ""),
-      kind: isPackageMode.value ? "package" : "booking",
-      service: summaryTitle.value,
-      scheduled: `${form.serviceDate} ${selectedTimeOption.value?.time || ""}`.trim(),
-      amount: String(total.value),
-    },
-  })
-}
+const resultRoute = (id: number, orderNo?: unknown) => checkoutResult(false, {
+  kind: isPackageMode.value ? "package" : "booking",
+  orderId: id,
+  orderNo: normalizeText(orderNo),
+})
 
-const handleStripeConfirmResult = async (
-  confirmResult: StripeConfirmResult,
-) => {
-  const errorMessage = normalizeText(confirmResult.error?.message)
-  if (errorMessage) {
-    throw new Error(errorMessage)
-  }
-
-  const status = normalizeText(
-    confirmResult.paymentIntent?.status,
-  ).toLowerCase()
-  if (
-    status === "succeeded" ||
-    status === "processing" ||
-    status === "requires_capture"
-  ) {
-    await handleStripeSuccess()
-    return
-  }
-
-  if (!status) {
-    return
-  }
-
-  throw new Error(
-    locale.value.startsWith('ar') ? `حالة دفع غير متوقعة: ${status}` : locale.value === "zh"
-      ? `支付状态异常: ${status}`
-      : `Unexpected payment status: ${status}`,
-  )
-}
-
-const handleStripeExpressConfirm = async () => {
-  if (stripeSubmitting.value || stripeInitializing.value) {
-    return
-  }
-  if (!stripeInstance.value || !stripeElements.value) {
-    ElMessage.error(
-      locale.value.startsWith('ar') ? "دفع محفظة Stripe غير جاهز." : locale.value === "zh"
-        ? "Stripe 钱包支付组件尚未初始化"
-        : "Stripe wallet checkout is not ready.",
-    )
-    return
-  }
-
-  stripeSubmitting.value = true
-  try {
-    const confirmResult = await stripeInstance.value.confirmPayment({
-      elements: stripeElements.value,
-      confirmParams: {
-        return_url: `${window.location.origin}/orders`,
-      },
-    })
-    await handleStripeConfirmResult(confirmResult)
-  } catch (error: any) {
-    ElMessage.error(error?.message || "Stripe wallet payment failed")
-  } finally {
-    stripeSubmitting.value = false
-  }
-}
+onScopeDispose(destroyStripeElements)
 
 const handleStripeConfirm = async () => {
   if (stripeSubmitting.value || stripeInitializing.value) {
     return
   }
-  if (!stripeInstance.value || !stripeElements.value) {
+  const id = orderId.value
+  const elements = stripeElements.value
+  if (!id || !stripeInstance.value || !elements) {
     ElMessage.error(
       locale.value.startsWith('ar') ? "مكوّن دفع Stripe غير جاهز." : locale.value === "zh"
         ? "Stripe 支付组件尚未初始化"
@@ -1757,16 +1488,20 @@ const handleStripeConfirm = async () => {
     return
   }
 
+  const destination = resultRoute(id)
   stripeSubmitting.value = true
   try {
     const confirmResult = await stripeInstance.value.confirmPayment({
-      elements: stripeElements.value,
+      elements,
       redirect: "if_required",
       confirmParams: {
-        return_url: `${window.location.origin}/orders`,
+        return_url: stripeReturnUrl(router, destination),
       },
     })
-    await handleStripeConfirmResult(confirmResult)
+    if (id !== orderId.value || elements !== stripeElements.value) return
+    checkStripeSubmission(confirmResult, locale.value)
+    stripeDialogVisible.value = false
+    await router.replace(destination)
   } catch (error: any) {
     ElMessage.error(error?.message || "Stripe payment failed")
   } finally {
@@ -1847,18 +1582,7 @@ const fillFormByLatestAddress = (payload: LatestAddressRecord | null) => {
       .timeRange,
   )
 
-  if (serviceDate) {
-    form.serviceDate = serviceDate
-  } else if (dateTime.date) {
-    form.serviceDate = dateTime.date
-  }
-
-  if (timeRange) {
-    pendingTimeRange.value = timeRange
-    form.timeRange = timeRange
-  } else if (dateTime.time) {
-    pendingTimeText.value = dateTime.time
-  }
+  restoreSchedule(serviceDate || dateTime.date, timeRange, dateTime.time)
 }
 
 const loadLatestAddress = async () => {
@@ -1870,32 +1594,28 @@ const loadLatestAddress = async () => {
   }
 }
 
-const buildServiceDateTime = (): string | undefined => {
-  const date = normalizeText(form.serviceDate)
-  const time = extractServiceStartTime(selectedTimeOption.value?.time || "")
-  if (!date) {
-    return undefined
-  }
-  const timeValue = time || "00:00"
-  const slotTimestamp = Date.parse(`${date}T${timeValue}:00${DUBAI_UTC_OFFSET}`)
-  if (Number.isNaN(slotTimestamp) || slotTimestamp < bookingThreshold()) {
-    return undefined
-  }
-  return `${date} ${timeValue}`
-}
-
 const startStripePayment = async (targetOrderId: number) => {
-  const validationUrl = buildValidationUrl()
+  const zeroCheckout = isZeroCheckout.value
+  const validationUrl = zeroCheckout ? "" : buildValidationUrl()
   const createPayload = {
     orderId: targetOrderId,
-    paymentMethod: CREATE_PAY_METHOD,
-    validationUrl,
+    paymentMethod: zeroCheckout ? ZERO_PRICE_PAYMENT_METHOD : CREATE_PAY_METHOD,
+    ...(validationUrl ? { validationUrl } : {}),
   }
   const paymentResponse = await createPay(createPayload)
+  if (orderId.value !== targetOrderId) return
   const paymentData =
     extractEnvelopeData<Record<string, unknown>>(paymentResponse)
   if (!paymentData || typeof paymentData !== "object") {
     throw new Error("Create payment response is empty")
+  }
+
+  if (paymentData.paid === true) {
+    await router.replace(resultRoute(targetOrderId, paymentData.orderNo))
+    return
+  }
+  if (zeroCheckout) {
+    throw new Error(t("client.orderConfirm.summary.confirmFailed"))
   }
 
   const clientSecret = normalizeText(paymentData.clientSecret)
@@ -1981,15 +1701,13 @@ const getValidationMessage = (): string => {
       field: t("client.orderConfirm.fields.serviceTime"),
     })
   }
-  if (isPackageMode.value && (
-    isTimeOptionsLoading.value || !selectedTimeOption.value?.available ||
-    lastLoadedServiceDate.value !== `${packageBookingIdentity()}:${packageServiceSpuIds.value.join(",")}:${normalizeText(form.serviceDate)}`
-  )) {
+  const validTime = buildServiceDateTime()
+  if (isPackageMode.value && !validTime) {
     return locale.value.startsWith('ar') ? "اختر وقتاً متاحاً لكل خدمة مشمولة." : locale.value === "zh"
       ? "请选择所有套餐服务均可预约的时段"
       : "Select a time available for every included service."
   }
-  if (!buildServiceDateTime()) {
+  if (!validTime) {
     return t("client.orderConfirm.validation.futureTime")
   }
   return ""
@@ -2023,7 +1741,7 @@ const goManageAddresses = () => {
 }
 
 const submitBooking = async () => {
-  if (isSubmitting.value || tabbyBlocked.value) {
+  if (isSubmitting.value || tabbyBlocked.value || payableBlocked.value) {
     return
   }
 
@@ -2049,7 +1767,7 @@ const submitBooking = async () => {
     return
   }
 
-  const useTabby = TABBY_CHECKOUT_ENABLED && !isCartMode.value && tabbyAvailable.value && checkoutPaymentMethod.value === "tabby"
+  const useTabby = !isZeroCheckout.value && TABBY_CHECKOUT_ENABLED && !isCartMode.value && tabbyAvailable.value && checkoutPaymentMethod.value === "tabby"
   const addressPayload = {
     addressId: selectedAddressId.value as number,
     phoneCountryCode: normalizeText(form.countryCode) || DEFAULT_COUNTRY_CODE,
@@ -2065,12 +1783,19 @@ const submitBooking = async () => {
     category: normalizeAddressCategory(form.category),
     serviceTime: normalizeText(form.serviceDate),
     timeRange: Number(form.timeRange),
-    paymentMethod: useTabby ? "tabby" : ORDER_PAYMENT_METHOD,
+    paymentMethod: isZeroCheckout.value ? ZERO_PRICE_PAYMENT_METHOD : useTabby ? "tabby" : ORDER_PAYMENT_METHOD,
   }
 
   const checkoutOrderId = orderId.value
   isSubmitting.value = true
   try {
+    if (!isPackageMode.value && !(await recheckServiceSlot())) {
+      policyDialogVisible.value = false
+      ElMessage.warning(t(timeLoadFailed.value
+        ? "client.orderConfirm.fields.serviceTimeRetry"
+        : "client.orderConfirm.validation.slotChanged"))
+      return
+    }
     if (isNewPackageCart.value) {
       const selections = packageCartSelections()
       if (!selections?.length) {
@@ -2166,6 +1891,17 @@ const submitBooking = async () => {
       else if (!tabbyBlocked.value) await startStripePayment(checkoutOrderId as number)
     }
   } catch (error: any) {
+    if (!isCartMode.value && checkoutOrderId != null) {
+      try {
+        const detail = await getClientOrderDetailById(checkoutOrderId)
+        if (orderId.value === checkoutOrderId && isOrderPaid(detail?.paymentStatus)) {
+          await router.replace(resultRoute(checkoutOrderId, detail?.orderNo))
+          return
+        }
+      } catch (statusError) {
+        console.warn("check order payment status failed:", statusError)
+      }
+    }
     console.error("save contact address failed:", error)
     ElMessage.error(error?.message || "Payment request failed")
   } finally {
@@ -2178,10 +1914,7 @@ const moneyText = (value: unknown) => {
   return Number.isFinite(numeric) ? numeric.toFixed(2) : "0.00"
 }
 
-const syncPromoTotals = async (result: OrderCouponCheckoutResult | null) => {
-  if (!result) {
-    throw new Error(t("client.productDetail.booking.createOrderFailed"))
-  }
+const syncPromoTotals = async (result: OrderCouponCheckoutResult, amount: number) => {
   const nextQuery: Record<string, string> = {}
   Object.entries({ ...tabbyContext.value, ...route.query }).forEach(([key, value]) => {
     if (key === "couponCode" || key === "couponDiscount") return
@@ -2190,58 +1923,58 @@ const syncPromoTotals = async (result: OrderCouponCheckoutResult | null) => {
   })
   nextQuery.subtotal = moneyText(result.amountWithoutTax)
   nextQuery.tax = moneyText(result.taxAmount)
-  nextQuery.total = moneyText(result.amountWithTax)
+  nextQuery.total = moneyText(amount)
   const code = String(result.couponCode || "").trim()
   const discount = Number(result.discountAmount || 0)
   if (code && discount > 0) {
     nextQuery.couponCode = code
     nextQuery.couponDiscount = moneyText(discount)
   }
+  // A detail request started before this coupon change still has the old total.
+  ++payableRequest
+  serverOriginalTotal.value = null
+  serverOriginalSubtotal.value = null
+  serverOrderAmount.value = amount
+  orderAmountChanged.value = false
   promoCode.value = ""
   if (tabbyReturned.value) tabbyContext.value = nextQuery
   else await router.replace({ query: nextQuery })
 }
 
-const applyCheckoutPromo = async () => {
-  if (promoLoading.value || isSubmitting.value || tabbyBlocked.value || orderId.value === null) return
+const updateCheckoutPromo = async (code: string) => {
+  const id = orderId.value
+  if (promoLoading.value || isSubmitting.value || tabbyBlocked.value || id === null) return
+  const fallbackKey = code ? "client.orderConfirm.summary.promoUnavailable" : "client.orderConfirm.summary.promoRemoveFailed"
+  promoLoading.value = true
+  promoError.value = ""
+  try {
+    const result = await applyOrderCoupon(id, code)
+    if (orderId.value !== id || isCartMode.value) return
+    const amount = moneyAmount(result?.amountWithTax)
+    if (!result || amount == null || amount < 0) {
+      promoError.value = t(fallbackKey)
+      return
+    }
+    await syncPromoTotals(result, amount)
+    void tabby.refreshAvailability()
+  } catch (error: unknown) {
+    if (orderId.value !== id || isCartMode.value) return
+    promoError.value = promoRequestFailure(error, locale.value, t(fallbackKey))
+  } finally {
+    promoLoading.value = false
+  }
+}
+
+const applyCheckoutPromo = () => {
   const code = promoCode.value.trim()
   if (!code) {
     promoError.value = t("client.orderConfirm.summary.promoPlaceholder")
     return
   }
-  promoLoading.value = true
-  promoError.value = ""
-  try {
-    await syncPromoTotals(await applyOrderCoupon(orderId.value, code))
-    void tabby.refreshAvailability()
-  } catch (error: unknown) {
-    promoError.value = promoFailure(error)
-  } finally {
-    promoLoading.value = false
-  }
+  return updateCheckoutPromo(code)
 }
 
-const removeCheckoutPromo = async () => {
-  if (promoLoading.value || isSubmitting.value || tabbyBlocked.value || orderId.value === null) return
-  promoLoading.value = true
-  promoError.value = ""
-  try {
-    await syncPromoTotals(await applyOrderCoupon(orderId.value, ""))
-    void tabby.refreshAvailability()
-  } catch (error: unknown) {
-    promoError.value = promoFailure(error)
-  } finally {
-    promoLoading.value = false
-  }
-}
-
-const promoFailure = (error: unknown) => {
-  const message = error instanceof Error ? error.message.trim() : ""
-  if (!message || /request failed|network error|timeout/i.test(message)) {
-    return t("client.orderConfirm.summary.promoUnavailable")
-  }
-  return message
-}
+const removeCheckoutPromo = () => updateCheckoutPromo("")
 
 const handleConfirm = () => {
   if (promoLoading.value || tabbyBlocked.value) return
@@ -2296,6 +2029,7 @@ onMounted(async () => {
   } else {
     await loadLatestAddress()
   }
+  if (!form.serviceDate) form.serviceDate = minServiceDate.value
   await loadAddressBook(preferredAddressId)
 })
 </script>

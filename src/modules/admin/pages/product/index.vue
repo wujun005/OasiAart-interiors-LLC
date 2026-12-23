@@ -170,6 +170,7 @@
           <template #default="{ row }">
             <div class="quote-progress">
               <strong>{{ row.quoteModeLabel || '—' }}</strong>
+              <span v-if="!isPackageService">{{ row.quoteTypeLabel || '—' }}</span>
               <span>{{ t('admin.product.table.quoteProgressCounts', {
                 quoted: row.quotedSupplierCount,
                 approved: row.fullyApprovedSupplierCount,
@@ -411,6 +412,21 @@
             />
           </el-select>
           <p class="quote-mode-hint">{{ t(quoteLocked ? 'admin.product.form.quoteLocked' : 'admin.product.form.quoteModeHint') }}</p>
+        </el-form-item>
+        <el-form-item v-if="!isPackageService" :label="t('admin.product.form.quoteType')">
+          <el-select
+            v-model="form.product.quoteType"
+            :loading="quoteTypeLoading"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in quoteTypeOptions"
+              :key="item.code"
+              :value="item.code"
+              :label="quoteTypeOptionLabel(item)"
+            />
+          </el-select>
+          <p class="quote-mode-hint">{{ t('admin.product.form.quoteTypeHint') }}</p>
         </el-form-item>
         <el-form-item :label="t('admin.product.form.supplierQuoteDesc')">
           <div class="i18n-list">
@@ -1168,6 +1184,7 @@ import {
   deleteProduct,
   detial,
   quoteModes,
+  quoteTypes,
   enable,
   disable,
   batchUpdatePrices,
@@ -1199,6 +1216,14 @@ import {
   supplierQuoteStarted,
   type SpecSelection,
 } from '@/modules/admin/utils/productQuote';
+import {
+  FALLBACK_QUOTE_TYPES,
+  fallbackQuoteTypeLabel,
+  mergeQuoteTypeOptions,
+  normalizeQuoteType,
+  parseQuoteTypes,
+  type QuoteTypeOption,
+} from '@/modules/admin/utils/productQuoteType';
 import {
   buildSkuPriceEditor,
   buildStaffHourRows,
@@ -1251,6 +1276,7 @@ type ProductEntity = {
   specTypeId?: number;
   specIds?: number[];
   quoteMode: number;
+  quoteType: number;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -1295,6 +1321,8 @@ type ProductRow = {
   tags: BizTag[];
   quoteMode: number;
   quoteModeLabel: string;
+  quoteType: number;
+  quoteTypeLabel: string;
   quotedSupplierCount: number;
   fullyApprovedSupplierCount: number;
   reviewingSupplierCount: number;
@@ -1399,6 +1427,24 @@ const fetchQuoteModes = async () => {
     ElMessage.error(error?.message || t('admin.product.message.fetchQuoteModesFailed'));
   } finally {
     quoteModeLoading.value = false;
+  }
+};
+const quoteTypeOptions = ref<QuoteTypeOption[]>(FALLBACK_QUOTE_TYPES.map((item) => ({
+  code: item.code,
+  nameI18n: { ...item.nameI18n },
+})));
+const quoteTypeLoading = ref(false);
+const quoteTypeOptionLabel = (option: QuoteTypeOption) =>
+  pickI18nText(option.nameI18n, String(locale.value), String(option.code));
+const fetchQuoteTypes = async () => {
+  quoteTypeLoading.value = true;
+  try {
+    const options = parseQuoteTypes(await quoteTypes());
+    if (options.length) quoteTypeOptions.value = mergeQuoteTypeOptions(options);
+  } catch (error: any) {
+    ElMessage.error(error?.message || t('admin.product.message.fetchQuoteTypesFailed'));
+  } finally {
+    quoteTypeLoading.value = false;
   }
 };
 const tagPicker = useBizTagPicker();
@@ -1752,6 +1798,7 @@ const defaultProduct = (): ProductEntity => ({
   specTypeId: null,
   specIds: [],
   quoteMode: 1,
+  quoteType: 1,
 });
 
 const defaultI18nList = (): ProductI18n[] => [createEmptyProductI18n(ADMIN_LANG_EN)];
@@ -2170,6 +2217,12 @@ const toRow = (item: any): ProductRow => {
     tags: Array.isArray(item?.tags) ? item.tags : [],
     quoteMode: normalizeQuoteMode(spu.quoteMode),
     quoteModeLabel: pickName(item?.quoteModeI18n, fallbackQuoteModeLabel(spu.quoteMode)),
+    quoteType: normalizeQuoteType(spu.quoteType),
+    quoteTypeLabel: pickName(item?.quoteTypeI18n, fallbackQuoteTypeLabel(
+      spu.quoteType,
+      String(locale.value),
+      quoteTypeOptions.value,
+    )),
     quotedSupplierCount: countOf(item?.quotedSupplierCount),
     fullyApprovedSupplierCount: countOf(item?.fullyApprovedSupplierCount),
     reviewingSupplierCount: countOf(item?.reviewingSupplierCount),
@@ -3207,6 +3260,7 @@ const applyServiceDetail = (detail: any, row: Partial<ProductRow> = {}, copy = f
     specTypeId: undefined,
     specIds: [],
     quoteMode: normalizeQuoteMode(spu.quoteMode),
+    quoteType: normalizeQuoteType(spu.quoteType),
   };
   form.attachModuleTitle = String(spu.attachModuleTitle ?? '');
   form.attachModuleDesc = String(spu.attachModuleDesc ?? '');
@@ -3679,6 +3733,7 @@ const save = () => {
         id: form.product.id,
         packageService: props.packageService,
         quoteMode: normalizeQuoteMode(form.product.quoteMode),
+        quoteType: isPackageService.value ? undefined : normalizeQuoteType(form.product.quoteType),
         attachModuleTitle: form.attachModuleTitle.trim(),
         attachModuleDesc: form.attachModuleDesc.trim(),
         spuCode: '',
@@ -3774,6 +3829,7 @@ const remove = async (row: ProductRow) => {
 onMounted(() => {
   fetchCurrencies();
   fetchQuoteModes();
+  fetchQuoteTypes();
   metadataReady = Promise.all([
     fetchCategories(), fetchSpecTypes(), fetchSpecs(), fetchAddonCategories(), fetchAddons(),
   ]);

@@ -220,11 +220,42 @@ export function packageVisitHasStarted(visit: PackageFulfillmentRecord) {
     || (Array.isArray(visit.suppliers) && visit.suppliers.some((supplier) => supplier && serviceHasStarted(supplier)));
 }
 
+const rescheduleWindowMs = 2 * 60 * 60 * 1000;
+
+/** Last instant at which the customer can change this visit, in epoch milliseconds. */
+export function packageVisitRescheduleCutoff(visit: PackageFulfillmentRecord): number | null {
+  const display = visit.serviceDateTime || visit.serviceTimeDisplay || '';
+  const day = /\d{4}-\d{2}-\d{2}/.exec(visit.serviceDate || display)?.[0];
+  if (!day) return null;
+  const slot = dubaiVisitStart(day, Number(visit.timeRange));
+  if (slot) return slot.getTime() - rescheduleWindowMs;
+
+  // Older details sometimes include only the Dubai date and a formatted time range.
+  const clock = /(\d{1,2}):([0-5]\d)\s*(am|pm)?/i.exec(display);
+  if (!clock) return null;
+  const hour = Number(clock[1]);
+  const period = clock[3]?.toLowerCase();
+  if (period ? hour < 1 || hour > 12 : hour > 23) return null;
+  const hour24 = period ? hour % 12 + (period === 'pm' ? 12 : 0) : hour;
+  const start = Date.parse(day + 'T' + String(hour24).padStart(2, '0') + ':' + clock[2] + ':00+04:00');
+  return Number.isFinite(start) ? start - rescheduleWindowMs : null;
+}
+
+export function packageVisitRescheduleBlock(visit: PackageFulfillmentRecord, now = Date.now()) {
+  if (Number(visit.scheduleStatus) !== 1 || packageVisitHasStarted(visit)) return 'inactive';
+  // Legacy rescheduled is a display flag. Prefer explicit eligibility when available.
+  if (visit.rescheduleUsed ?? (visit.canReschedule !== true && visit.rescheduled === true)) return 'used';
+  const cutoff = packageVisitRescheduleCutoff(visit);
+  if (cutoff !== null && now > cutoff) return 'tooLate';
+  if (visit.canReschedule === false) return 'unavailable';
+  return null;
+}
+
 /** 距上门开始不足 2 小时。正好 2 小时不算以内，时间解析不了按以内。时区 Asia/Dubai。 */
 export function packageVisitWithinTwoHours(serviceDate: string, timeRange: number, now = new Date()) {
   const start = dubaiVisitStart(serviceDate, timeRange);
   if (!start) return true;
-  return start.getTime() < now.getTime() + 2 * 60 * 60 * 1000;
+  return start.getTime() < now.getTime() + rescheduleWindowMs;
 }
 
 /** 新的上门时间是否在至少指定小时之后。正好到达这个时点算满足。 */

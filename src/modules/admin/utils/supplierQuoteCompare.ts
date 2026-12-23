@@ -6,6 +6,10 @@ export type QuoteCompareRow = {
   spuName?: string | null
   skuId?: number | string | null
   skuCode?: string | null
+  attachTypeId?: number | string | null
+  attachTypeName?: string | null
+  attachValueId?: number | string | null
+  attachValueName?: string | null
   quotePrice?: number | string | null
   status?: number | string | null
   statusI18n?: Record<string, string> | null
@@ -35,12 +39,26 @@ export type CompareCell = {
 
 export type CompareSkuRow = {
   key: string
+  kind: 'sku' | 'attach'
   skuId: number
   skuCode: string
+  attachValueId: number | null
+  attachTypeName: string
+  attachValueName: string
   spuId: number
   spuName: string
   platformPrice: number | null
   cells: Record<number, CompareCell>
+}
+
+export const compareRowKind = (row: { kind?: string | null; attachValueId?: number | string | null } | null | undefined) => (
+  row?.kind === 'attach' || (Number(row?.attachValueId) > 0) ? 'attach' : 'sku'
+)
+
+export const compareRowCaption = (row: Pick<CompareSkuRow, 'kind' | 'skuCode' | 'attachTypeName' | 'attachValueId'> | null | undefined) => {
+  if (compareRowKind(row) === 'attach') return String(row?.attachTypeName || '').trim()
+  const code = String(row?.skuCode || '').trim()
+  return code ? `SKU ${code}` : ''
 }
 
 export type QuoteCompareMatrix = {
@@ -70,12 +88,14 @@ export const formatProfitPercent = (value: unknown) => {
 
 export function buildQuoteCompareMatrix(rows: QuoteCompareRow[] | null | undefined): QuoteCompareMatrix {
   const supplierMap = new Map<number, CompareSupplier & { bestRate: number | null }>()
-  const skuMap = new Map<number, CompareSkuRow>()
+  const skuMap = new Map<string, CompareSkuRow>()
 
   for (const row of rows || []) {
     const supplierId = finiteNumber(row?.supplierId)
+    const attachValueId = finiteNumber(row?.attachValueId)
     const skuId = finiteNumber(row?.skuId)
-    if (supplierId == null || skuId == null) continue
+    const kind = attachValueId != null && attachValueId > 0 ? 'attach' : 'sku'
+    if (supplierId == null || (kind === 'sku' && (skuId == null || skuId <= 0))) continue
 
     const rate = finiteNumber(row.profitRate)
     const supplier = supplierMap.get(supplierId) || {
@@ -87,10 +107,18 @@ export function buildQuoteCompareMatrix(rows: QuoteCompareRow[] | null | undefin
     if (rate != null && (supplier.bestRate == null || rate > supplier.bestRate)) supplier.bestRate = rate
     supplierMap.set(supplierId, supplier)
 
-    const sku = skuMap.get(skuId) || {
-      key: String(skuId),
-      skuId,
-      skuCode: String(row.skuCode || '').trim() || String(skuId),
+    const key = kind === 'attach' ? `attach-${attachValueId}` : String(skuId)
+    const attachValueName = String(row.attachValueName || row.skuCode || '').trim()
+    const sku = skuMap.get(key) || {
+      key,
+      kind,
+      skuId: kind === 'attach' ? 0 : skuId!,
+      skuCode: kind === 'attach'
+        ? attachValueName || String(attachValueId)
+        : String(row.skuCode || '').trim() || String(skuId),
+      attachValueId: kind === 'attach' ? attachValueId : null,
+      attachTypeName: kind === 'attach' ? String(row.attachTypeName || '').trim() : '',
+      attachValueName: kind === 'attach' ? attachValueName : '',
       spuId: finiteNumber(row.spuId) || 0,
       spuName: String(row.spuName || '').trim(),
       platformPrice: finiteNumber(row.platformPriceWithTax),
@@ -98,6 +126,11 @@ export function buildQuoteCompareMatrix(rows: QuoteCompareRow[] | null | undefin
     }
     if (!sku.skuCode && row.skuCode) sku.skuCode = String(row.skuCode).trim()
     if (!sku.spuName && row.spuName) sku.spuName = String(row.spuName).trim()
+    if (kind === 'attach' && !sku.attachTypeName && row.attachTypeName) sku.attachTypeName = String(row.attachTypeName).trim()
+    if (kind === 'attach' && !sku.attachValueName && attachValueName) {
+      sku.attachValueName = attachValueName
+      sku.skuCode = attachValueName
+    }
     if (sku.platformPrice == null) sku.platformPrice = finiteNumber(row.platformPriceWithTax)
     sku.cells[supplierId] = {
       quotePrice: finiteNumber(row.quotePrice),
@@ -109,7 +142,7 @@ export function buildQuoteCompareMatrix(rows: QuoteCompareRow[] | null | undefin
       versionNo: finiteNumber(row.versionNo),
       best: false,
     }
-    skuMap.set(skuId, sku)
+    skuMap.set(key, sku)
   }
 
   const suppliers = [...supplierMap.values()]
@@ -124,6 +157,7 @@ export function buildQuoteCompareMatrix(rows: QuoteCompareRow[] | null | undefin
 
   const skus = [...skuMap.values()].sort((left, right) => {
     if (left.spuId !== right.spuId) return left.spuId - right.spuId
+    if (left.kind !== right.kind) return left.kind === 'sku' ? -1 : 1
     return left.skuCode.localeCompare(right.skuCode, undefined, { numeric: true })
   })
 

@@ -7,6 +7,7 @@
       </div>
     </template>
     <div v-loading="loading" class="quote-compare" :class="{ 'is-initial-loading': loading && !matrix.skus.length }" :aria-busy="loading">
+      <p v-if="quoteTypeText" class="quote-compare__quote-type">{{ t('admin.quoteCompare.quoteType') }} · {{ quoteTypeText }}</p>
       <template v-if="matrix.skus.length">
         <div class="quote-compare__summary">
           <div><span>{{ t('admin.quoteCompare.supplierCount') }}</span><strong>{{ view.suppliers.length }}<small>/ {{ matrix.suppliers.length }}</small></strong></div>
@@ -56,8 +57,9 @@
             </tr></thead>
             <tbody><template v-for="(sku, index) in visibleSkus" :key="sku.key">
               <tr v-if="showGroup(index)" class="is-group"><th :colspan="view.suppliers.length + 3">{{ sku.spuName || t('admin.quoteCompare.service') }}</th></tr>
+              <tr v-if="showKindGroup(index)" class="is-group is-kind"><th :colspan="view.suppliers.length + 3">{{ t(compareRowKind(sku) === 'attach' ? 'admin.quoteCompare.attachGroup' : 'admin.quoteCompare.skuGroup') }}</th></tr>
               <tr>
-                <th scope="row" class="is-sku"><b :title="specFor(sku)?.details.join('\n')">{{ specFor(sku)?.label || sku.skuCode }}</b><small>SKU {{ sku.skuCode }}</small></th>
+                <th scope="row" class="is-sku"><b :title="specFor(sku)?.details.join('\n')">{{ rowLabel(sku) }}</b><small>{{ rowCaption(sku) }}</small></th>
                 <td class="is-price"><strong>{{ formatCompareMoney(sku.platformPrice) }}</strong></td>
                 <td class="is-range"><strong>{{ formatCompareMoney(sku.lowestPrice) }}</strong><small v-if="sku.highestPrice != null && sku.highestPrice !== sku.lowestPrice">– {{ formatCompareMoney(sku.highestPrice) }}</small><span class="quote-compare__spread">{{ sku.lowestPrice == null ? t('admin.quoteCompare.noQuote') : sku.spread == null ? t('admin.quoteCompare.singleQuote') : t('admin.quoteCompare.spread', { amount: formatCompareMoney(sku.spread) }) }}</span></td>
                 <td v-for="supplier in view.suppliers" :key="supplier.id" :class="cellClass(sku, supplier.id)" :title="cellTitle(sku.cells[supplier.id])">
@@ -84,12 +86,13 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { supplierQuoteCompare } from '@/modules/admin/api/supplierWorkbench'
-import { listBySpu } from '@/modules/admin/api/spu'
+import { detial, listBySpu } from '@/modules/admin/api/spu'
 import QuoteComparePriceChart from '@/modules/admin/components/QuoteComparePriceChart.vue'
 import { pickI18nText } from '@/modules/admin/utils/i18n'
+import { fallbackQuoteTypeLabel, quoteTypeFromProductDetail } from '@/modules/admin/utils/productQuoteType'
 import { buildQuoteCompareSpecs } from '@/modules/admin/utils/quoteCompareSpecs'
 import { filterQuoteCompareMatrix, type FilteredCompareSkuRow } from '@/modules/admin/utils/quoteCompareFilters'
-import { buildQuoteCompareMatrix, formatCompareMoney, formatProfitPercent, type CompareCell, type CompareSkuRow, type QuoteCompareRow } from '@/modules/admin/utils/supplierQuoteCompare'
+import { buildQuoteCompareMatrix, compareRowCaption, compareRowKind, formatCompareMoney, formatProfitPercent, type CompareCell, type CompareSkuRow, type QuoteCompareRow } from '@/modules/admin/utils/supplierQuoteCompare'
 
 const props = defineProps<{ modelValue: boolean; title?: string; spuId?: number | null; packageId?: number | null }>()
 const emit = defineEmits<{ 'update:modelValue': [boolean] }>()
@@ -98,6 +101,8 @@ const loading = ref(false)
 const errorText = ref('')
 const rows = ref<QuoteCompareRow[]>([])
 const specPayloads = ref<Record<number, unknown>>({})
+const quoteType = ref(1)
+const quoteTypeI18n = ref<Record<string, string> | null>(null)
 const search = ref('')
 const selectedSupplierIds = ref<number[]>([])
 const selectedSkuKeys = ref<string[]>([])
@@ -118,9 +123,13 @@ const priceInputValue = (event: Event) => {
 const open = computed({ get: () => props.modelValue, set: (value: boolean) => emit('update:modelValue', value) })
 const matrix = computed(() => buildQuoteCompareMatrix(rows.value))
 const specMaps = computed(() => Object.fromEntries(Object.entries(specPayloads.value).map(([id, payload]) => [id, buildQuoteCompareSpecs(payload, locale.value)])))
-const specFor = (sku: CompareSkuRow) => specMaps.value[sku.spuId]?.[sku.skuId]
-const skuOptionLabel = (sku: CompareSkuRow) => [matrix.value.grouped ? sku.spuName : '', specFor(sku)?.label || sku.skuCode, `SKU ${sku.skuCode}`].filter(Boolean).join(' · ')
-const labels = computed(() => Object.fromEntries(matrix.value.skus.map(sku => [sku.key, specFor(sku)?.label || sku.skuCode])))
+const specFor = (sku: CompareSkuRow) => compareRowKind(sku) === 'attach' ? undefined : specMaps.value[sku.spuId]?.[sku.skuId]
+const rowLabel = (sku: CompareSkuRow) => specFor(sku)?.label || sku.attachValueName || sku.skuCode
+const rowCaption = (sku: CompareSkuRow) => compareRowKind(sku) === 'attach'
+  ? [t('admin.quoteCompare.attach'), sku.attachTypeName].filter(Boolean).join(' · ')
+  : compareRowCaption(sku)
+const skuOptionLabel = (sku: CompareSkuRow) => [matrix.value.grouped ? sku.spuName : '', rowLabel(sku), rowCaption(sku)].filter(Boolean).join(' · ')
+const labels = computed(() => Object.fromEntries(matrix.value.skus.map(sku => [sku.key, rowLabel(sku)])))
 const minBound = computed(() => minPrice.value === '' ? undefined : minPrice.value)
 const maxBound = computed(() => maxPrice.value === '' ? undefined : maxPrice.value)
 const invalidPriceValue = computed(() => [minBound.value, maxBound.value].some(value => value != null && (!Number.isFinite(value) || value < 0)))
@@ -138,7 +147,21 @@ const pendingCount = computed(() => view.value.pendingCount)
 const activeFilterCount = computed(() => [search.value.trim(), selectedSupplierIds.value.length, selectedSkuKeys.value.length, statusFilter.value, modeFilter.value, minBound.value != null || maxBound.value != null, onlyComparable.value, sortOrder.value !== 'default'].filter(Boolean).length)
 const supplierCoverage = (id: number) => view.value.skus.filter(sku => sku.cells[id]?.quotePrice != null).length
 const showGroup = (index: number) => view.value.grouped && (index === 0 || visibleSkus.value[index - 1]?.spuId !== visibleSkus.value[index]?.spuId)
+const showKindGroup = (index: number) => {
+  const rows = visibleSkus.value
+  const hasSku = rows.some(sku => compareRowKind(sku) === 'sku')
+  const hasAttach = rows.some(sku => compareRowKind(sku) === 'attach')
+  if (!hasSku || !hasAttach) return false
+  return index === 0 || compareRowKind(rows[index - 1]) !== compareRowKind(rows[index])
+}
 const labelOf = (map: Record<string, string> | null | undefined, fallback: string) => pickI18nText(map, locale.value, fallback)
+const quoteTypeText = computed(() => {
+  const packageId = Number(props.packageId)
+  if (Number.isSafeInteger(packageId) && packageId > 0) return ''
+  const spuId = Number(props.spuId)
+  if (!Number.isSafeInteger(spuId) || spuId <= 0) return ''
+  return labelOf(quoteTypeI18n.value, fallbackQuoteTypeLabel(quoteType.value, String(locale.value)))
+})
 const statusLabel = (cell: CompareCell) => labelOf(cell.statusI18n, cell.status === 1 ? t('admin.quoteCompare.pending') : cell.status === 2 ? t('admin.quoteCompare.approved') : '')
 const modeLabel = (cell: CompareCell) => labelOf(cell.quoteModeI18n, cell.quoteMode === 1 ? t('admin.quoteCompare.fixed') : cell.quoteMode === 2 ? t('admin.quoteCompare.hourly') : cell.quoteMode === 3 ? t('admin.quoteCompare.personHour') : cell.quoteMode === 4 ? t('admin.quoteCompare.quantity') : '')
 const cellClass = (sku: FilteredCompareSkuRow, id: number) => ({ 'is-best': sku.lowestSupplierIds.includes(id) })
@@ -161,6 +184,8 @@ const load = async () => {
   const params = Number.isSafeInteger(packageId) && packageId > 0 ? { packageId } : Number.isSafeInteger(spuId) && spuId > 0 ? { spuId } : null
   errorText.value = ''
   loading.value = false
+  quoteType.value = 1
+  quoteTypeI18n.value = null
   if (!params) { rows.value = []; specPayloads.value = {}; return }
   loading.value = true
   try {
@@ -172,6 +197,14 @@ const load = async () => {
       const payload = await listBySpu(id)
       if (ticket === requestId) specPayloads.value = { ...specPayloads.value, [id]: payload }
     }))
+    if ('spuId' in params) {
+      void Promise.resolve(typeof detial === 'function' ? detial(params.spuId) : null).then((payload) => {
+        if (ticket !== requestId || payload == null) return
+        const parsed = quoteTypeFromProductDetail(payload)
+        quoteType.value = parsed.quoteType
+        quoteTypeI18n.value = parsed.quoteTypeI18n
+      }).catch(() => {})
+    }
   } catch (error: any) {
     if (ticket !== requestId) return
     errorText.value = error?.message || t('admin.quoteCompare.loadFailed')
@@ -195,6 +228,7 @@ onBeforeUnmount(() => { ++requestId; loading.value = false })
 .quote-compare__heading-icon svg { width: 22px; height: 22px; }
 .quote-compare__eyebrow { color: #8b734e; font-size: 10px; font-weight: 600; letter-spacing: .05em; }
 .quote-compare__heading h2 { margin: 4px 0 0; color: #24354b; font-size: 18px; line-height: 1.3; font-weight: 650; }
+.quote-compare__quote-type { margin: 0 0 10px; color: var(--compare-muted); font-size: 12px; line-height: 1.4; }
 .quote-compare__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
 .quote-compare__summary > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid #e8e9e8; border-radius: 8px; background: linear-gradient(125deg, #fafbfc, #fff); }
 .quote-compare__summary > div > span { display: block; color: var(--compare-muted); font-size: 10px; line-height: 1.3; }
@@ -261,6 +295,7 @@ onBeforeUnmount(() => { ++requestId; loading.value = false })
 .quote-compare__avatar { display: grid; place-items: center; flex: 0 0 24px; height: 24px; border-radius: 6px; background: #e5edf5; color: #476f98; font-size: 11px; font-weight: 600; }
 .quote-compare__avatar.is-alternate { color: #8c7148; background: #f0e9dd; }
 .quote-compare__table .is-group th { position: sticky; left: 0; padding: 6px 10px; background: #edf2f7; color: #526c87; font-size: 10px; }
+.quote-compare__table .is-kind th { background: #f7f1e8; color: #8a6a3b; }
 .quote-compare__amount { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
 .quote-compare__amount > strong { color: #25384d; font-size: 15px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .quote-compare__best { padding: 1px 4px; border-radius: 3px; background: #dff1e8; color: #277253; font-size: 9px; line-height: 1.4; white-space: nowrap; }
