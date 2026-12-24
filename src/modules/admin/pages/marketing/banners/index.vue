@@ -193,7 +193,7 @@
               <el-option v-for="item in coupons" :key="item.code" :label="item.label" :value="item.code" />
             </el-select>
           </el-form-item>
-          <el-form-item v-if="form.linkType === 2" :label="copy.page">
+          <el-form-item v-if="form.linkType === 2 || (form.slot === 3 && form.linkType === 1)" :label="copy.page">
             <el-select v-model="form.pageCode" filterable allow-create default-first-option>
               <el-option v-for="item in pages" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
@@ -681,7 +681,7 @@ async function openEdit(id: number) {
     pcImageUrlZh: detail.pcImageUrlZh || '',
     mobileImageUrlZh: detail.mobileImageUrlZh || '',
     couponCode: detail.couponCode || '',
-    pageCode: detail.pageCode || 'home',
+    pageCode: detail.pageCode || (detail.slot === 3 && detail.linkType === 1 ? 'packages' : 'home'),
     spuId: detail.spuId,
     categoryId: detail.categoryId,
     skuId: detail.skuId,
@@ -740,7 +740,8 @@ async function save() {
     ElMessage.warning(zh.value ? '请选择优惠券' : 'Choose a coupon');
     return;
   }
-  if (form.linkType === 2 && !form.pageCode.trim()) {
+  const needsPage = form.linkType === 2 || (form.slot === 3 && form.linkType === 1);
+  if (needsPage && !form.pageCode.trim()) {
     ElMessage.warning(zh.value ? '请选择页面' : 'Choose a page');
     return;
   }
@@ -784,7 +785,7 @@ async function save() {
     pcImageUrlZh: form.pcImageUrlZh || '',
     mobileImageUrlZh: form.mobileImageUrlZh || '',
     couponCode: form.couponCode || undefined,
-    pageCode: form.linkType === 2 ? form.pageCode || undefined : undefined,
+    pageCode: needsPage ? form.pageCode.trim() : undefined,
     spuId: form.linkType === 3 ? form.spuId : undefined,
     categoryId: form.linkType === 4 ? form.categoryId : undefined,
     skuId: form.linkType === 5 ? form.skuId : undefined,

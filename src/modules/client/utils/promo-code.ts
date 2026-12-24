@@ -1,9 +1,19 @@
 import { verifyCoupon, type CouponVerifyResult, type PackageSkuSelection } from '@/modules/client/api'
 import { localeText, pickPromotionText } from '@/modules/client/locales/supported'
+import { moneyAmount } from '@/modules/client/utils/zero-price'
+
+export function takePendingCoupon() {
+  if (typeof sessionStorage === 'undefined') return ''
+  const code = sessionStorage.getItem('hourx.pendingCoupon') || ''
+  if (code) sessionStorage.removeItem('hourx.pendingCoupon')
+  return code
+}
 
 export interface CouponQuote {
   couponCode: string
   discountAmount: number
+  amountBeforeDiscount: number | null
+  waivedAmountWithTax: number | null
   payableWithoutTax: number
   payableTax: number
   payableWithTax: number
@@ -16,11 +26,6 @@ export interface CouponVerifyBody {
   attachItems?: Array<{ attachValueId: number | string; quantity: number }>
   packageId?: number | string
   selections?: PackageSkuSelection[]
-}
-
-const money = (value: unknown) => {
-  const amount = Number(value)
-  return Number.isFinite(amount) ? amount : 0
 }
 
 export const couponRejectText = (
@@ -50,16 +55,20 @@ export function promoRequestFailure(error: unknown, locale: string, retryText?: 
 export async function quoteCoupon(body: CouponVerifyBody, locale: string) {
   const couponCode = String(body.couponCode || '').trim()
   const result = await verifyCoupon({ ...body, couponCode })
-  if (!result?.usable) {
+  // A missing total must never be interpreted as a free booking.
+  const payableWithTax = moneyAmount(result?.payableWithTax)
+  if (!result?.usable || payableWithTax == null || payableWithTax < 0) {
     return { quote: null as CouponQuote | null, message: couponRejectText(result, locale) }
   }
   return {
     quote: {
-      couponCode: String(result.couponCode || couponCode).trim(),
-      discountAmount: money(result.discountAmount),
-      payableWithoutTax: money(result.payableWithoutTax),
-      payableTax: money(result.payableTax),
-      payableWithTax: money(result.payableWithTax),
+      couponCode: String(result.couponCode || '').trim() || couponCode,
+      discountAmount: moneyAmount(result.discountAmount) ?? 0,
+      amountBeforeDiscount: moneyAmount(result.amountBeforeDiscount),
+      waivedAmountWithTax: moneyAmount(result.waivedAmountWithTax),
+      payableWithoutTax: moneyAmount(result.payableWithoutTax) ?? 0,
+      payableTax: moneyAmount(result.payableTax) ?? 0,
+      payableWithTax,
     } satisfies CouponQuote,
     message: '',
   }

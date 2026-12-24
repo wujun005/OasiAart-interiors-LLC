@@ -329,7 +329,8 @@
             <div class="order-summary-card__prices">
               <div>
                 <span>{{ t("client.orderConfirm.summary.subtotal") }}</span>
-                <span v-if="!originalTotal && originalSubtotal"><ZeroPrice :original="originalSubtotal" /></span>
+                <span v-if="voucherCode && originalSubtotal">{{ formatAed(originalSubtotal) }}</span>
+                <span v-else-if="!originalTotal && originalSubtotal"><ZeroPrice :original="originalSubtotal" /></span>
                 <span v-else>{{ formatAed(subtotal) }}</span>
               </div>
               <CheckoutPromoRow
@@ -359,7 +360,7 @@
               </div>
             </div>
 
-            <NoPaymentNotice v-if="freeQuote" />
+            <NoPaymentNotice v-if="freeQuote" :waived-amount="serverCoupon?.waivedAmountWithTax" />
             <TabbyPaymentOptions
               v-if="TabbyPaymentOptions && !freeQuote"
               v-model="checkoutPaymentMethod"
@@ -500,7 +501,7 @@
 
 <script setup lang="ts">
 import { pickContentText } from "@/modules/client/locales/supported"
-import { promoRequestFailure } from "@/modules/client/utils/promo-code"
+import { promoRequestFailure, takePendingCoupon } from "@/modules/client/utils/promo-code"
 import { ElMessage } from "element-plus"
 import elLocaleEn from "element-plus/es/locale/lang/en"
 import elLocaleZhCn from "element-plus/es/locale/lang/zh-cn"
@@ -1093,7 +1094,6 @@ const {
   checking: tabbyChecking, feedback: tabbyFeedback, resumeUrl: tabbyResumeUrl,
   returned: tabbyReturned, blocked: tabbyBlocked,
 } = tabby
-const canEditPromo = computed(() => !isCartMode.value && orderId.value !== null && !tabbyBlocked.value && !isZeroCheckout.value)
 const cartSkuDetail = computed(() =>
   parseQueryJson<CartSkuDetail | null>("cartSkuDetail", null),
 )
@@ -1182,6 +1182,17 @@ const originalSubtotal = computed(() => {
     : null
 })
 const isZeroCheckout = computed(() => !isCartMode.value && freeQuote.value)
+const serverCoupon = ref<Pick<OrderCouponCheckoutResult, "couponCode" | "discountAmount" | "waivedAmountWithTax"> | null>(null)
+const voucherCode = computed(() =>
+  serverCoupon.value ? serverCoupon.value.couponCode || "" : getQueryText("couponCode"),
+)
+const voucherDiscount = computed(() => Math.max(0,
+  serverCoupon.value ? moneyAmount(serverCoupon.value.discountAmount) ?? 0 : getQueryNumber("couponDiscount", 0),
+))
+const canEditPromo = computed(() =>
+  !isCartMode.value && orderId.value !== null && !tabbyBlocked.value
+    && (!isZeroCheckout.value || Boolean(voucherCode.value)),
+)
 const payableBlocked = computed(() => {
   if (isCartMode.value || orderId.value == null) return false
   if (serverOrderAmount.value != null) return serverOrderAmount.value < 0
@@ -1224,9 +1235,12 @@ const refreshServerPayable = async () => {
       announcedPayableOrderId = id
       ElMessage.warning(t("client.orderConfirm.summary.amountUpdated"))
     }
-    serverOriginalTotal.value = moneyAmount(detail?.originalAmountWithTax)
+    // The order may already have had its coupon removed on another device.
+    serverCoupon.value = detail?.coupon ?? {}
+    serverOriginalTotal.value = moneyAmount(detail?.coupon?.amountBeforeDiscount ?? detail?.originalAmountWithTax)
     serverOriginalSubtotal.value = moneyAmount(
-      detail?.originalAmountWithoutTax ?? (detail?.packageId && !detail.coupon ? detail.originalPrice : null),
+      detail?.coupon?.saleAmountWithoutTax ?? detail?.originalAmountWithoutTax
+        ?? (detail?.packageId && !detail.coupon ? detail.originalPrice : null),
     )
     serverOrderAmount.value = amount
   } catch (error) {
@@ -1236,16 +1250,15 @@ const refreshServerPayable = async () => {
 }
 watch([orderId, isCartMode], () => {
   serverOrderAmount.value = null
+  serverCoupon.value = null
   serverOriginalTotal.value = null
   serverOriginalSubtotal.value = null
   orderAmountChanged.value = false
   stripeDialogVisible.value = false
-  promoCode.value = ""
+  promoCode.value = canEditPromo.value && !getQueryText("couponCode") ? takePendingCoupon() : ""
   promoError.value = ""
   void refreshServerPayable()
 }, { immediate: true })
-const voucherCode = computed(() => getQueryText("couponCode"))
-const voucherDiscount = computed(() => Math.max(0, getQueryNumber("couponDiscount", 0)))
 const voucherLabel = computed(() => (
   voucherCode.value
     ? `${t("client.orderConfirm.summary.voucher")} (${voucherCode.value})`
@@ -1932,8 +1945,10 @@ const syncPromoTotals = async (result: OrderCouponCheckoutResult, amount: number
   }
   // A detail request started before this coupon change still has the old total.
   ++payableRequest
-  serverOriginalTotal.value = null
-  serverOriginalSubtotal.value = null
+  const waived = Boolean(code) && isZeroAmount(amount)
+  serverOriginalTotal.value = waived ? total.value : null
+  serverOriginalSubtotal.value = waived ? subtotal.value : null
+  serverCoupon.value = result
   serverOrderAmount.value = amount
   orderAmountChanged.value = false
   promoCode.value = ""

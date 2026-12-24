@@ -93,6 +93,7 @@ async function harness(t, options = {}) {
     return value.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ""))
   }
   const controls = {
+    page: options.page,
     detail: async (id) => ({
       data: {
         supplier: {
@@ -172,7 +173,10 @@ async function harness(t, options = {}) {
           },
         }
       if (name === "@/modules/admin/api/order") return api
-      if (name === "@/modules/admin/utils/menuPermission") return { canAction: options.canAction ?? (() => true) }
+      if (name === "@/modules/admin/utils/menuPermission") return {
+        canAction: options.canAction ?? (() => true),
+        hasAdminMenuAccess: options.hasAdminMenuAccess ?? ((path) => path === "/admin/orders"),
+      }
       if (name === "@/modules/admin/api/spu")
         return { page: async () => ({ list: [] }) }
       if (name === "@/modules/admin/api/supplier")
@@ -279,6 +283,89 @@ test("覆盖看板链接在 PC 和 H5 上按迪拜服务日筛选已支付普通
 test("无效的覆盖日期不会改变订单列表的默认筛选", async (t) => {
   const { calls } = await harness(t, { routeQuery: { coverageDispatchDate: "2026-02-31", orderNo: "HX-101" } })
   assert.deepEqual(calls.pages, [{ pageNum: 1, pageSize: 10, rescheduleFilter: "ALL" }])
+})
+
+test("客户历史链接在 PC 和 H5 上不限制订单状态，仅打开订单号完全一致的详情", async (t) => {
+  for (const routeName of ["admin-orders", "admin-orders-h5"]) {
+    const { state, calls } = await harness(t, {
+      routeName,
+      routeQuery: { customerOrderNo: " 101 " },
+      page: async () => ({ data: { list: [
+        { orderId: 101, orderNo: "HX-1010" },
+        { orderId: 42, orderNo: "101", orderStatus: 0, paymentStatus: 0, packageOrder: true },
+      ] } }),
+    })
+    assert.deepEqual(calls.pages, [{ pageNum: 1, pageSize: 10, orderNo: "101", rescheduleFilter: "ALL" }])
+    assert.deepEqual(calls.orderDetails, [42])
+    assert.equal(state.detailDrawerVisible, true)
+    assert.equal(state.detailRow.orderNo, "101")
+    state.detailDrawerVisible = false
+    state.closeOrderDetail()
+    await state.fetchOrders()
+    assert.deepEqual(calls.orderDetails, [42])
+  }
+})
+
+test("客户历史链接可定位后续页，未命中或缺少订单 ID 时不打开相似订单", async (t) => {
+  const { state, calls, route } = await harness(t, {
+    routeQuery: { customerOrderNo: "HX_1" },
+    page: async ({ pageNum }) => ({ data: {
+      total: 11,
+      list: pageNum === 1
+        ? Array.from({ length: 10 }, (_, i) => ({ orderId: 100 + i, orderNo: "HX_1" + i }))
+        : [{ orderId: 91, orderNo: "HX_1" }, { orderNo: "HX_2" }],
+    } }),
+  })
+  assert.deepEqual(calls.pages.map(p => p.pageNum), [1, 2])
+  assert.equal(state.query.pageNum, 2)
+  assert.deepEqual(calls.orderDetails, [91])
+  route.query = { customerOrderNo: "HX_2" }
+  await flush()
+  assert.equal(state.detailDrawerVisible, false)
+  assert.equal(state.query.pageNum, 1)
+  assert.deepEqual(calls.orderDetails, [91])
+})
+
+test("无订单权限或查询期间权限失效时不打开客户订单", async (t) => {
+  let allowed = false
+  const pending = deferred()
+  const { calls, route } = await harness(t, {
+    routeQuery: { customerOrderNo: "HX-1" },
+    hasAdminMenuAccess: path => allowed && path === "/admin/orders",
+    page: () => pending.promise,
+  })
+  assert.deepEqual(calls.pages, [])
+  allowed = true
+  route.query = { customerOrderNo: "HX-2" }
+  await flush()
+  assert.equal(calls.pages.length, 1)
+  allowed = false
+  pending.resolve({ list: [{ orderId: 42, orderNo: "HX-2" }] })
+  await flush()
+  assert.deepEqual(calls.orderDetails, [])
+})
+
+test("客户历史的旧请求不会覆盖新订单或手动搜索", async (t) => {
+  const old = deferred()
+  const { state, calls, route } = await harness(t, {
+    routeQuery: { customerOrderNo: "HX-1" },
+    page: ({ orderNo }) => orderNo === "HX-1"
+      ? old.promise
+      : { list: [{ orderId: 42, orderNo: "HX-2" }] },
+  })
+  route.query = { customerOrderNo: "HX-2" }
+  await flush()
+  old.resolve({ list: [{ orderId: 41, orderNo: "HX-1" }] })
+  await flush()
+  assert.equal(state.orders[0].orderNo, "HX-2")
+  assert.deepEqual(calls.orderDetails, [42])
+  route.query = { customerOrderNo: "HX-1" }
+  await Vue.nextTick()
+  state.query.orderNo = "HX-2"
+  state.handleSearch()
+  await flush()
+  assert.equal(state.orders[0].orderNo, "HX-2")
+  assert.deepEqual(calls.orderDetails, [42])
 })
 
 test("业务状态 0—6、字符串与枚举名称均映射正确，仅未付款已取消保持中性", async (t) => {

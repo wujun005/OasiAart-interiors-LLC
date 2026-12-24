@@ -362,6 +362,36 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.client-layout--home[data-festival-theme='christmas'] .home-intro {
+  container-type: inline-size;
+
+  .home-intro__heading {
+    position: relative;
+  }
+
+  .home-intro__heading::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset-inline-start: 100%;
+    bottom: -8px;
+    // Scale into the gap, reserving the full width of the adjacent description.
+    width: clamp(0px, 100cqw - 100% - 334px, 234px);
+    height: 68px;
+    background: url('/images/festivals/christmas/deer.webp') right center / 88% auto no-repeat;
+  }
+
+  &:dir(rtl) .home-intro__heading::after {
+    transform: scaleX(-1);
+  }
+
+  @media (max-width: 1024px) {
+    .home-intro__heading::after {
+      width: clamp(0px, 100cqw - 100%, 176px);
+    }
+  }
+}
+
 .home-intro__eyebrow {
   margin: 0;
   color: var(--hourx-client-accent-ink);

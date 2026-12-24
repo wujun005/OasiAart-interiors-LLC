@@ -244,7 +244,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { getPage as categoryPage } from '@/modules/admin/api/category';
-import { pageCustomers, type CustomerRow } from '@/modules/admin/api/clientUser';
+import { couponCustomerOptions, type CustomerRow } from '@/modules/admin/api/clientUser';
 import { couponAdd, couponDetail, couponDisable, couponEnable, couponPage, couponRedemptions, couponUpdate, type CouponSavePayload } from '@/modules/admin/api/coupon';
 import { getPackagePage } from '@/modules/admin/api/package';
 import { onShelfOptions } from '@/modules/admin/api/spu';
@@ -687,9 +687,9 @@ async function searchCustomers(query: string) {
   customerLoading.value = true;
   try {
     const pages = await Promise.all([
-      pageCustomers({ pageNum: 1, pageSize: 20, name: textQuery }),
-      pageCustomers({ pageNum: 1, pageSize: 20, phone: textQuery }),
-      pageCustomers({ pageNum: 1, pageSize: 20, email: textQuery }),
+      couponCustomerOptions({ pageNum: 1, pageSize: 20, name: textQuery }),
+      couponCustomerOptions({ pageNum: 1, pageSize: 20, phone: textQuery }),
+      couponCustomerOptions({ pageNum: 1, pageSize: 20, email: textQuery }),
     ]);
     const seen = new Set<number>();
     remember(customers, pages.flatMap((page) => (page?.list || []).flatMap((item) => {

@@ -129,6 +129,7 @@ export interface OrderCouponInfo {
   saleAmountWithoutTax?: number | string;
   taxBeforeDiscount?: number | string;
   amountBeforeDiscount?: number | string;
+  waivedAmountWithTax?: number | string;
   discountAmount?: number | string;
   payableWithoutTax?: number | string;
   payableTax?: number | string;
@@ -880,6 +881,7 @@ export interface CouponVerifyResult {
   couponCode?: string
   discountAmount?: number | string
   amountBeforeDiscount?: number | string
+  waivedAmountWithTax?: number | string
   payableWithoutTax?: number | string
   payableTax?: number | string
   payableWithTax?: number | string
@@ -1253,6 +1255,7 @@ export async function createOrder(params: any) {
 export type OrderCouponCheckoutResult = {
   couponCode?: string
   discountAmount?: number | string
+  waivedAmountWithTax?: number | string
   amountWithoutTax?: number | string
   taxAmount?: number | string
   amountWithTax?: number | string

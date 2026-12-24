@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
-import { scheduleClock, loadCheckoutSchedule, checkSchedule, loadCheckoutResult, tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports, promoUtils, checkFreeQuote, checkPromoFeedback } from "./support/client-checkout.mjs"
+import { scheduleClock, loadCheckoutSchedule, checkSchedule, loadCheckoutResult, tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports, promoUtils, checkFreeQuote, checkCouponWaiver, checkPromoFeedback } from "./support/client-checkout.mjs"
 
 // Exercise the actual H5 confirmation SFC with local API/router mocks. These
 // tests never send cart, order, address, availability, or payment requests.
@@ -321,6 +321,9 @@ test("H5 package confirmation compiles with a read-only included-service list, a
 
 test('H5 coupon feedback and totals stay in sync on rejection, apply and removal', t =>
   checkPromoFeedback(t, harness, flush))
+
+test('H5 waived coupons stay removable and require paid confirmation without Stripe', t =>
+  checkCouponWaiver(t, harness, flush))
 
 test('H5 free checkout uses the matching pre-tax and VAT-inclusive prices, then resets on navigation', t =>
   checkFreeQuote(t, harness, flush))

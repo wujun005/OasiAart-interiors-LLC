@@ -21,6 +21,7 @@ const getH5RedirectPath = () => {
     && path !== '/login'
     && path !== '/register'
     && path !== '/profile'
+    && path !== '/services'
     && path !== '/services/daily-cleaning'
     && path !== '/services/search'
     && path !== '/orders'
@@ -35,7 +36,7 @@ const getH5RedirectPath = () => {
   const isMobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
   const isNarrowViewport = window.innerWidth <= 768;
   if (!(isMobileUa || isNarrowViewport)) return '';
-  if (path === '/packages' || path.startsWith('/packages/') || path.startsWith('/services/detail/')) {
+  if (path === '/services' || path === '/packages' || path.startsWith('/packages/') || path.startsWith('/services/detail/')) {
     return `/h5/#${path}`;
   }
   if (path === '/login') {

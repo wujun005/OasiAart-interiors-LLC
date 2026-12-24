@@ -1,3 +1,4 @@
+import * as menuGroups from '../src/modules/admin/utils/adminMenuGroups.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -66,6 +67,7 @@ function routerHarness({ mobileDevice = true, staffOnly = false, grants = SUPPLI
     console,
     require(name) {
       if (name === 'vue-router') return { createWebHistory: () => ({}), createRouter: (config) => { routeConfig = config; return { beforeEach: (fn) => { guard = fn; }, afterEach() {}, onError() {} }; } };
+      if (name === '@/modules/admin/utils/adminMenuGroups') return menuGroups;
       if (name === '@/modules/admin/utils/menuPermission') return {
         ADMIN_NO_ACCESS_PATH: '/admin/no-access', adminMenuState: { allowedPaths: grants },
         getFirstAllowedAdminPath: () => grants[0] || '/admin/no-access',
@@ -257,4 +259,16 @@ test('changing mobile modules closes the account menu and resets the content scr
   assert.deepEqual(scrollCalls, [{ top: 0 }, { top: 0 }]);
   app.unmount();
   assert.equal(bodyClasses.has('supplier-mobile-mode'), false);
+});
+
+test('the router admits each explicitly assigned page and rejects unassigned deep links', async () => {
+  for (const path of ['/admin/customers', '/admin/users/suppliers', '/admin/comments', '/admin/supplier-coverage',
+    '/admin/developer/dev-config', '/admin/account-deletions', '/admin/account-deletions/suppliers']) {
+    const { guard, routeConfig } = routerHarness({ grants: ['/admin/orders', path], mobileDevice: false });
+    const router = createRouter({ ...routeConfig, history: createMemoryHistory() });
+    const target = router.resolve(path);
+    assert.equal(await guard(target), true, path);
+    const blocked = routerHarness({ grants: ['/admin/orders'], mobileDevice: false });
+    assert.deepEqual(plain(await blocked.guard(target)), { path: '/admin/orders', replace: true }, path);
+  }
 });

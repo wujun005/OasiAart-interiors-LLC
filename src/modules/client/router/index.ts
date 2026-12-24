@@ -22,6 +22,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/modules/client/pages/register.vue'),
   },
   {
+    path: '/services',
+    name: 'all-services',
+    component: () => import('@/modules/client/pages/service-list.vue'),
+  },
+  {
     path: '/services/daily-cleaning',
     name: 'service-list',
     component: () => import('@/modules/client/pages/service-list.vue'),

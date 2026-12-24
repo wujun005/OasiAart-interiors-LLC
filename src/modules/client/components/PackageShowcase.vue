@@ -513,6 +513,30 @@ onMounted(async () => {
   max-width: 720px;
 }
 
+@media (min-width: 360px) {
+  :is(.client-layout--home, .h5-home-page)[data-festival-theme='christmas'] .packages:not(.packages--page) .packages__head-copy {
+    position: relative;
+
+    // Stay within the title column, clear of the separate View all link.
+    &::after {
+      content: '';
+      position: absolute;
+      pointer-events: none;
+      inset-inline-end: 0;
+      top: -.875rem;
+      width: 2.25rem;
+      aspect-ratio: 1;
+      background: url('/images/festivals/christmas/burst.webp') center / contain no-repeat;
+
+      @media (min-width: 900px) {
+        inset-inline-end: 10%;
+        top: 0;
+        width: 3.5rem;
+      }
+    }
+  }
+}
+
 .packages__eyebrow {
   display: flex;
   align-items: center;

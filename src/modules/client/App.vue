@@ -54,11 +54,54 @@ watch(
   min-height: 100vh;
 }
 
-.client-layout--home[data-festival-theme] :deep(.site-header) {
+.client-layout--home[data-festival-theme]:not([data-festival-theme='christmas']) :deep(.site-header) {
   background: var(--festival-header-bg);
 }
 
-.client-layout--home[data-festival-theme] :deep(.home-page) {
+.client-layout--home[data-festival-theme]:not([data-festival-theme='christmas']) :deep(.home-page) {
   background: var(--festival-ambient-bg), var(--hourx-client-canvas);
+}
+
+.client-layout--home[data-festival-theme='christmas'] {
+  :deep(.site-header__brand) {
+    position: relative;
+  }
+
+  :deep(.site-header__brand::after) {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset-inline-start: 24px;
+    top: -20px;
+    width: 45px;
+    aspect-ratio: 170 / 156;
+    background: url('/images/festivals/christmas/hat.webp') center / contain no-repeat;
+  }
+
+  // Crop to the header gutter and paint behind the account controls.
+  :deep(.site-header::before) {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+    top: 0;
+    inset-inline-end: 0;
+    width: clamp(96px, 50vw - 586px, 134px);
+    height: 100%;
+    background: url('/images/festivals/christmas/pine.webp') left top -6px / 122% auto no-repeat;
+  }
+
+  &:dir(rtl) :deep(.site-header::before),
+  &:dir(rtl) :deep(.site-header__brand::after) {
+    transform: scaleX(-1);
+  }
+
+  @media (max-width: 900px) {
+    :deep(.site-header__brand::after) {
+      inset-inline-start: 20px;
+      top: -16px;
+      width: 36px;
+    }
+  }
 }
 </style>

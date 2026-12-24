@@ -50,6 +50,7 @@
         </label>
         <el-menu
           v-show="displayedMenuTree.length"
+          ref="sidebarMenu"
           :key="menuRenderKey"
           :default-active="activeMenu"
           :default-openeds="openedMenuIndexes"
@@ -127,7 +128,7 @@
             >
               <el-icon><Refresh /></el-icon>
             </el-button>
-            <ReviewNoticeBell v-if="!isSupplierPortal && !isOrdersH5" />
+            <ReviewNoticeBell v-if="!isSupplierPortal && !isOrdersH5 && hasAdminMenuAccess('/admin/review-notices')" />
             <div v-if="!isOrdersH5" class="account-chip">
               <span class="account-chip__avatar">{{ accountInitial }}</span>
               <span class="account-chip__copy">
@@ -259,7 +260,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, type Component } from 'vue';
 import axios from 'axios';
-import { ElMessage, ElNotification } from 'element-plus';
+import { ElMessage, ElNotification, type MenuInstance } from 'element-plus';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import {
@@ -294,7 +295,8 @@ import {
   Search,
   Menu as MenuIcon,
 } from '@element-plus/icons-vue';
-import { ADMIN_LOCALE_STORAGE_KEY, adminMessages, type AdminLocale } from '@/modules/admin/locales';
+import { ADMIN_LOCALE_STORAGE_KEY, type AdminLocale } from '@/modules/admin/locales';
+import { menuLabelKey, menuSearchLabels } from '@/modules/admin/utils/adminMenuLabels';
 import { filterAdminMenu } from '@/modules/admin/utils/menuSearch';
 import {
   clearAdminAuthState,
@@ -305,6 +307,7 @@ import ReviewNoticeBell from '@/modules/admin/components/ReviewNoticeBell.vue';
 import SupplierIdentityCard from '@/modules/admin/components/SupplierIdentityCard.vue';
 import {
   adminMenuState,
+  hasAdminMenuAccess,
   isSupplierStaffOrdersOnly,
   loadAdminMenuPermissions,
   resetAdminMenuPermissions,
@@ -338,6 +341,7 @@ const getInitialSidebarCollapsed = () => {
   }
 };
 const isSidebarCollapsed = ref(getInitialSidebarCollapsed());
+const sidebarMenu = ref<MenuInstance>();
 const menuQuery = ref('');
 const supplierMenuOrder = [
   '/admin/supplier-management/overview',
@@ -352,9 +356,7 @@ const menuTree = computed(() => {
   if (!isSupplierPortal.value) return adminMenuState.menus;
   const menus = new Map<string, AdminMenuPermissionItem>();
   adminMenuState.flatMenus.forEach((item) => {
-    const path = item.path === '/admin/supplier-management'
-      ? '/admin/supplier-management/overview'
-      : item.path;
+    const path = item.path;
     if (!supplierMenuOrder.includes(path) || menus.has(path)) return;
     menus.set(path, { ...item, path, children: [] });
   });
@@ -366,19 +368,6 @@ const menuTree = computed(() => {
 });
 const getMenuIndex = (item: AdminMenuPermissionItem) =>
   item.path || `menu-${item.id}`;
-
-const localeText = (localeName: AdminLocale, key: string) => {
-  const value = key.split('.').reduce<unknown>((node, part) => {
-    if (!node || typeof node !== 'object') return undefined;
-    return (node as Record<string, unknown>)[part];
-  }, adminMessages[localeName]);
-  return typeof value === 'string' ? value : '';
-};
-
-const menuSearchLabels = (item: AdminMenuPermissionItem) => {
-  const key = item.path ? menuLabelKeyByPath[item.path] : '';
-  return key ? [localeText('zh', key), localeText('en', key)] : [];
-};
 
 const normalizedMenuQuery = computed(() => menuQuery.value.trim());
 const displayedMenuTree = computed(() => (
@@ -403,29 +392,34 @@ const menuByPath = computed(() => {
   return map;
 });
 
-const defaultOpeneds = computed(() =>
-  adminMenuState.flatMenus
-    .filter((item) => Array.isArray(item.children) && item.children.length > 0)
-    .map((item) => getMenuIndex(item)),
-);
+const activeMenu = computed(() => resolveAllowedAdminPath(route.path) || '');
 const openedMenuIndexes = computed(() => {
-  if (!normalizedMenuQuery.value || isSidebarCollapsed.value) return defaultOpeneds.value;
+  if (isSidebarCollapsed.value) return [];
   const indexes: string[] = [];
-  const walk = (items: AdminMenuPermissionItem[]) => {
-    items.forEach((item) => {
-      if (!item.children?.length) return;
-      indexes.push(getMenuIndex(item));
-      walk(item.children);
-    });
+  const walk = (items: AdminMenuPermissionItem[]): boolean => {
+    let active = false;
+    for (const item of items) {
+      if (item.children?.length) {
+        const containsActive = walk(item.children);
+        if (containsActive || normalizedMenuQuery.value) indexes.unshift(getMenuIndex(item));
+        active ||= containsActive;
+      } else if (item.path === activeMenu.value) {
+        active = true;
+      }
+    }
+    return active;
   };
   walk(displayedMenuTree.value);
   return indexes;
 });
 
-const activeMenu = computed(() => {
-  const path = resolveAllowedAdminPath(route.path);
-  return path || '';
-});
+// Element Plus reads default-openeds only at mount. Follow browser history and in-page links too.
+watch(activeMenu, () => {
+  if (normalizedMenuQuery.value || isSidebarCollapsed.value) return;
+  const parents = openedMenuIndexes.value;
+  const parent = parents[parents.length - 1];
+  if (parent) sidebarMenu.value?.open(parent);
+}, { flush: 'post' });
 
 const pageTitle = computed(() => {
   if (route.name === 'admin-supplier-orders-h5') return t('admin.layout.supplierOrders');
@@ -484,6 +478,7 @@ const handleViewportResize = () => {
 };
 
 watch(isSupplierPortal, (supplierPortal) => {
+  menuQuery.value = '';
   if (supplierPortal) isSidebarCollapsed.value = window.innerWidth < 760;
 });
 
@@ -597,7 +592,7 @@ onBeforeUnmount(() => {
 });
 
 const handleSelect = (path: string) => {
-  if (!path || !path.startsWith('/')) return;
+  if (!path || !path.startsWith('/') || menuByPath.value.get(path)?.disabled) return;
   if (path === route.path) return;
   if (import.meta.env.DEV && route.query.preview === 'supplier') {
     router.push({ path, query: { preview: 'supplier' } });
@@ -610,11 +605,11 @@ const openMenuSearchMatch = () => {
   const walk = (items: AdminMenuPermissionItem[]) => {
     items.forEach((item) => {
       if (item.children?.length) walk(item.children);
-      else if (item.path) leaves.push(item);
+      else if (item.path && !item.disabled) leaves.push(item);
     });
   };
   walk(displayedMenuTree.value);
-  if (leaves.length === 1) handleSelect(leaves[0].path);
+  if (leaves.length === 1 && leaves[0]) handleSelect(leaves[0].path);
 };
 
 const handleLocaleChange = (lang: AdminLocale) => {
@@ -624,13 +619,20 @@ const handleLocaleChange = (lang: AdminLocale) => {
   document.documentElement.lang = lang;
 };
 
-const refresh = () => {
+const refresh = async () => {
+  const from = route.fullPath;
   session.reset();
-  session.currentUser().catch((error) => {
-    console.error('Failed to refresh current account:', error);
-  });
-  refreshTick.value += 1;
-  router.replace({ path: route.path, query: { ...route.query, t: Date.now() } });
+  // Recheck revoked grants before remounting a page that requests protected data.
+  try {
+    await loadAdminMenuPermissions(true);
+  } catch (error) {
+    // The route guard retries failed loads and handles an expired session.
+    console.error('Failed to refresh menu permissions:', error);
+  }
+  if (route.fullPath !== from) return;
+  const path = route.path;
+  await router.replace({ path, query: { ...route.query, t: Date.now() }, hash: route.hash });
+  if (route.path === path) refreshTick.value += 1;
 };
 
 const passwordVisible = ref(false);
@@ -778,12 +780,18 @@ const iconMap: Record<string, Component> = {
   setting: Setting,
 };
 
-const resolveMenuIcon = (item: AdminMenuPermissionItem) => {
+const resolveMenuIcon = (item: AdminMenuPermissionItem): Component => {
   const iconKey = item.icon?.replace(/[-_\s]/g, '').toLowerCase() || '';
-  if (iconKey && iconMap[iconKey]) {
-    return iconMap[iconKey];
-  }
+  const icon = iconMap[iconKey];
+  if (icon) return icon;
   const path = item.path || '';
+  if (path === '/admin' || path === '/admin/overview') return House;
+  if (path === '/admin/order-center') return Document;
+  if (path === '/admin/service-center') return FolderOpened;
+  if (path === '/admin/supplier-center') return OfficeBuilding;
+  if (path === '/admin/crm') return User;
+  if (path === '/admin/finance') return Wallet;
+  if (path === '/admin/system') return Setting;
   if (path.startsWith('/admin/supplier-coverage')) return DataAnalysis;
   if (path.startsWith('/admin/comments')) return ChatDotRound;
   if (path.startsWith('/admin/marketing/campaigns')) return Clock;
@@ -822,64 +830,11 @@ const resolveMenuIcon = (item: AdminMenuPermissionItem) => {
   if (path.startsWith('/admin/basic/spec-types')) return Ticket;
   if (path.startsWith('/admin/basic/specs')) return Tickets;
   if (path.startsWith('/admin/basic')) return FolderOpened;
-  if (path === '/admin') return House;
   return MenuIcon;
 };
 
-const menuLabelKeyByPath: Record<string, string> = {
-  '/admin': 'admin.layout.overview',
-  '/admin/supplier-coverage': 'admin.layout.dataBoard',
-  '/admin/comments': 'admin.layout.comments',
-  '/admin/marketing': 'admin.layout.marketing',
-  '/admin/marketing/coupons': 'admin.layout.coupons',
-  '/admin/marketing/campaigns': 'admin.layout.campaigns',
-  '/admin/marketing/banners': 'admin.layout.banners',
-  '/admin/marketing/festival-themes': 'admin.layout.festivalThemes',
-  '/admin/orders': 'admin.layout.order',
-  '/admin/products': 'admin.layout.product',
-  '/admin/packages': 'admin.layout.packages',
-  '/admin/package': 'admin.layout.packages',
-  '/admin/package/categories': 'admin.layout.packageCategories',
-  '/admin/package/service-subcategories': 'admin.layout.packageServiceSubcategories',
-  '/admin/package/spec-types': 'admin.layout.packageSpecTypes',
-  '/admin/package/specs': 'admin.layout.packageSpecs',
-  '/admin/package/services': 'admin.layout.packageServices',
-  '/admin/package/packages': 'admin.layout.packageList',
-  '/admin/customers': 'admin.layout.customers',
-  '/admin/users': 'admin.layout.user',
-  '/admin/users/platform': 'admin.layout.platformAccounts',
-  '/admin/users/suppliers': 'admin.layout.supplierAccounts',
-  '/admin/basic': 'admin.layout.basicData',
-  '/admin/basic/categories': 'admin.layout.categoryL1',
-  '/admin/basic/subcategories': 'admin.layout.categoryL2',
-  '/admin/basic/spec-types': 'admin.layout.specType',
-  '/admin/basic/specs': 'admin.layout.spec',
-  '/admin/basic/addon-categories': 'admin.layout.addonCategory',
-  '/admin/basic/addons': 'admin.layout.addon',
-  '/admin/basic/suppliers': 'admin.layout.supplier',
-  '/admin/basic/quotes': 'admin.layout.supplierQuotes',
-  '/admin/basic/service-areas': 'admin.layout.serviceAreas',
-  '/admin/notifications': 'admin.layout.notifications',
-  '/admin/sys-config': 'admin.layout.sysConfig',
-  '/admin/developer': 'admin.layout.developerTools',
-  '/admin/developer/supplier-registration-whitelist': 'admin.layout.supplierRegistrationWhitelist',
-  '/admin/developer/dev-config': 'admin.layout.devConfig',
-  '/admin/supplier-management': 'admin.supplierPortal.workspaceTitle',
-  '/admin/supplier-management/overview': 'admin.supplierPortal.workspaceTitle',
-  '/admin/supplier-management/profile': 'admin.supplierPortal.profile',
-  '/admin/supplier-management/service-area': 'admin.supplierPortal.coverage',
-  '/admin/supplier-management/coverage-availability': 'admin.supplierPortal.coverage',
-  '/admin/supplier-management/staff': 'admin.layout.supplierStaff',
-  '/admin/supplier-management/schedule': 'admin.layout.supplierSchedule',
-  '/admin/supplier-management/availability': 'admin.supplierPortal.coverage',
-  '/admin/supplier-management/orders': 'admin.layout.supplierOrders',
-  '/admin/supplier-management/pricing': 'admin.supplierPortal.services',
-  '/admin/supplier-management/package-pricing': 'admin.supplierPortal.packages',
-  '/admin/supplier-management/settlement': 'admin.layout.supplierSettlement',
-};
-
 const resolveMenuLabel = (item: AdminMenuPermissionItem) => {
-  const key = item.path ? menuLabelKeyByPath[item.path] : '';
+  const key = menuLabelKey(item);
   if (key) return t(key);
   return item.name || '';
 };

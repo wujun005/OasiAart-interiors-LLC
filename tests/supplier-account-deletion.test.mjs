@@ -166,10 +166,12 @@ test('Supplier queue verifies the operation and sends only the captured platform
   await assert.rejects(queue.getSupplierDeletionQueueRecord(waiting.requestId, 'fixture'));
 });
 
-test('existing admin deletion menu leads to the Supplier route behind the super-admin guard', () => {
+test('supplier deletion has a separate read permission, with processing restricted to super admins', () => {
   const router = read('src/modules/admin/router/index.ts');
   const page = read('src/modules/admin/pages/account-deletions/index.vue');
   assert.match(router, /path: 'account-deletions\/suppliers',\s*name: 'admin-supplier-account-deletions'/);
-  assert.match(router, /to.name === 'admin-supplier-account-deletions'[\s\S]{0,105}!adminMenuState.superAdmin/);
-  assert.match(page, /<RouterLink :to="\{ name: 'admin-supplier-account-deletions' \}"/);
+  assert.match(page, /adminMenuState.allowedPaths.includes\('\/admin\/account-deletions\/suppliers'\)/);
+  const supplier = read('src/modules/admin/pages/account-deletions/suppliers.vue');
+  assert.match(supplier, /adminMenuState.allowedPaths.includes\('\/admin\/account-deletions\/suppliers'\)/);
+  assert.match(supplier, /if \(!adminMenuState.superAdmin \|\| !owner/);
 });

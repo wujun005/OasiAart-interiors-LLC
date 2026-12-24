@@ -11,6 +11,12 @@ export type CustomerSummary = {
   orderedCustomerCount?: number;
 };
 
+export type CustomerOrderBrief = {
+  orderNo: string;
+  orderStatus?: number;
+  orderStatusI18n?: Record<string, string>;
+};
+
 export type CustomerRow = {
   id: number;
   name?: string;
@@ -26,6 +32,9 @@ export type CustomerRow = {
   newCustomer?: boolean;
   whatsappReachable?: number;
   whatsappReachableI18n?: Record<string, string>;
+  orders?: CustomerOrderBrief[];
+  couponCodes?: string[];
+  tags?: string[];
 };
 
 export type CustomerPage = {
@@ -69,4 +78,18 @@ function unwrapCustomerPage(payload: unknown): CustomerPage {
 
 export function pageCustomers(query: CustomerPageQuery) {
   return http.post('/api/platform/customer/page', query).then(unwrapCustomerPage);
+}
+
+export async function saveCustomerTags(userId: number, tags: string[]) {
+  const payload = asRecord(await http.post('/api/platform/customer/tag', { userId, tags }));
+  const result = asRecord(payload?.data) ?? payload;
+  if (result?.userId !== userId || !Array.isArray(result.tags)
+    || !result.tags.every((tag: unknown) => typeof tag === 'string' && tag.trim())) {
+    throw new Error();
+  }
+  return { userId, tags: result.tags as string[] };
+}
+
+export function couponCustomerOptions(query: CustomerPageQuery) {
+  return http.post('/api/platform/customer/coupon-options', query).then(unwrapCustomerPage);
 }

@@ -648,8 +648,61 @@ onMounted(() => {
   backdrop-filter: blur(12px);
 }
 
-.h5-home-page[data-festival-theme] .h5-topbar {
+.h5-home-page[data-festival-theme]:not([data-festival-theme='christmas']) .h5-topbar {
   background: var(--festival-header-bg);
+}
+
+.h5-home-page[data-festival-theme='christmas'] {
+  .h5-topbar__brand,
+  .h5-home-intro__eyebrow {
+    position: relative;
+  }
+
+  .h5-topbar__brand::after,
+  .h5-topbar::before,
+  .h5-home-intro__eyebrow::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .h5-topbar__brand::after {
+    inset-inline-start: 38%;
+    top: -.72rem;
+    width: 66%;
+    aspect-ratio: 170 / 156;
+    background: url('/images/festivals/christmas/hat.webp') center / contain no-repeat;
+  }
+
+  .h5-topbar::before {
+    z-index: -1;
+    inset-inline-end: 0;
+    top: 0;
+    width: 7rem;
+    height: 100%;
+    background: url('/images/festivals/christmas/pine.webp') left top -.56rem / 7.5rem auto no-repeat;
+  }
+
+  .h5-home-intro__eyebrow::after {
+    inset-inline-end: 0;
+    bottom: -.25rem;
+    width: min(36%, 8rem);
+    aspect-ratio: 3;
+    background: url('/images/festivals/christmas/deer.webp') center / contain no-repeat;
+  }
+
+  &:dir(rtl) .h5-topbar__brand::after,
+  &:dir(rtl) .h5-topbar::before,
+  &:dir(rtl) .h5-home-intro__eyebrow::after {
+    transform: scaleX(-1);
+  }
+
+  @media (max-width: 359px) {
+    .h5-topbar::before,
+    .h5-home-intro__eyebrow::after {
+      display: none;
+    }
+  }
 }
 
 .h5-topbar__main {
@@ -878,8 +931,8 @@ onMounted(() => {
   min-height: calc(100vh - 4rem);
 }
 
-.h5-home-page[data-festival-theme],
-.h5-home-page[data-festival-theme] .h5-home-main {
+.h5-home-page[data-festival-theme]:not([data-festival-theme='christmas']),
+.h5-home-page[data-festival-theme]:not([data-festival-theme='christmas']) .h5-home-main {
   background: var(--festival-ambient-bg), var(--hourx-client-canvas);
 }
 

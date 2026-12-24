@@ -26,3 +26,9 @@ test('the overview grant does not unlock every admin page', () => {
     '/admin',
   );
 });
+
+test('a legacy path prefix does not choose a page in a different center', () => {
+  const grants = ['/admin/orders', '/admin/basic/quotes'];
+  assert.equal(pickAdminEntryPath(grants, '/admin/basic'), '/admin/orders');
+  assert.equal(pickAdminEntryPath(['/admin-extra']), ADMIN_NO_ACCESS_PATH);
+});

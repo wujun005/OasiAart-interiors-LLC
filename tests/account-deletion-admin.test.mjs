@@ -83,6 +83,9 @@ async function componentHarness(t, options = {}) {
     if (name === 'vue') return Vue;
     if (name === 'vue-i18n') return { useI18n: () => ({ locale: Vue.ref('en') }) };
     if (name === 'element-plus') return { ElMessageBox: { confirm: () => options.confirmation?.promise || Promise.resolve() } };
+    if (name === '@/modules/admin/utils/menuPermission') return {
+      adminMenuState: { superAdmin: options.superAdmin ?? true, allowedPaths: ['/admin/account-deletions'] },
+    };
     if (name === '@/utils/auth-state') return { getAdminAuthStorageValue: () => actor.token };
     if (name === '@/modules/admin/api/accountDeletion') return {
       async listDeletionRequests(_query, token) { calls.push({ action: 'list', token }); return { list: [record()], total: 1 }; },
@@ -125,4 +128,12 @@ test('a late detail response cannot restore a previous administrator view', asyn
   actor.token = 'admin-B'; listeners.get('storage')();
   detail.resolve(record()); await pending; await flush();
   assert.equal(state.selected, null); assert.equal(state.dialog, false);
+});
+
+test('an assigned customer deletion menu permits reading but never processing requests', async (t) => {
+  const { state, calls } = await componentHarness(t, { superAdmin: false });
+  await state.open(record());
+  assert.equal(state.dialog, true);
+  await state.start();
+  assert.deepEqual(calls.map(({ action }) => action), ['list', 'detail']);
 });

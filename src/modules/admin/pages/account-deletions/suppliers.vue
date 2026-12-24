@@ -1,6 +1,6 @@
 <template>
   <main class="supplier-queue">
-    <RouterLink :to="{ name: 'admin-account-deletions' }">{{ copy.consumerQueue }}</RouterLink>
+    <RouterLink v-if="adminMenuState.superAdmin || adminMenuState.allowedPaths.includes('/admin/account-deletions')" :to="{ name: 'admin-account-deletions' }">{{ copy.consumerQueue }}</RouterLink>
     <header class="queue-header">
       <h1>{{ copy.title }}</h1>
       <el-button :loading="loading" @click="load">{{ copy.refresh }}</el-button>
@@ -56,7 +56,7 @@
       </template>
       <template #footer>
         <el-button @click="dialog = false">{{ copy.close }}</el-button>
-        <el-button v-if="selected?.status === 'REQUESTED'" type="primary" :loading="saving" @click="start">{{ copy.start }}</el-button>
+        <el-button v-if="adminMenuState.superAdmin && selected?.status === 'REQUESTED'" type="primary" :loading="saving" @click="start">{{ copy.start }}</el-button>
       </template>
     </el-dialog>
   </main>
@@ -115,7 +115,8 @@ let disposed = false;
 
 function token() {
   const value = getAdminAuthStorageValue('token');
-  return value && adminMenuState.superAdmin && adminMenuState.lastToken === value ? value : '';
+  const granted = adminMenuState.superAdmin || adminMenuState.allowedPaths.includes('/admin/account-deletions/suppliers');
+  return value && granted && adminMenuState.lastToken === value ? value : '';
 }
 
 function clearDetail() {
@@ -200,7 +201,7 @@ async function open(row: SupplierDeletionQueueRecord) {
 async function start() {
   const owner = syncSession();
   const request = selected.value;
-  if (!owner || !dialog.value || saving.value || request?.status !== 'REQUESTED') return;
+  if (!adminMenuState.superAdmin || !owner || !dialog.value || saving.value || request?.status !== 'REQUESTED') return;
   const generation = detailGeneration;
   saving.value = true;
   detailError.value = false;

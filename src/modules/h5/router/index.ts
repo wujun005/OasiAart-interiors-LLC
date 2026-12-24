@@ -41,6 +41,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../pages/profile-security.vue'),
   },
   {
+    path: '/services',
+    name: 'h5-all-services',
+    component: () => import('../pages/service-list.vue'),
+  },
+  {
     path: '/services/daily-cleaning',
     name: 'h5-service-list',
     component: () => import('../pages/service-list.vue'),

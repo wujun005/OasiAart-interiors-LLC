@@ -1,12 +1,8 @@
 import { computed, ref, watch } from 'vue'
-import { couponRejectText, promoRequestFailure, quoteCoupon, type CouponQuote, type CouponVerifyBody } from '@/modules/client/utils/promo-code'
+import { couponRejectText, promoRequestFailure, quoteCoupon, takePendingCoupon, type CouponQuote, type CouponVerifyBody } from '@/modules/client/utils/promo-code'
 
 export function usePromoCode(signature: () => string) {
-  const pendingCoupon = typeof sessionStorage === 'undefined'
-    ? ''
-    : (sessionStorage.getItem('hourx.pendingCoupon') || '')
-  if (pendingCoupon) sessionStorage.removeItem('hourx.pendingCoupon')
-  const code = ref(pendingCoupon)
+  const code = ref('')
   const loading = ref(false)
   const error = ref('')
   const quote = ref<CouponQuote | null>(null)
@@ -40,6 +36,11 @@ export function usePromoCode(signature: () => string) {
     quote.value = null
     signed.value = ''
     dropped.value = false
+  }
+
+  const startCheckout = () => {
+    reset()
+    if (signature()) code.value = takePendingCoupon()
   }
 
   const rejectCheckout = (failure: unknown, locale: string) => {
@@ -103,5 +104,5 @@ export function usePromoCode(signature: () => string) {
     }
   }
 
-  return { code, loading, error, quote, signed, dropped, active, apply, rejectCheckout, reset }
+  return { code, loading, error, quote, signed, dropped, active, apply, rejectCheckout, reset, startCheckout }
 }

@@ -1,19 +1,29 @@
 import { isFestivalThemeKey, type FestivalThemeKey } from '@/shared/festival-themes';
 
+export type FestivalThemeConfig = { enabled: boolean; theme: FestivalThemeKey };
+
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown> : null;
 
-export const parseActiveFestivalTheme = (payload: unknown): FestivalThemeKey | null => {
+export const parseFestivalThemeConfig = (payload: unknown): FestivalThemeConfig | null => {
   const root = asRecord(payload);
-  if (!root || (root.success !== undefined && root.success !== true)
-    || (root.code !== undefined && root.code !== 0 && root.code !== 200)) return null;
+  if (!root || (root.success !== undefined && root.success !== true)) return null;
+  const validCode = root.code === undefined || root.code === 0 || root.code === 200
+    || (root.success === true && root.code === null);
+  if (!validCode) return null;
   const data = 'data' in root ? asRecord(root.data) : root;
-  return data?.enabled === true && isFestivalThemeKey(data.theme) ? data.theme : null;
+  if (typeof data?.enabled !== 'boolean' || !isFestivalThemeKey(data.theme)) return null;
+  return { enabled: data.enabled, theme: data.theme };
+};
+
+export const parseActiveFestivalTheme = (payload: unknown): FestivalThemeKey | null => {
+  const config = parseFestivalThemeConfig(payload);
+  return config?.enabled ? config.theme : null;
 };
 
 /** Public setting, independent of the customer's login and payment session. */
-export async function fetchActiveFestivalTheme(signal?: AbortSignal): Promise<FestivalThemeKey | null> {
+export async function fetchFestivalThemeConfig(signal?: AbortSignal): Promise<FestivalThemeConfig | null> {
   const base = (import.meta.env.VITE_CLIENT_API_BASE_URL || '/client-api').replace(/\/+$/, '');
   const response = await fetch(`${base}/client/festival-theme`, {
     method: 'GET',
@@ -24,5 +34,10 @@ export async function fetchActiveFestivalTheme(signal?: AbortSignal): Promise<Fe
     signal,
   });
   if (!response.ok) return null;
-  return parseActiveFestivalTheme(await response.json());
+  return parseFestivalThemeConfig(await response.json());
+}
+
+export async function fetchActiveFestivalTheme(signal?: AbortSignal): Promise<FestivalThemeKey | null> {
+  const config = await fetchFestivalThemeConfig(signal);
+  return config?.enabled ? config.theme : null;
 }

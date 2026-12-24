@@ -170,7 +170,7 @@
           <dd>{{ formatAed(checkoutSubtotal) }}</dd>
         </div>
         <CheckoutPromoRow
-          v-if="checkoutItems.length === 1 && !cartIsFree"
+          v-if="promoSignature"
           v-model="promoCode"
           class="pay-promo"
           :loading="promoLoading || isCheckingOut"
@@ -194,7 +194,7 @@
           <dd v-else>{{ formatAed(payableTotal) }}</dd>
         </div>
       </dl>
-      <NoPaymentNotice v-if="cartIsFree" />
+      <NoPaymentNotice v-if="cartIsFree" :waived-amount="activeCoupon?.waivedAmountWithTax" />
       <BookingPolicyDetails
         :free-booking="cartIsFree"
         class="checkout-dialog__policy"
@@ -304,7 +304,10 @@ const checkoutTotal = computed(() =>
   checkoutItems.value.reduce((sum, item) => sum + item.priceWithTax, 0),
 );
 const checkoutTax = computed(() => checkoutTotal.value - checkoutSubtotal.value);
-const promoSignature = computed(() => checkoutItems.value.length === 1 ? checkoutItems.value[0]?.id || '' : '');
+const promoSignature = computed(() => {
+  const item = checkoutItems.value[0];
+  return checkoutItems.value.length === 1 && !item?.free ? item?.id || '' : '';
+});
 const {
   code: promoCode,
   loading: promoLoading,
@@ -314,13 +317,18 @@ const {
   apply: submitPromo,
   rejectCheckout: rejectPromo,
   reset: resetPromo,
+  startCheckout: startPromoCheckout,
 } = usePromoCode(() => promoSignature.value);
 const payableTax = computed(() => activeCoupon.value?.payableTax ?? checkoutTax.value);
 const payableTotal = computed(() => activeCoupon.value?.payableWithTax ?? checkoutTotal.value);
 const selectionIsFree = computed(() => selectedItems.value.length > 0 && selectedItems.value.every(item => item.free));
-const checkoutOriginalTotal = computed(() => freeCartOriginalTotal(checkoutItems.value));
+const checkoutOriginalTotal = computed(() => activeCoupon.value
+  ? activeCoupon.value.amountBeforeDiscount ?? checkoutTotal.value
+  : freeCartOriginalTotal(checkoutItems.value),
+);
 const cartIsFree = computed(() =>
-  checkoutItems.value.length > 0 && checkoutItems.value.every(item => item.free) && isZeroAmount(payableTotal.value),
+  checkoutItems.value.length > 0 && isZeroAmount(payableTotal.value)
+    && (Boolean(activeCoupon.value?.couponCode) || checkoutItems.value.every(item => item.free)),
 );
 const promoNotice = computed(() => (
   promoDropped.value ? t('client.productDetail.booking.promoRemoved') : ''
@@ -449,7 +457,7 @@ const openCheckout = async () => {
   checkoutItemIds.value = [...selectedIds.value];
   if (!checkoutItemIds.value.length) return;
   checkoutPolicyAgreed.value = false;
-  resetPromo();
+  startPromoCheckout();
   checkoutVisible.value = true;
 };
 
@@ -486,7 +494,7 @@ const confirmCheckout = async () => {
       checkoutIds,
       freeCheckout ? ZERO_PRICE_PAYMENT_METHOD : 'STRIPE',
       freeCheckout ? undefined : window.location.origin + window.location.pathname,
-      freeCheckout ? undefined : activeCoupon.value?.couponCode,
+      activeCoupon.value?.couponCode,
     );
     const payment = result?.payment;
     const settledAmount = moneyAmount(result?.totalAmount) ?? moneyAmount(payableTotal.value);

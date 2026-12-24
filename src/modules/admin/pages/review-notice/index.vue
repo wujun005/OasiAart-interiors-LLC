@@ -41,9 +41,11 @@
         <el-table-column v-if="tab === 'records'" :label="t('admin.reviewNotice.result')" width="110">
           <template #default="{ row }">{{ resultLabel(row) }}</template>
         </el-table-column>
-        <el-table-column v-if="tab === 'pending'" :label="t('admin.platformSuppliers.actions')" width="120">
+        <el-table-column v-if="showActions" :label="t('admin.platformSuppliers.actions')" width="120">
           <template #default="{ row }">
-            <button type="button" class="handle" @click="openReview(row)">{{ t('admin.reviewNotice.handle') }}</button>
+            <button v-if="reviewTarget(row)" type="button" class="handle" @click="openReview(row)">
+              {{ t('admin.reviewNotice.handle') }}
+            </button>
           </template>
         </el-table-column>
         <template #empty>
@@ -67,6 +69,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { platformReviewNotice, type ReviewNoticeItem } from '@/modules/admin/api/supplierWorkbench'
+import { hasAdminMenuAccess } from '@/modules/admin/utils/menuPermission'
 
 const pageSize = 10
 
@@ -122,14 +125,28 @@ const changePage = (page: number) => {
   writeQuery(tab.value, page)
 }
 
-const openReview = (item: ReviewNoticeItem) => {
-  const id = String(item.supplierId || '')
-  if (!id) return
-  if (item.kind === 'quote') {
-    router.push({ path: '/admin/basic/quotes', query: { id, view: 'quote', spu: String(item.spuId || ''), scope: 'services' } })
-    return
+const reviewTarget = (item: ReviewNoticeItem) => {
+  const supplierId = Number(item.supplierId)
+  if (!Number.isSafeInteger(supplierId) || supplierId <= 0) return
+  const id = String(supplierId)
+  if (item.kind === 'onboarding') {
+    const path = '/admin/basic/suppliers'
+    if (hasAdminMenuAccess(path)) return { path, query: { id, tab: 'overview' } }
+  } else if (item.kind === 'quote') {
+    const path = '/admin/basic/quotes'
+    if (!hasAdminMenuAccess(path)) return
+    const spu = Number(item.spuId)
+    return Number.isSafeInteger(spu) && spu > 0
+      ? { path, query: { id, view: 'quote', spu: String(spu), scope: 'services' } }
+      : { path, query: { id, scope: 'services' } }
   }
-  router.push({ path: '/admin/basic/quotes', query: { id, scope: 'services' } })
+}
+
+const showActions = computed(() => tab.value === 'pending' && pageItems.value.some(reviewTarget))
+
+const openReview = (item: ReviewNoticeItem) => {
+  const target = reviewTarget(item)
+  if (target) router.push(target)
 }
 
 const load = async () => {

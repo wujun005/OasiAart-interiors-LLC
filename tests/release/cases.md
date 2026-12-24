@@ -97,3 +97,4 @@
 | ACC-04 | P0 | 供应商工作台权限隔离 | 供应商员工 | 仅具备员工和订单权限，详情请求被拒绝 | 进入工作台并模拟未登录或无权限响应 | 员工授权不能解锁企业主管理页，访问被拒时不回退到高权限接口 | supplier:auth_core supplier:workspace |
 | ACC-05 | P0 | 平台菜单和写入权限 | 平台管理员 | 按钮已纳入权限目录，分别配置授权与未授权角色 | 查看页面按钮并尝试调用受控写入接口 | 按权限决定按钮可见性，服务端按对应按钮授权检查写操作 | web:admin-button-permission api:AdminButtonPermissionTest |
 | ACC-06 | P1 | 多语言与窄屏注册 | 客户 | 新装客户端，屏宽 320 与 390 | 切换阿拉伯语后重进，打开登录和注册页 | 首装默认英文，语言和布局方向持久化，阿语键与占位符完整，窄屏表单可布局 | client:arabic_locale |
+| ACC-07 | P0 | 后台菜单重组和授权同步 | 超管、受委托平台账号、供应商、员工 | 准备迁移前后目录及仅分配单个页面或按钮的账号 | 访问分组、切换语言、搜索和修改勾选，保存后重载并尝试访问未授权页 | 目录只指向可访问的子页，老链接仍可用，展示目录不授予页面，供应商工作台与平台账号隔离 | web:admin-package-menu web:admin-permission-editor web:supplier-mobile-navigation api:AdminMenuCentersTest api:MenuAssignmentScopeTest |

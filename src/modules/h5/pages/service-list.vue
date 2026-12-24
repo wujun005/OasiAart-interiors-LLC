@@ -257,7 +257,9 @@ const defaultHeroTags = computed(() => [
 
 const pageTitle = computed(() => {
   if (searchKeyword.value) return t("client.home.sections.searchResults")
-  if (isSearchStart.value) return t("client.home.sections.servicesTitle")
+  if (isSearchStart.value || (route.name === "h5-all-services" && !categoryId.value)) {
+    return t("client.home.sections.servicesTitle")
+  }
   const fromQuery = getQueryValue(route.query.name)
   return pickI18nValue(
     selectedLevel1.value?.nameI18n,
@@ -385,7 +387,7 @@ const loadOnShelfRecords = async () => {
     }
     return
   }
-  if (!categoryId.value) {
+  if (!categoryId.value && route.name !== "h5-all-services") {
     onShelfRecords.value = []
     isServiceLoading.value = false
     return
@@ -393,7 +395,7 @@ const loadOnShelfRecords = async () => {
   isServiceLoading.value = true
   onShelfRecords.value = []
   try {
-    const records = await onShelfSpus({ categoryId: categoryId.value })
+    const records = await onShelfSpus(categoryId.value ? { categoryId: categoryId.value } : undefined)
     if (requestId === serviceRequestId) onShelfRecords.value = records
   } catch (error) {
     console.error("load on shelf products failed:", error)

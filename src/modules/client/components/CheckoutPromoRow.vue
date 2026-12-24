@@ -96,9 +96,9 @@ const open = ref(false)
 const inputRef = ref<HTMLInputElement>()
 const entryButton = ref<HTMLButtonElement>()
 
-watch([() => props.appliedCode, () => props.error], ([code, error]) => {
+watch([() => props.appliedCode, () => props.error, () => props.modelValue], ([code, error, value]) => {
   if (code) open.value = false
-  else if (error) open.value = true
+  else if (error || value.trim()) open.value = true
 }, { immediate: true })
 
 const formatAed = (value: number) => `AED ${Number(value || 0).toFixed(2)}`

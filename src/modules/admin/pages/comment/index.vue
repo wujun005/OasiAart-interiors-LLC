@@ -5,7 +5,7 @@
         <h1>{{ t('admin.comments.title') }}</h1>
         <p>{{ t('admin.comments.hint') }}</p>
       </div>
-      <el-button type="primary" @click="openCreate">{{ t('admin.comments.add') }}</el-button>
+      <el-button v-if="adminMenuState.superAdmin" type="primary" @click="openCreate">{{ t('admin.comments.add') }}</el-button>
     </header>
 
     <section class="board">
@@ -90,6 +90,7 @@
         <el-table-column :label="t('admin.comments.visibility')" width="120">
           <template #default="{ row }">
             <el-switch
+              :disabled="!adminMenuState.superAdmin"
               :model-value="row.isShowClient === true"
               :loading="showingId === row.commentId"
               :aria-label="row.isShowClient ? t('admin.comments.hide') : t('admin.comments.show')"
@@ -97,7 +98,7 @@
             />
           </template>
         </el-table-column>
-        <el-table-column :label="t('admin.comments.delete')" width="90">
+        <el-table-column v-if="adminMenuState.superAdmin" :label="t('admin.comments.delete')" width="90">
           <template #default="{ row }">
             <button type="button" class="danger" :disabled="deletingId === row.commentId" @click="remove(row)">
               {{ t('admin.comments.delete') }}
@@ -169,6 +170,7 @@
 </template>
 
 <script setup lang="ts">
+import { adminMenuState } from '@/modules/admin/utils/menuPermission';
 import { onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -331,6 +333,7 @@ function openCreate() {
 }
 
 async function save() {
+  if (!adminMenuState.superAdmin) return;
   const content = draft.content.trim();
   if (!draft.spuId) {
     ElMessage.error(t('admin.comments.serviceRequired'));
@@ -367,6 +370,7 @@ async function save() {
 }
 
 async function toggleShow(row: CommentRow, isShow: boolean) {
+  if (!adminMenuState.superAdmin) return;
   const commentId = Number(row.commentId);
   if (!commentId || showingId.value != null) return;
   const previous = row.isShowClient === true;
@@ -383,6 +387,7 @@ async function toggleShow(row: CommentRow, isShow: boolean) {
 }
 
 async function remove(row: CommentRow) {
+  if (!adminMenuState.superAdmin) return;
   const commentId = Number(row.commentId);
   if (!commentId) return;
   try {

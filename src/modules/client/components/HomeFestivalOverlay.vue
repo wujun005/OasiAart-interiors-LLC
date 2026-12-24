@@ -10,6 +10,13 @@
     :play-intro="playIntro"
     @artwork-ready="handleArtworkReady"
   />
+  <Teleport v-if="welcomePending && theme === 'christmas' && !imageOnly" to="body">
+    <ChristmasWelcome
+      :playing="playIntro"
+      @ready="handleArtworkReady('christmas')"
+      @finished="endWelcome"
+    />
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -17,8 +24,9 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import FestivalThemeOverlay from './FestivalThemeOverlay.vue';
+import ChristmasWelcome from './ChristmasWelcome.vue';
 import { fetchActiveFestivalTheme } from '@/modules/client/api/festival-theme';
-import { claimFestivalIntro } from '@/modules/client/utils/festival-intro';
+import { claimFestivalIntro, hasPlayedFestivalIntro, holdHomePromotion } from '@/modules/client/utils/festival-intro';
 import { festivalThemeSkinStyle, type FestivalThemeKey } from '@/shared/festival-themes';
 
 const props = defineProps<{ compact?: boolean; hasControls?: boolean; imageOnly?: boolean; host?: HTMLElement | null }>();
@@ -26,6 +34,11 @@ const { locale } = useI18n({ useScope: 'global' });
 const route = useRoute();
 const theme = ref<FestivalThemeKey | null>(null);
 const playIntro = ref(false);
+const welcomePending = ref(false);
+const interactionEvents = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const;
+let releasePromotion: (() => void) | undefined;
+let welcomeTimer: number | undefined;
+let reducedMotion: MediaQueryList | undefined;
 let consideredTheme: FestivalThemeKey | null = null;
 let readyTheme: FestivalThemeKey | null = null;
 let visibleConfigConfirmed = false;
@@ -52,11 +65,39 @@ const syncHomeSkin = () => {
 };
 watch(() => props.host, syncHomeSkin, { flush: 'post' });
 
+function endWelcome() {
+  window.clearTimeout(welcomeTimer);
+  welcomePending.value = false;
+  if (theme.value === 'christmas') playIntro.value = false;
+  interactionEvents.forEach(event => window.removeEventListener(event, endWelcome, true));
+  reducedMotion?.removeEventListener('change', endWelcome);
+  releasePromotion?.();
+  releasePromotion = undefined;
+}
+
+function prepareWelcome() {
+  reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  if (reducedMotion?.matches || hasPlayedFestivalIntro('christmas')) return;
+  welcomePending.value = true;
+  releasePromotion = holdHomePromotion();
+  // Slow config/artwork must never introduce a late full-screen interruption.
+  welcomeTimer = window.setTimeout(endWelcome, 1500);
+  interactionEvents.forEach(event => window.addEventListener(event, endWelcome, { capture: true, passive: true }));
+  reducedMotion?.addEventListener('change', endWelcome);
+}
+
 const startVisibleIntro = () => {
   const current = theme.value;
   if (!current || readyTheme !== current || props.imageOnly || document.hidden || !visibleConfigConfirmed || consideredTheme === current) return;
   consideredTheme = current;
+  if (current === 'christmas') {
+    if (!welcomePending.value || document.querySelector?.('dialog[open]')) return endWelcome();
+    window.clearTimeout(welcomeTimer);
+    // Fallback if the browser drops animationend during a viewport change.
+    welcomeTimer = window.setTimeout(endWelcome, 1400);
+  }
   playIntro.value = claimFestivalIntro(current);
+  if (current === 'christmas' && !playIntro.value) endWelcome();
 };
 
 const handleArtworkReady = (ready: FestivalThemeKey) => {
@@ -68,6 +109,7 @@ const handleArtworkReady = (ready: FestivalThemeKey) => {
 watch(() => props.imageOnly, () => {
   readyTheme = null;
   playIntro.value = false;
+  if (props.imageOnly) endWelcome();
 });
 
 const applyTheme = (next: FestivalThemeKey | null) => {
@@ -79,6 +121,7 @@ const applyTheme = (next: FestivalThemeKey | null) => {
     syncHomeSkin();
   }
   visibleConfigConfirmed = !document.hidden;
+  if (next !== 'christmas' || (props.imageOnly && visibleConfigConfirmed)) endWelcome();
   startVisibleIntro();
 };
 
@@ -101,6 +144,7 @@ async function refresh() {
 const refreshWhenVisible = () => { if (!document.hidden) void refresh(); };
 const handleVisibilityChange = () => {
   if (document.hidden) {
+    endWelcome();
     playIntro.value = false;
     visibleConfigConfirmed = false;
   }
@@ -109,6 +153,7 @@ const handleVisibilityChange = () => {
 watch(() => route.fullPath, () => { if (route.path === '/') void refreshWhenVisible(); });
 
 onMounted(() => {
+  prepareWelcome();
   syncHomeSkin();
   void refresh();
   window.addEventListener('focus', refreshWhenVisible);
@@ -117,6 +162,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  endWelcome();
   if (skinScope) clearHomeSkin(skinScope);
   skinScope = null;
   window.removeEventListener('focus', refreshWhenVisible);

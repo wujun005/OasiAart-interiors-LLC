@@ -2491,7 +2491,7 @@ import {
   type RefundReasonOption,
 } from "@/modules/admin/api/order"
 import { pickI18nText } from "@/modules/admin/utils/i18n"
-import { canAction } from "@/modules/admin/utils/menuPermission"
+import { canAction, hasAdminMenuAccess } from "@/modules/admin/utils/menuPermission"
 import {
   materialHourServiceHours,
   materialHourStaffCount,
@@ -5821,12 +5821,42 @@ const sortOrdersByServiceTime = (rows: OrderRow[]) => {
   })
 }
 
-const fetchOrders = async () => {
+const customerOrderNumber = () => {
+  const value = route.query.customerOrderNo
+  return typeof value === "string" ? value.trim() : ""
+}
+
+let ordersRequestId = 0
+const fetchOrders = async (linkedOrderNo = "") => {
+  const requestId = ++ordersRequestId
+  const payload = requestPayload.value
+  const isCurrent = () => requestId === ordersRequestId && (!linkedOrderNo || (
+    customerOrderNumber() === linkedOrderNo && query.orderNo === linkedOrderNo && hasAdminMenuAccess("/admin/orders")
+  ))
   tableLoading.value = true
   try {
-    const res = await page(requestPayload.value)
-    const parsed = normalizePage(res)
-    const rows = (parsed.list || []).map(parseOrderRow)
+    let parsed = normalizePage(await page(payload))
+    if (!isCurrent()) return
+    let rows: OrderRow[] = parsed.list.map(parseOrderRow)
+    let linkedRow: OrderRow | undefined
+    if (linkedOrderNo) {
+      // 服务端按订单号模糊查询，也可能匹配数字 ID。仅精确命中的订单才能自动打开并标记已读。
+      const matches = (row: OrderRow) => row.orderNo === linkedOrderNo && Number.isSafeInteger(row.orderId)
+      linkedRow = rows.find(matches)
+      // 限制宽泛查询的自动翻页次数，未命中时保留第一页供人工查找。
+      const lastPage = Math.min(10, Math.ceil(parsed.total / parsed.pageSize))
+      for (let pageNum = 2; !linkedRow && pageNum <= lastPage; pageNum++) {
+        const result = normalizePage(await page({ ...payload, pageNum }))
+        if (!isCurrent()) return
+        if (!result.list.length) break
+        const candidates: OrderRow[] = result.list.map(parseOrderRow)
+        linkedRow = candidates.find(matches)
+        if (linkedRow) {
+          parsed = { ...result, pageNum }
+          rows = candidates
+        }
+      }
+    }
     // 未读置顶由服务端排好。这里不再按创建时间重排。
     orders.value = query.serviceTimeSort ? sortOrdersByServiceTime(rows) : rows
     attentionNotices.value = Array.isArray(parsed.attentionNotices)
@@ -5851,10 +5881,11 @@ const fetchOrders = async () => {
     total.value = parsed.total
     query.pageNum = parsed.pageNum
     query.pageSize = parsed.pageSize
+    if (linkedRow && !detailDrawerVisible.value) void openOrderDetail(linkedRow)
   } catch (error: any) {
-    ElMessage.error(error?.message || t("admin.orders.message.fetchFailed"))
+    if (isCurrent()) ElMessage.error(error?.message || t("admin.orders.message.fetchFailed"))
   } finally {
-    tableLoading.value = false
+    if (requestId === ordersRequestId) tableLoading.value = false
   }
 }
 
@@ -6738,7 +6769,7 @@ const handleSearch = () => {
   fetchOrders()
 }
 
-const reset = () => {
+const clearOrderFilters = () => {
   query.orderNo = ""
   query.customerName = ""
   query.contactPhone = ""
@@ -6752,6 +6783,10 @@ const reset = () => {
   query.serviceTimeSort = ""
   query.pageNum = 1
   query.pageSize = 10
+}
+
+const reset = () => {
+  clearOrderFilters()
   fetchOrders()
 }
 
@@ -6782,10 +6817,32 @@ const applyCoverageDispatchFilters = () => {
   return true
 }
 
+const loadRouteOrders = (initial = false) => {
+  const orderNo = customerOrderNumber()
+  if (orderNo && !route.query.coverageDispatchDate && !route.query.attentionOrderId) {
+    if (!hasAdminMenuAccess("/admin/orders")) return
+    // 客户历史包含未支付、已取消和套餐订单，不继承 H5 的已付筛选。
+    clearOrderFilters()
+    query.orderNo = orderNo
+    void fetchOrders(orderNo)
+  } else if (applyCoverageDispatchFilters() || initial) {
+    void fetchOrders()
+  }
+}
+
 watch(
-  () => [route.query?.coverageDispatchDate, route.query?.orderNo],
-  () => {
-    if (applyCoverageDispatchFilters()) void fetchOrders()
+  [() => route.query.coverageDispatchDate, () => route.query.orderNo, customerOrderNumber],
+  ([, , orderNo], [, , previous]) => {
+    if (previous && previous !== orderNo) {
+      detailRequestId.value++
+      detailDrawerVisible.value = false
+      refreshAfterAttentionRead.value = false
+      if (!orderNo) {
+        clearOrderFilters()
+        if (isOrdersH5.value) query.paymentStatuses = [1]
+      }
+    }
+    loadRouteOrders(Boolean(previous && !orderNo))
   },
 )
 
@@ -6809,14 +6866,15 @@ watch(() => route.query.attentionOrderId, openAttentionFromRoute)
 onMounted(() => {
   window.addEventListener("beforeprint", handleBeforePrint)
   window.addEventListener("afterprint", handleAfterPrint)
-  applyCoverageDispatchFilters()
   void loadServiceTimeRanges()
   void loadServiceOptions()
-  void fetchOrders()
+  loadRouteOrders(true)
   openAttentionFromRoute()
 })
 
 onBeforeUnmount(() => {
+  ordersRequestId++
+  detailRequestId.value++
   assignDialogSequence += 1
   supplierOptionsSequence += 1
   window.removeEventListener("beforeprint", handleBeforePrint)

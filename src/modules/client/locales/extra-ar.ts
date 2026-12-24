@@ -537,6 +537,7 @@ export const arabicClientMessages = {
         confirmPay: 'تأكيد والدفع بأمان',
         confirmBooking: 'تأكيد الحجز',
         noPayment: 'لا يلزم الدفع',
+        balanceWaived: 'أعفيناك من المبلغ المتبقي وقدره {amount} درهم. لا يلزم الدفع.',
         amountUpdated: 'تم تحديث إجمالي الطلب. يرجى مراجعته قبل التأكيد.',
         confirmFailed: 'تعذر تأكيد الحجز',
         promo: 'رمز ترويجي',

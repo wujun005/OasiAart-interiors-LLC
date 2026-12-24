@@ -1,6 +1,6 @@
 <template>
   <main class="deletion-queue">
-    <RouterLink :to="{ name: 'admin-supplier-account-deletions' }" class="queue-link">{{ copy.supplierQueue }}</RouterLink>
+    <RouterLink v-if="adminMenuState.superAdmin || adminMenuState.allowedPaths.includes('/admin/account-deletions/suppliers')" :to="{ name: 'admin-supplier-account-deletions' }" class="queue-link">{{ copy.supplierQueue }}</RouterLink>
     <header><div><p>HOURX HOME · PRIVACY</p><h1>{{ copy.title }}</h1><span>{{ copy.intro }}</span></div>
       <el-button :loading="loading" @click="load">{{ copy.refresh }}</el-button>
     </header>
@@ -26,8 +26,8 @@
         <el-alert :title="copy.manualTitle" :description="copy.manualDescription" type="info" :closable="false" />
         <ol class="steps"><li v-for="step in copy.steps" :key="step">{{ step }}</li></ol>
         <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
-        <el-button v-if="selected.status === 'requested'" type="primary" :loading="saving" @click="start">{{ copy.start }}</el-button>
-        <el-form v-else-if="selected.status === 'processing'" label-position="top">
+        <el-button v-if="adminMenuState.superAdmin && selected.status === 'requested'" type="primary" :loading="saving" @click="start">{{ copy.start }}</el-button>
+        <el-form v-else-if="adminMenuState.superAdmin && selected.status === 'processing'" label-position="top">
           <el-form-item :label="copy.ticket"><el-input v-model="completion.ticketReference" maxlength="120" autocomplete="off" /></el-form-item>
           <el-form-item :label="copy.retention"><el-input v-model="completion.retentionSummary" type="textarea" :rows="4" maxlength="2000" show-word-limit :placeholder="copy.retentionHint" /></el-form-item>
           <div class="checks"><el-checkbox v-for="item in checks" :key="item.key" v-model="completion[item.key]">{{ item.label }}</el-checkbox></div>
@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import { adminMenuState } from '@/modules/admin/utils/menuPermission';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox } from 'element-plus';
@@ -50,7 +51,7 @@ import { listDeletionRequests, getDeletionRequest, startDeletionRequest, complet
 const { locale } = useI18n();
 const en = {
   supplierQueue: 'Supplier deletion requests',
-  title: 'Account deletion requests', intro: 'Customer self-service requests · Platform super administrators only',
+  title: 'Account deletion requests', intro: 'Customer requests · Only super administrators can process requests',
   refresh: 'Refresh', sla: 'Complete within 7 business days', warning: 'If more time is required, notify the customer of the reason and expected completion date. Starting work does not delete an account.',
   requested: 'Requested', processing: 'Processing', completed: 'Completed', all: 'All statuses', requests: 'requests',
   empty: 'No requests in this status', requestId: 'Request reference', userId: 'Customer ID', status: 'Status',
@@ -142,14 +143,14 @@ async function open(row: DeletionRequest) {
 function clearDetail() { ++detailSerial; selectedOwner = ''; selected.value = null; detailError.value = ''; Object.assign(completion, blank()); }
 async function start() { await mutate(false); }
 async function complete() {
-  if (syncOwner() || !canComplete.value || saving.value || !selected.value || !dialog.value || selectedOwner !== owner()) return;
+  if (!adminMenuState.superAdmin || syncOwner() || !canComplete.value || saving.value || !selected.value || !dialog.value || selectedOwner !== owner()) return;
   const id = selected.value.requestId, serial = detailSerial, token = owner();
   try { await ElMessageBox.confirm(copy.value.confirm, copy.value.complete, { type: 'warning', confirmButtonText: copy.value.confirmButton, cancelButtonText: copy.value.cancel }); }
   catch { return; }
   if (active(token) && dialog.value && selectedOwner === token && serial === detailSerial && selected.value?.requestId === id) await mutate(true);
 }
 async function mutate(finishing: boolean) {
-  if (syncOwner() || saving.value || !selected.value || !dialog.value || selectedOwner !== owner()) return;
+  if (!adminMenuState.superAdmin || syncOwner() || saving.value || !selected.value || !dialog.value || selectedOwner !== owner()) return;
   const id = selected.value.requestId, serial = detailSerial, token = owner(); saving.value = true; detailError.value = '';
   try { const data = finishing ? await completeDeletionRequest(id, { ...completion }, token) : await startDeletionRequest(id, token);
     if (active(token) && serial === detailSerial && selected.value?.requestId === id) { selected.value = data; void load(); }

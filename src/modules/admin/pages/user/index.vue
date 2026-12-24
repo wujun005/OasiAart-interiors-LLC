@@ -61,7 +61,7 @@
         <el-table-column :label="t('admin.user.table.supplier')" min-width="180">
           <template #default="{ row }">
             <button
-              v-if="row.supplierId"
+              v-if="row.supplierId && hasAdminMenuAccess('/admin/basic/suppliers')"
               type="button"
               class="supplier-link"
               @click="openSupplier(row)"
@@ -69,6 +69,7 @@
               <span>{{ supplierAccountName(row) }}</span>
               <span v-if="String(row.supplierName || '').trim() && row.supplierNo" class="time">{{ row.supplierNo }}</span>
             </button>
+            <span v-else-if="row.supplierId">{{ supplierAccountName(row) }}</span>
             <span v-else>—</span>
           </template>
         </el-table-column>
@@ -99,7 +100,7 @@
               {{ t('admin.user.actions.changePassword') }}
             </el-button>
             <el-button
-              v-if="canAction('btn:/admin/users:permission')"
+              v-if="canAssignPermissions(row)"
               link
               type="warning"
               size="small"
@@ -168,34 +169,47 @@
       v-model="permissionDialogVisible"
       :title="t('admin.user.permission.title', { name: permissionTargetUser?.name || '' })"
       :close-on-click-modal="false"
-      width="540px"
+      :close-on-press-escape="!permissionSaving"
+      :show-close="!permissionSaving"
+      width="min(560px, 94vw)"
       destroy-on-close
       @closed="onPermissionDialogClosed"
     >
-      <p class="permission-note">{{ t('admin.user.permission.hint') }}</p>
+      <el-input
+        v-model="permissionSearch"
+        :placeholder="t('admin.user.permission.search')"
+        :aria-label="t('admin.user.permission.search')"
+        :disabled="!permissionReady || permissionSaving"
+        clearable
+      />
+      <p class="permission-note">{{ t(permissionSearch.trim() ? 'admin.user.permission.searchHint' : 'admin.user.permission.hint') }}</p>
+      <p v-if="!adminMenuState.superAdmin" class="permission-note">{{ t('admin.user.permission.delegatedHint') }}</p>
       <el-tree
         ref="permissionTreeRef"
-        v-loading="permissionLoading"
+        v-loading="permissionLoading || permissionSaving"
         class="permission-tree"
         node-key="id"
         show-checkbox
         check-strictly
         default-expand-all
-        :data="permissionTreeData"
+        :data="displayPermissionTree"
         :props="permissionTreeProps"
+        :filter-node-method="permissionFilter"
+        :empty-text="t('admin.layout.menuSearchEmpty')"
         @check="onPermissionCheck"
       >
         <template #default="{ data }">
-          <span class="permission-node">
-            <span>{{ data.name }}</span>
+          <span class="permission-node" :title="data.path">
+            <span>{{ permissionLabel(data) }}</span>
             <em v-if="isButtonPermission(data)" class="permission-node__tag">{{ t('admin.user.permission.buttonTag') }}</em>
           </span>
         </template>
       </el-tree>
       <template #footer>
-        <el-button @click="permissionDialogVisible = false">{{ t('admin.user.actions.cancel') }}</el-button>
+        <el-button :disabled="permissionSaving" @click="permissionDialogVisible = false">{{ t('admin.user.actions.cancel') }}</el-button>
         <el-button
           type="primary"
+          :disabled="!permissionReady"
           :loading="permissionSaving"
           @click="saveUserPermissions"
         >
@@ -265,6 +279,15 @@ import apis, {
   updateAdminUserRoles,
 } from '@/modules/admin/api/user';
 import { useAdminSessionStore } from '@/modules/admin/stores/session';
+import { PLATFORM_ROLE_CODES } from '@/modules/admin/utils/adminEntry';
+import { adminMenuState, hasAdminMenuAccess } from '@/modules/admin/utils/menuPermission';
+import {
+  groupAdminMenus,
+  isDisplayOnlySection,
+  type AdminMenuNode as MenuPermissionNode,
+} from '@/modules/admin/utils/adminMenuGroups';
+import { menuLabelKey, menuSearchLabels } from '@/modules/admin/utils/adminMenuLabels';
+import { filterAdminMenu } from '@/modules/admin/utils/menuSearch';
 import { permissionKeysAfterToggle } from '@/modules/admin/utils/admin-button-permission';
 
 type AccountRole = {
@@ -294,12 +317,6 @@ const props = withDefaults(defineProps<{ accountKind?: 'platform' | 'supplier' }
   accountKind: 'platform',
 });
 const accountKind = computed(() => props.accountKind === 'supplier' ? 'supplier' : 'platform');
-const PLATFORM_ROLE_CODES = new Set([
-  'PLATFORM_CUSTOMER_SERVICE',
-  'PLATFORM_OPERATIONS',
-  'PLATFORM_FINANCE',
-  'PLATFORM_BUSINESS_DEVELOPMENT',
-]);
 const SUPPLIER_ROLE_CODES = new Set(['SUPPLIER', 'SUPPLIER_STAFF']);
 
 type MenuPermissionItem = {
@@ -310,16 +327,6 @@ type MenuPermissionItem = {
   parentId?: number | string | null;
   sortOrder?: number;
   children?: MenuPermissionItem[] | null;
-};
-
-type MenuPermissionNode = {
-  id: number | string;
-  name: string;
-  path?: string;
-  icon?: string;
-  parentId: number | string;
-  sortOrder: number;
-  children: MenuPermissionNode[];
 };
 
 const query = reactive({
@@ -349,12 +356,16 @@ const form = reactive<{ id?: number; name: string; phone: string; email: string;
 const permissionDialogVisible = ref(false);
 const permissionLoading = ref(false);
 const permissionSaving = ref(false);
+const permissionReady = ref(false);
+const permissionSearch = ref('');
+let permissionRequest = 0;
 const permissionTargetUser = ref<User | null>(null);
 const permissionTreeRef = ref<TreeInstance>();
 const permissionTreeData = ref<MenuPermissionNode[]>([]);
 const permissionTreeProps = {
   label: 'name',
   children: 'children',
+  disabled: (node: MenuPermissionNode) => !canTogglePermission(node),
 };
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -390,6 +401,16 @@ const passwordForm = reactive({
 });
 const unwrap = (payload: any) => (payload && typeof payload === 'object' && 'data' in payload ? payload.data : payload);
 const isSuperAdmin = computed(() => currentRoleCodes.value.includes('SUPER_ADMIN'));
+const canAssignPermissions = (row: User) => {
+  if (adminMenuState.superAdmin) return true;
+  return !!currentUserId.value && currentUserId.value !== Number(row.id)
+    && hasAdminMenuAccess('/admin/users/platform')
+    && adminMenuState.buttonCodes.includes('btn:/admin/users:permission')
+    && !row.roles?.some((role) => role.code === 'SUPER_ADMIN')
+    && row.roles?.some((role) => role.code && PLATFORM_ROLE_CODES.has(role.code));
+};
+const canEditPermission = (id: number | string) =>
+  adminMenuState.superAdmin || adminMenuState.grantedIds.has(String(id));
 const roleInAccount = (code?: string) => {
   if (!code) return false;
   return accountKind.value === 'supplier'
@@ -477,7 +498,7 @@ const extractMenuList = (payload: any): MenuPermissionItem[] => {
   if (Array.isArray(payload?.data)) return payload.data as MenuPermissionItem[];
   if (Array.isArray(payload?.list)) return payload.list as MenuPermissionItem[];
   if (Array.isArray(payload?.data?.list)) return payload.data.list as MenuPermissionItem[];
-  return [];
+  throw new Error(t('admin.user.message.permissionFetchFailed'));
 };
 
 const flattenMenuList = (
@@ -486,7 +507,9 @@ const flattenMenuList = (
   target: Omit<MenuPermissionNode, 'children'>[] = [],
 ) => {
   list.forEach((item) => {
-    if (item?.id === undefined || item?.id === null) return;
+    if (!Number.isSafeInteger(Number(item?.id)) || Number(item?.id) <= 0) {
+      throw new Error(t('admin.user.message.permissionFetchFailed'));
+    }
     const currentParentId =
       parentId !== undefined
         ? parentId
@@ -514,23 +537,89 @@ const isButtonPermission = (item: { path?: string }) =>
 const isSupplierPortalButton = (item: { path?: string }) =>
   String(item?.path || '').trim().startsWith('btn:/admin/supplier-management/');
 
-const retainedSupplierButtonIds = ref<Array<string | number>>([]);
+const originalPermissionIds = ref(new Set<string>());
+
+const permissionLabel = (item: MenuPermissionNode) => {
+  // Legacy area and availability rows remain separate, individually saved grants.
+  if (item.path === '/admin/supplier-management/service-area'
+    || item.path === '/admin/supplier-management/availability') return item.name;
+  const key = menuLabelKey(item);
+  return key ? t(key) : item.name;
+};
+
+// The server's tree determines grant IDs and ancestry. The sidebar tree only
+// determines which rows a search or a group checkbox operates on.
+const indexPermissions = (nodes: MenuPermissionNode[], index = new Map<string, MenuPermissionNode>()) => {
+  for (const node of nodes) {
+    index.set(String(node.id), node);
+    indexPermissions(node.children, index);
+  }
+  return index;
+};
+const catalogById = computed(() => indexPermissions(permissionTreeData.value));
+const isStoredPermission = (id: string | number) => {
+  const node = catalogById.value.get(String(id));
+  return !!node && !isDisplayOnlySection(node.path);
+};
+const displayPermissionTree = computed(() => groupAdminMenus(permissionTreeData.value, { editor: true }));
+
+// Filter in place so el-tree retains selections outside the search results.
+const matchingPermissions = computed(() => filterAdminMenu(
+  displayPermissionTree.value,
+  permissionSearch.value,
+  (node) => [node.path || '', ...menuSearchLabels(node)],
+));
+const matchingById = computed(() => indexPermissions(matchingPermissions.value));
+const permissionFilter = (query: string, item: MenuPermissionNode) =>
+  !query || matchingById.value.has(String(item.id));
+const canTogglePermission = (node: MenuPermissionNode): boolean =>
+  isStoredPermission(node.id)
+    ? canEditPermission(node.id)
+    : !!matchingById.value.get(String(node.id))?.children.some(canTogglePermission);
+
+// V141 returns a directory ID even when just one page is granted. As with
+// virtual folders, its checkbox reflects only the visible, editable children.
+const withGroupChecks = (keys: Array<string | number>) => {
+  const checked = new Set(keys.map(String).filter(isStoredPermission));
+  const visit = (node: MenuPermissionNode) => {
+    node.children.forEach(visit);
+    if (isStoredPermission(node.id)) return;
+    const editable = node.children.filter(canTogglePermission);
+    if (editable.length && editable.every((child) => checked.has(String(child.id)))) {
+      checked.add(String(node.id));
+    }
+  };
+  matchingPermissions.value.forEach(visit);
+  return [...checked];
+};
+watch(permissionSearch, (text) => {
+  const tree = permissionTreeRef.value;
+  if (!tree) return;
+  if (permissionReady.value) tree.setCheckedKeys(withGroupChecks(tree.getCheckedKeys()), false);
+  tree.filter(text.trim());
+});
 
 const syncingPermissionTree = ref(false);
 const onPermissionCheck = (
   data: MenuPermissionNode,
   state: { checkedKeys?: Array<string | number> },
 ) => {
-  if (syncingPermissionTree.value) return;
-  const next = permissionKeysAfterToggle(
-    permissionTreeData.value,
+  if (!permissionReady.value || permissionSaving.value || syncingPermissionTree.value) return;
+  const toggled = permissionKeysAfterToggle(
+    matchingPermissions.value,
     state.checkedKeys || [],
     data.id,
   );
   const current = new Set((state.checkedKeys || []).map((id) => String(id)));
-  if (next.length === current.size && next.every((id) => current.has(id))) return;
+  // A branch can contain grants the operator may neither add nor revoke.
+  const next = toggled.filter(canEditPermission);
+  for (const id of current) {
+    if (!canEditPermission(id)) next.push(id);
+  }
+  const checks = withGroupChecks(next);
+  if (checks.length === current.size && checks.every((id) => current.has(id))) return;
   syncingPermissionTree.value = true;
-  permissionTreeRef.value?.setCheckedKeys(next, false);
+  permissionTreeRef.value?.setCheckedKeys(checks, false);
   nextTick(() => {
     syncingPermissionTree.value = false;
   });
@@ -541,10 +630,14 @@ const includePermissionAncestors = (
   selected: Set<string>,
 ) => {
   nodes.forEach((node) => {
-    includePermissionAncestors(node.children || [], selected);
-    if (node.children?.some((child) => selected.has(String(child.id)))) {
-      selected.add(String(node.id));
-    }
+    includePermissionAncestors(node.children, selected);
+    if (isDisplayOnlySection(node.path) || !canEditPermission(node.id)) return;
+    // Keep existing dependencies when a child moves to a different section.
+    // A legacy button-only grant cannot implicitly add its missing page.
+    const id = String(node.id);
+    const needed = node.children.some((child) => selected.has(String(child.id)) &&
+      (originalPermissionIds.value.has(id) || !originalPermissionIds.value.has(String(child.id))));
+    if (needed) selected.add(id);
   });
 };
 
@@ -662,6 +755,13 @@ const openEdit = async (row: User) => {
 };
 
 const openAssignPermission = async (row: User) => {
+  if (permissionSaving.value || !canAssignPermissions(row)) return;
+  const request = ++permissionRequest;
+  const isCurrent = () => permissionDialogVisible.value && permissionRequest === request;
+  permissionReady.value = false;
+  permissionSearch.value = '';
+  permissionTreeData.value = [];
+  originalPermissionIds.value.clear();
   permissionTargetUser.value = row;
   permissionDialogVisible.value = true;
   permissionLoading.value = true;
@@ -670,47 +770,49 @@ const openAssignPermission = async (row: User) => {
       getAll(),
       getUserRoles(row.id),
     ]);
+    if (!isCurrent()) return;
     const allMenus = extractMenuList(allMenuRes);
     const userMenus = extractMenuList(userRoleRes);
     const ownedMenus = flattenMenuList(userMenus);
-    retainedSupplierButtonIds.value = ownedMenus
-      .filter((item) => isSupplierPortalButton(item))
-      .map((item) => item.id);
-    permissionTreeData.value = buildPermissionTree(
-      allMenus.length ? allMenus : userMenus,
-    );
-
-    const checkedKeys = ownedMenus
-      .filter((item) => !isSupplierPortalButton(item))
-      .map((item) => item.id);
+    permissionTreeData.value = buildPermissionTree(allMenus);
     await nextTick();
-    permissionTreeRef.value?.setCheckedKeys(checkedKeys, false);
+    if (!isCurrent()) return;
+    const tree = permissionTreeRef.value;
+    if (!tree || !displayPermissionTree.value.length ||
+      ownedMenus.some((item) => !isSupplierPortalButton(item) && !catalogById.value.has(String(item.id)))) {
+      throw new Error(t('admin.user.message.permissionFetchFailed'));
+    }
+    originalPermissionIds.value = new Set(ownedMenus
+      .filter((item) => isSupplierPortalButton(item) || isStoredPermission(item.id))
+      .map(({ id }) => String(id)));
+    tree.setCheckedKeys(withGroupChecks([...originalPermissionIds.value]), false);
+    permissionReady.value = true;
   } catch (error: any) {
+    if (!isCurrent()) return;
+    permissionDialogVisible.value = false;
     ElMessage.error(error?.message || t('admin.user.message.permissionFetchFailed'));
   } finally {
-    permissionLoading.value = false;
+    if (request === permissionRequest) permissionLoading.value = false;
   }
 };
 
 const saveUserPermissions = async () => {
   const userId = permissionTargetUser.value?.id;
-  if (!userId) return;
+  const tree = permissionTreeRef.value;
+  if (!userId || !tree || !permissionReady.value || !permissionDialogVisible.value || permissionSaving.value) return;
   permissionSaving.value = true;
   try {
-    const checked = new Set(
-      (permissionTreeRef.value?.getCheckedKeys(false) || []).map((id) => String(id)),
-    );
-    (permissionTreeRef.value?.getHalfCheckedKeys() || []).forEach((id) => {
-      checked.add(String(id));
+    const checked = new Set([...tree.getCheckedKeys(false), ...tree.getHalfCheckedKeys()]
+      .map(String).filter((id) => isStoredPermission(id) && canEditPermission(id)));
+    // Keep the legacy /admin container, supplier buttons and delegated read-only grants.
+    originalPermissionIds.value.forEach((id) => {
+      if (!tree.getNode(id) || !canEditPermission(id)) checked.add(id);
     });
     includePermissionAncestors(permissionTreeData.value, checked);
-    retainedSupplierButtonIds.value.forEach((id) => checked.add(String(id)));
-    const menuIds = Array.from(checked).map(
-      (id) => {
-        const numericId = Number(id);
-        return Number.isNaN(numericId) ? id : numericId;
-      },
-    );
+    const menuIds = Array.from(checked, Number);
+    if (menuIds.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+      throw new Error(t('admin.user.message.permissionSaveFailed'));
+    }
     await assignUserRole({
       adminUserId: userId,
       menuIds,
@@ -725,9 +827,14 @@ const saveUserPermissions = async () => {
 };
 
 const onPermissionDialogClosed = () => {
+  if (permissionDialogVisible.value) return;
+  permissionRequest += 1;
+  permissionReady.value = false;
+  permissionLoading.value = false;
+  permissionSearch.value = '';
   permissionTargetUser.value = null;
   permissionTreeData.value = [];
-  retainedSupplierButtonIds.value = [];
+  originalPermissionIds.value.clear();
   permissionTreeRef.value = undefined;
 };
 
@@ -932,13 +1039,13 @@ onMounted(() => {
   font-size: 12px;
 }
 .permission-note {
-  margin: 0 0 10px;
+  margin: 10px 0;
   color: #7a7166;
   font-size: 12px;
   line-height: 1.5;
 }
 .permission-tree {
-  max-height: 420px;
+  max-height: min(420px, 45vh);
   overflow: auto;
   padding: 6px 0;
 }

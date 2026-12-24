@@ -20,7 +20,7 @@
       :closable="false"
     />
 
-    <section class="add-panel">
+    <section v-if="adminMenuState.superAdmin" class="add-panel">
       <div>
         <h2>{{ t('admin.supplierWhitelist.addTitle') }}</h2>
         <p>{{ t('admin.supplierWhitelist.addHint') }}</p>
@@ -60,7 +60,7 @@
             {{ t('admin.supplierWhitelist.effectValue') }}
           </template>
         </el-table-column>
-        <el-table-column :label="t('admin.supplierWhitelist.actions')" width="120" fixed="right">
+        <el-table-column v-if="adminMenuState.superAdmin" :label="t('admin.supplierWhitelist.actions')" width="120" fixed="right">
           <template #default="{ row }">
             <el-button link type="danger" @click="removePhone(row.phone)">
               {{ t('admin.supplierWhitelist.remove') }}
@@ -73,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+import { adminMenuState } from '@/modules/admin/utils/menuPermission'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -109,6 +110,7 @@ const load = async () => {
 }
 
 const addPhone = async () => {
+  if (!adminMenuState.superAdmin) return
   const phone = phoneInput.value.trim()
   if (!phone) {
     ElMessage.warning(t('admin.supplierWhitelist.phoneRequired'))
@@ -127,6 +129,7 @@ const addPhone = async () => {
 }
 
 const removePhone = async (phone: string) => {
+  if (!adminMenuState.superAdmin) return
   try {
     await ElMessageBox.confirm(
       t('admin.supplierWhitelist.removeConfirm', { phone }),

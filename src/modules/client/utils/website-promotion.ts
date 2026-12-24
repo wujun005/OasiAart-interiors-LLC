@@ -139,9 +139,17 @@ export function serviceTagLabels(tags: PromotionCard[], spuId: unknown, category
 
 function routeNames(mobile: boolean) {
   const h5 = typeof window !== 'undefined' ? /\/h5(\/|$)/i.test(window.location.pathname) : mobile;
-  return h5
-    ? { home: 'h5-home', services: 'h5-service-search', product: 'h5-product-detail', packages: 'h5-packages', packageDetail: 'h5-package-detail', campaign: 'h5-campaign-services' }
-    : { home: 'home', services: 'service-search', product: 'product-detail', packages: 'packages', packageDetail: 'package-detail', campaign: 'campaign-services' };
+  const prefix = h5 ? 'h5-' : '';
+  return {
+    home: `${prefix}home`,
+    services: `${prefix}all-services`,
+    category: `${prefix}service-list`,
+    search: `${prefix}service-search`,
+    product: `${prefix}product-detail`,
+    packages: `${prefix}packages`,
+    packageDetail: `${prefix}package-detail`,
+    campaign: `${prefix}campaign-services`,
+  };
 }
 
 function siteLocation(raw: string) {
@@ -182,7 +190,8 @@ export async function openSitePath(router: Router, mobile: boolean, raw: string)
     return;
   }
   if (pathname === '/services/search' || pathname === '/services/daily-cleaning' || pathname === '/services') {
-    await router.push({ name: names.services, query: queryOrEmpty });
+    const name = query.keyword?.trim() ? names.search : query.categoryId?.trim() ? names.category : names.services;
+    await router.push({ name, query: queryOrEmpty });
     return;
   }
   const campaign = pathname.match(/^\/campaigns\/(\d+)$/);
@@ -243,7 +252,7 @@ export async function openPromotion(
     return;
   }
   if (link === 4 && promo.categoryId) {
-    await router.push({ name: names.services, query: { categoryId: String(promo.categoryId) } });
+    await router.push({ name: names.category, query: { categoryId: String(promo.categoryId) } });
     return;
   }
   if (link === 7 && promo.campaignId) {
@@ -256,7 +265,7 @@ export async function openPromotion(
       await router.push({ name: names.packages });
       return;
     }
-    if (page === 'services') {
+    if (page === 'services' || page === 'all-services') {
       await router.push({ name: names.services });
       return;
     }
@@ -266,6 +275,10 @@ export async function openPromotion(
     }
     if (link === 2 && page && page !== 'home') {
       await router.push({ name: names.services });
+      return;
+    }
+    if (link === 1 && promo.slot === 3 && !page) {
+      await router.push({ name: names.packages });
       return;
     }
   }

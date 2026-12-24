@@ -170,11 +170,14 @@ export function checkSchedule(test, platform, harness, purchasedOrder) {
 export const supportedLocaleExports = {}
 runInNewContext(localeModule, { exports: supportedLocaleExports })
 
+export const zeroPriceUtils = {}
+runInNewContext(moduleCode("utils/zero-price"), { exports: zeroPriceUtils })
 export const promoUtils = {}
 runInNewContext(moduleCode("utils/promo-code"), {
   exports: promoUtils,
   require: name => {
     if (name === "@/modules/client/locales/supported") return supportedLocaleExports
+    if (name === "@/modules/client/utils/zero-price") return zeroPriceUtils
     if (name === "@/modules/client/api") return {}
     throw new Error(name)
   },
@@ -183,9 +186,14 @@ runInNewContext(moduleCode("utils/promo-code"), {
 export async function checkFreeQuote(t, harness, flush) {
   const query = { mode: '', packageId: '', spuId: '43', subtotal: '280', tax: '14', total: '294' }
   let order = { orderId: 42, orderAmount: 0, originalAmountWithoutTax: '280.00', originalAmountWithTax: '294.00' }
-  const { state, route } = await harness(t, { query, orderDetail: async () => order })
+  const { state, route } = await harness(t, {
+    query: { ...query, couponCode: 'STALE', couponDiscount: '10' },
+    orderDetail: async () => order,
+  })
   assert.equal(state.isZeroCheckout, true)
   assert.equal(state.canEditPromo, false)
+  assert.equal(state.voucherCode, '')
+  assert.equal(state.voucherDiscount, 0)
   assert.equal(state.originalSubtotal, 280)
   assert.equal(state.originalTotal, 294)
   assert.deepEqual([state.subtotal, state.tax, state.total], [0, 0, 0])
@@ -213,6 +221,57 @@ export async function checkFreeQuote(t, harness, flush) {
   await flush()
   assert.equal(state.freeQuote, false)
   assert.equal(state.originalSubtotal, null)
+}
+
+export async function checkCouponWaiver(t, harness, flush) {
+  const query = { mode: '', packageId: '', spuId: '43', subtotal: '100', tax: '5', total: '105' }
+  const coupon = { couponCode: 'SAVE99', discountAmount: 99, waivedAmountWithTax: 1.05 }
+  const api = { applyOrderCoupon: async (_, code) => code
+    ? { ...coupon, couponCode: code, amountWithoutTax: 0, taxAmount: 0, amountWithTax: '0.00' }
+    : { amountWithoutTax: 100, taxAmount: 5, amountWithTax: 105 } }
+  let paid = false
+  const payments = []
+  const payment = async payload => {
+    payments.push({ ...payload })
+    return { data: { paid, orderId: 42, clientSecret: 'should-not-be-used' } }
+  }
+  const { state, calls, route } = await harness(t, {
+    query, api, payment, createPay: payment, orderDetail: async () => ({ orderId: 42, orderAmount: 105 }),
+  })
+  state.promoCode = 'SAVE99'
+  await state.applyCheckoutPromo()
+  route.query = calls.replacement.query
+  await flush()
+  assert.equal(state.isZeroCheckout, true)
+  assert.equal(state.canEditPromo, true)
+  assert.equal(state.payableBlocked, false)
+  assert.equal(state.voucherCode, 'SAVE99')
+  assert.equal(state.voucherDiscount, 99)
+  assert.equal(state.serverCoupon.waivedAmountWithTax, 1.05)
+  assert.deepEqual([state.subtotal, state.tax, state.total, state.originalTotal], [0, 0, 0, 105])
+  await assert.rejects(state.startStripePayment(42), /confirmFailed/)
+  assert.deepEqual(payments, [{ orderId: 42, paymentMethod: 'ZERO_PRICE' }])
+  assert.equal(calls.replacement.name, undefined)
+  await state.removeCheckoutPromo()
+  route.query = calls.replacement.query
+  await flush()
+  assert.equal(state.isZeroCheckout, false)
+  assert.equal(state.voucherCode, '')
+  assert.deepEqual([state.subtotal, state.tax, state.total, state.originalTotal], [100, 5, 105, null])
+
+  const reopened = await harness(t, {
+    query, payment, createPay: payment, orderDetail: async () => ({
+      orderId: 42, orderAmount: 0, originalAmountWithTax: 105, originalAmountWithoutTax: 100, coupon,
+    }),
+  })
+  assert.equal(reopened.state.canEditPromo, true)
+  assert.equal(reopened.state.voucherCode, 'SAVE99')
+  assert.equal(reopened.state.originalTotal, 105)
+  assert.equal(reopened.state.serverCoupon.waivedAmountWithTax, 1.05)
+  paid = true
+  await reopened.state.startStripePayment(42)
+  assert.deepEqual(payments[1], { orderId: 42, paymentMethod: 'ZERO_PRICE' })
+  assert.match(reopened.calls.replacement.name, /booking-success$/)
 }
 
 export async function checkPromoFeedback(t, harness, flush) {

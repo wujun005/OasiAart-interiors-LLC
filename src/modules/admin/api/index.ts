@@ -6,7 +6,7 @@ export function login(payload: any) {
 }
 
 export function sendAdminVerifyCode(phone: string) {
-  return http.post('/api/admin/auth/sendCode', { phone });
+  return http.post<unknown, { message?: string } | undefined>('/api/admin/auth/sendCode', { phone });
 }
 
 export function loginAdminByCode(payload: { phone: string; code: string }) {

@@ -1,5 +1,5 @@
 <template>
-  <el-sub-menu v-if="hasChildren" :index="submenuIndex">
+  <el-sub-menu v-if="hasChildren" :index="submenuIndex" :aria-label="labelText" teleported>
     <template #title>
       <el-icon><component :is="iconComponent" /></el-icon>
       <span>{{ labelText }}</span>
@@ -13,15 +13,24 @@
       :resolve-badge="resolveBadge"
     />
   </el-sub-menu>
-  <el-menu-item v-else :index="item.path || fallbackIndex" :disabled="!item.path">
-    <el-icon><component :is="iconComponent" /></el-icon>
-    <span class="permission-menu-label">{{ labelText }}<em v-if="badgeText" class="permission-menu-badge">{{ badgeText }}</em></span>
+  <el-menu-item
+    v-else
+    :index="item.path || fallbackIndex"
+    :disabled="item.disabled || !item.path"
+    :aria-label="item.disabled ? labelText + ' · ' + t('admin.layout.menuUnavailable') : labelText"
+    :title="item.disabled ? t('admin.layout.menuUnavailable') : undefined"
+  >
+    <el-icon><component :is="item.disabled ? Lock : iconComponent" /></el-icon>
+    <template #title>
+      <span class="permission-menu-label">{{ labelText }}<em v-if="badgeText" class="permission-menu-badge">{{ badgeText }}</em></span>
+    </template>
   </el-menu-item>
 </template>
 
 <script setup lang="ts">
 import { computed, type Component } from 'vue';
-import { Menu as MenuIcon } from '@element-plus/icons-vue';
+import { useI18n } from 'vue-i18n';
+import { Lock, Menu as MenuIcon } from '@element-plus/icons-vue';
 import type { AdminMenuPermissionItem } from '@/modules/admin/utils/menuPermission';
 
 defineOptions({
@@ -35,6 +44,7 @@ const props = defineProps<{
   resolveBadge?: (item: AdminMenuPermissionItem) => string;
 }>();
 
+const { t } = useI18n({ useScope: 'global' });
 const hasChildren = computed(
   () => Array.isArray(props.item.children) && props.item.children.length > 0,
 );

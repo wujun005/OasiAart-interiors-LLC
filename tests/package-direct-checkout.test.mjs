@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc"
 import ts from "typescript"
 import * as Vue from "vue"
-import { scheduleClock, loadCheckoutSchedule, checkSchedule, loadCheckoutResult, tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports, promoUtils, checkFreeQuote, checkPromoFeedback } from "./support/client-checkout.mjs"
+import { scheduleClock, loadCheckoutSchedule, checkSchedule, loadCheckoutResult, tabbyConfig, tabbyUtilsExports, analyticsStub, loadPackageCartAppointment, loadTabbyCheckout, packageCartFixture, packageCatalogFixture, supportedLocaleExports, promoUtils, checkFreeQuote, checkCouponWaiver, checkPromoFeedback } from "./support/client-checkout.mjs"
 
 // Execute real checkout code with local boundary mocks; never create real orders,
 // mutate a cart, load Stripe.js, or send a payment request.
@@ -204,6 +204,9 @@ test("PC package confirmation compiles with a read-only included-service list, a
 
 test('PC coupon feedback and totals stay in sync on rejection, apply and removal', t =>
   checkPromoFeedback(t, harness, flush))
+
+test('PC waived coupons stay removable and require paid confirmation without Stripe', t =>
+  checkCouponWaiver(t, harness, flush))
 
 test('PC free checkout uses the matching pre-tax and VAT-inclusive prices, then resets on navigation', t =>
   checkFreeQuote(t, harness, flush))

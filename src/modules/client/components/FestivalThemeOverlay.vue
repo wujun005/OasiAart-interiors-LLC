@@ -12,7 +12,8 @@
     :dir="locale.toLowerCase().startsWith('ar') ? 'rtl' : 'ltr'"
   >
     <span class="festival-theme-overlay__reader" :lang="locale">{{ festivalThemeGreeting(theme, locale) }}</span>
-    <div v-if="!imageOnly && introVisible" class="festival-theme-overlay__ambient" aria-hidden="true">
+    <ChristmasSnow v-if="theme === 'christmas' && !imageOnly" :compact="compact" />
+    <div v-else-if="!imageOnly && introVisible" class="festival-theme-overlay__ambient" aria-hidden="true">
       <div class="festival-theme-overlay__light" />
       <i
         v-for="position in sparks"
@@ -21,7 +22,7 @@
         :style="{ '--spark-x': position.x, '--spark-y': position.y, '--spark-delay': position.delay }"
       />
     </div>
-    <div v-if="!imageOnly && !artworkFailed" class="festival-theme-overlay__corner" aria-hidden="true">
+    <div v-if="theme !== 'christmas' && !imageOnly && !artworkFailed" class="festival-theme-overlay__corner" aria-hidden="true">
       <div class="festival-theme-overlay__halo" />
       <img
         ref="artwork"
@@ -40,6 +41,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
+import ChristmasSnow from './ChristmasSnow.vue';
 import { festivalThemeGreeting, festivalThemeOrnament, festivalThemeSkinStyle, type FestivalThemeKey } from '@/shared/festival-themes';
 
 const props = defineProps<{
@@ -186,17 +188,8 @@ onBeforeUnmount(stopIntro);
   border-radius: 50%;
   background: var(--festival-accent);
 }
-.festival-theme-overlay[data-theme='christmas'] .festival-theme-overlay__spark {
-  width: auto;
-  height: auto;
-  background: transparent;
-  box-shadow: none;
-  color: #fff8eb;
-  text-shadow: 0 0 7px rgb(255 255 255 / 70%);
-  font: normal 10px/1 system-ui, sans-serif;
-}
-.festival-theme-overlay[data-theme='christmas'] .festival-theme-overlay__spark::before { content: '❄︎'; }
-.festival-theme-overlay[data-theme='christmas'] .festival-theme-overlay__spark:nth-of-type(even) { font-size: 7px; }
+.festival-theme-overlay--compact[data-theme='christmas'] { border-radius: 1rem; }
+.festival-theme-overlay--compact.festival-theme-overlay--controls[data-theme='christmas'] { inset-block-end: 2rem; }
 .festival-theme-overlay[data-theme='ramadan'] .festival-theme-overlay__spark,
 .festival-theme-overlay[data-theme='eid-al-fitr'] .festival-theme-overlay__spark,
 .festival-theme-overlay[data-theme='eid-al-adha'] .festival-theme-overlay__spark {
@@ -242,6 +235,10 @@ onBeforeUnmount(stopIntro);
 }
 
 @media (max-width: 768px) {
+  .festival-theme-overlay:not(.festival-theme-overlay--compact)[data-theme='christmas'] {
+    height: clamp(12.5rem, 58vw, 20rem);
+    inset-block-end: auto;
+  }
   .festival-theme-overlay:not(.festival-theme-overlay--compact) { --ornament-size: clamp(82px, 18vw, 122px); }
   .festival-theme-overlay:not(.festival-theme-overlay--compact) .festival-theme-overlay__corner {
     inset-block-start: clamp(12.5rem, 58vw, 20rem);

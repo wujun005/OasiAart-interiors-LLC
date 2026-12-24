@@ -4,12 +4,18 @@
       <circle cx="12" cy="12" r="9" />
       <path d="m8 12 3 3 5-6" />
     </svg>
-    {{ t('client.orderConfirm.summary.noPayment') }}
+    {{ waiver != null && waiver > 0
+      ? t('client.orderConfirm.summary.balanceWaived', { amount: waiver.toFixed(2) })
+      : t('client.orderConfirm.summary.noPayment') }}
   </p>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { moneyAmount } from '@/modules/client/utils/zero-price'
+const props = defineProps<{ waivedAmount?: number | string | null }>()
+const waiver = computed(() => moneyAmount(props.waivedAmount))
 const { t } = useI18n({ useScope: 'global' })
 </script>
 

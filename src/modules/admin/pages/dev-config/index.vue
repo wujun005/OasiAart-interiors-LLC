@@ -7,7 +7,7 @@
       </div>
       <div class="dev-config__actions">
         <el-button :loading="loading" @click="load">{{ t('admin.devConfig.refresh') }}</el-button>
-        <el-button type="primary" :loading="savingAll" @click="saveAll">{{ t('admin.devConfig.saveAll') }}</el-button>
+        <el-button type="primary" v-if="adminMenuState.superAdmin" :loading="savingAll" @click="saveAll">{{ t('admin.devConfig.saveAll') }}</el-button>
       </div>
     </header>
 
@@ -17,10 +17,10 @@
     <section class="dev-config__block">
       <header>
         <h2>{{ t('admin.devConfig.priceTitle') }}</h2>
-        <el-button :loading="savingPrice" @click="savePrice">{{ t('admin.devConfig.saveSection') }}</el-button>
+        <el-button v-if="adminMenuState.superAdmin" :loading="savingPrice" @click="savePrice">{{ t('admin.devConfig.saveSection') }}</el-button>
       </header>
       <p>{{ t('admin.devConfig.priceHint') }}</p>
-      <el-radio-group v-model="mode">
+      <el-radio-group :disabled="!adminMenuState.superAdmin" v-model="mode">
         <el-radio value="ALL_SHOW">{{ t('admin.devConfig.modeShow') }}</el-radio>
         <el-radio value="ALL_HIDE">{{ t('admin.devConfig.modeHide') }}</el-radio>
         <el-radio value="DENYLIST">{{ t('admin.devConfig.modeDeny') }}</el-radio>
@@ -30,10 +30,11 @@
         <el-tag
           v-for="id in hideSpuIds"
           :key="id"
-          closable
+          :closable="adminMenuState.superAdmin"
           @close="hideSpuIds = hideSpuIds.filter((item) => item !== id)"
         >{{ id }}</el-tag>
         <el-input
+          :disabled="!adminMenuState.superAdmin"
           v-model="hideDraft"
           :placeholder="t('admin.devConfig.hidePlaceholder')"
           @keyup.enter="addHideSpu"
@@ -46,8 +47,8 @@
       <header>
         <h2>{{ t('admin.devConfig.workloadTitle') }}</h2>
         <div class="dev-config__actions">
-          <el-button @click="fillSample">{{ t('admin.devConfig.fillSample') }}</el-button>
-          <el-button :loading="savingWorkload" @click="saveWorkload">{{ t('admin.devConfig.saveSection') }}</el-button>
+          <el-button v-if="adminMenuState.superAdmin" @click="fillSample">{{ t('admin.devConfig.fillSample') }}</el-button>
+          <el-button v-if="adminMenuState.superAdmin" :loading="savingWorkload" @click="saveWorkload">{{ t('admin.devConfig.saveSection') }}</el-button>
         </div>
       </header>
       <el-tabs v-model="ruleTab">
@@ -59,59 +60,59 @@
         <div class="dev-config__card-head">
           <label>
             {{ ruleTab === 'services' ? t('admin.devConfig.spuId') : t('admin.devConfig.packageId') }}
-            <el-input-number v-model="card.id" :min="1" :precision="0" :step="1" :value-on-clear="null" controls-position="right" />
+            <el-input-number :disabled="!adminMenuState.superAdmin" v-model="card.id" :min="1" :precision="0" :step="1" :value-on-clear="null" controls-position="right" />
           </label>
           <label class="is-grow">
             {{ t('admin.devConfig.remark') }}
-            <el-input v-model="card.remark" />
+            <el-input :disabled="!adminMenuState.superAdmin" v-model="card.remark" />
           </label>
-          <el-button @click="copyCard(index)">{{ t('admin.devConfig.copy') }}</el-button>
-          <el-button type="danger" plain @click="activeRules.splice(index, 1)">{{ t('admin.devConfig.remove') }}</el-button>
+          <el-button v-if="adminMenuState.superAdmin" @click="copyCard(index)">{{ t('admin.devConfig.copy') }}</el-button>
+          <el-button v-if="adminMenuState.superAdmin" type="danger" plain @click="activeRules.splice(index, 1)">{{ t('admin.devConfig.remove') }}</el-button>
         </div>
         <el-table :data="card.addons" size="small" border>
           <el-table-column :label="t('admin.devConfig.attachValueId')" width="150">
             <template #default="{ row }">
-              <el-input-number v-model="row.attachValueId" :min="1" :precision="0" :step="1" :value-on-clear="null" controls-position="right" />
+              <el-input-number :disabled="!adminMenuState.superAdmin" v-model="row.attachValueId" :min="1" :precision="0" :step="1" :value-on-clear="null" controls-position="right" />
             </template>
           </el-table-column>
           <el-table-column :label="t('admin.devConfig.addonName')" min-width="180">
             <template #default="{ row }">
-              <el-input v-model="row.name" />
+              <el-input :disabled="!adminMenuState.superAdmin" v-model="row.name" />
             </template>
           </el-table-column>
           <el-table-column :label="t('admin.devConfig.addonType')" width="180">
             <template #default="{ row }">
-              <el-select v-model="row.type">
+              <el-select :disabled="!adminMenuState.superAdmin" v-model="row.type">
                 <el-option v-for="item in addonTypes" :key="item" :label="item" :value="item" />
               </el-select>
             </template>
           </el-table-column>
           <el-table-column :label="t('admin.devConfig.staffAdd')" width="140">
             <template #default="{ row }">
-              <el-input-number v-model="row.staffAddPerUnit" :min="0" :precision="2" :step="1" :value-on-clear="0" controls-position="right" />
+              <el-input-number :disabled="!adminMenuState.superAdmin" v-model="row.staffAddPerUnit" :min="0" :precision="2" :step="1" :value-on-clear="0" controls-position="right" />
             </template>
           </el-table-column>
           <el-table-column :label="t('admin.devConfig.hourAdd')" width="150">
             <template #default="{ row }">
-              <el-input-number v-model="row.hourAddPerUnit" :min="0" :precision="2" :step="0.5" :value-on-clear="0" controls-position="right" />
+              <el-input-number :disabled="!adminMenuState.superAdmin" v-model="row.hourAddPerUnit" :min="0" :precision="2" :step="0.5" :value-on-clear="0" controls-position="right" />
             </template>
           </el-table-column>
-          <el-table-column width="88">
+          <el-table-column v-if="adminMenuState.superAdmin" width="88">
             <template #default="{ $index }">
               <el-button link type="danger" @click="card.addons.splice($index, 1)">{{ t('admin.devConfig.remove') }}</el-button>
             </template>
           </el-table-column>
         </el-table>
-        <el-button link type="primary" @click="card.addons.push(blankAddon())">{{ t('admin.devConfig.addAddon') }}</el-button>
+        <el-button v-if="adminMenuState.superAdmin" link type="primary" @click="card.addons.push(blankAddon())">{{ t('admin.devConfig.addAddon') }}</el-button>
       </article>
-      <el-button type="primary" plain @click="addCard">
+      <el-button v-if="adminMenuState.superAdmin" type="primary" plain @click="addCard">
         {{ ruleTab === 'services' ? t('admin.devConfig.addService') : t('admin.devConfig.addPackage') }}
       </el-button>
       <el-collapse class="dev-config__json">
         <el-collapse-item :title="t('admin.devConfig.advanced')" name="json">
-          <el-input v-model="jsonText" type="textarea" :rows="12" />
+          <el-input :disabled="!adminMenuState.superAdmin" v-model="jsonText" type="textarea" :rows="12" />
           <el-button @click="jsonText = JSON.stringify(workloadJson(), null, 2)">{{ t('admin.devConfig.refresh') }}</el-button>
-          <el-button type="primary" plain @click="applyJson">{{ t('admin.devConfig.applyJson') }}</el-button>
+          <el-button v-if="adminMenuState.superAdmin" type="primary" plain @click="applyJson">{{ t('admin.devConfig.applyJson') }}</el-button>
         </el-collapse-item>
       </el-collapse>
     </section>
@@ -119,6 +120,7 @@
 </template>
 
 <script setup lang="ts">
+import { adminMenuState } from '@/modules/admin/utils/menuPermission';
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
@@ -408,6 +410,7 @@ const load = async () => {
   }
 };
 const saveAll = async () => {
+  if (!adminMenuState.superAdmin) return;
   const showOptionPrice = priceBody();
   const addonWorkload = showOptionPrice ? workloadBody() : null;
   if (!showOptionPrice || !addonWorkload || savingAll.value) return;
@@ -424,6 +427,7 @@ const saveAll = async () => {
   }
 };
 const savePrice = async () => {
+  if (!adminMenuState.superAdmin) return;
   const body = priceBody();
   if (!body || savingPrice.value) return;
   savingPrice.value = true;
@@ -438,6 +442,7 @@ const savePrice = async () => {
   }
 };
 const saveWorkload = async () => {
+  if (!adminMenuState.superAdmin) return;
   const body = workloadBody();
   if (!body || savingWorkload.value) return;
   savingWorkload.value = true;

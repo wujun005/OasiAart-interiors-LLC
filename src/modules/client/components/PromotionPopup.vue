@@ -59,9 +59,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
+import { computed, nextTick, ref, useId, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
+import { waitForHomeWelcome } from '@/modules/client/utils/festival-intro';
 import {
   loadWebsitePromotion,
   openPromotion,
@@ -150,7 +151,15 @@ watch([() => route.path, categoryKey], async ([path, category], _, onCleanup) =>
   if (!card || !popupAllowed(card)) return;
 
   const delay = Number(card.popupTrigger) === 2 ? Number(card.popupDelaySeconds ?? 3) : 0;
-  timer = setTimeout(() => {
+  timer = setTimeout(async () => {
+    if (path === '/') {
+      // The shell mounts before Vue Router resolves the lazy home component.
+      await router.isReady();
+      await nextTick();
+      if (!active) return;
+      await waitForHomeWelcome();
+    }
+    if (!active) return;
     if (mobile && document.querySelector('dialog[data-booking-options][open]')) return;
     failedImage.value = '';
     visible.value = true;

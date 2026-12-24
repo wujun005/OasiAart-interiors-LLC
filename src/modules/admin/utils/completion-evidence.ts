@@ -32,7 +32,8 @@ export function completionEvidencePayload(
   if (requiresVideo && !groups.some((group) => group.videoUrls.length > 0)) return null
   const files = groups.flatMap(({ photoUrls, videoUrls }) => [...photoUrls, ...videoUrls])
   if (files.length > maxFiles || new Set(files).size !== files.length) return null
-  return groups.map((group, index) => ({ ...group, area: areas[index] }))
+  // areas is mapped one-to-one from this same list and validated above.
+  return groups.map((group, index) => ({ ...group, area: areas[index]! }))
 }
 
 const evidenceUrls = (value: unknown): string[] => {

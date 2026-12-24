@@ -20,12 +20,12 @@
         <h1>{{ t('admin.home.hero.title') }}</h1>
         <p class="hero-panel__description">{{ t('admin.home.hero.desc') }}</p>
 
-        <div class="hero-panel__actions">
-          <button v-if="canViewOrders" class="hero-action hero-action--primary" type="button" @click="goTo('/admin/orders')">
+        <div v-if="canView(summaryPaths.orders) || canView(summaryPaths.services)" class="hero-panel__actions">
+          <button v-if="canView(summaryPaths.orders)" class="hero-action hero-action--primary" type="button" @click="goTo(summaryPaths.orders)">
             <span>{{ t('admin.home.hero.primaryAction') }}</span>
             <ArrowRight aria-hidden="true" />
           </button>
-          <button class="hero-action hero-action--secondary" type="button" @click="goTo('/admin/products')">
+          <button v-if="canView(summaryPaths.services)" class="hero-action hero-action--secondary" type="button" @click="goTo(summaryPaths.services)">
             <span>{{ t('admin.home.hero.secondaryAction') }}</span>
             <ArrowRight aria-hidden="true" />
           </button>
@@ -33,7 +33,7 @@
       </div>
 
       <button
-        v-if="pendingOnboarding.value != null && pendingOnboarding.value > 0"
+        v-if="canView(suppliersPath) && pendingOnboarding.value != null && pendingOnboarding.value > 0"
         class="review-alert"
         type="button"
         @click="openPendingSuppliers"
@@ -78,7 +78,7 @@
     </section>
 
     <div class="dashboard-grid dashboard-grid--primary">
-      <section class="dashboard-panel quick-panel">
+      <section v-if="quickEntries.length" class="dashboard-panel quick-panel">
         <header class="section-heading">
           <div>
             <span class="section-heading__line" aria-hidden="true" />
@@ -233,7 +233,13 @@ type SignalState = 'ready' | 'loading' | 'warning';
 const router = useRouter();
 const route = useRoute();
 const { t, locale } = useI18n({ useScope: 'global' });
-const canViewOrders = computed(() => resolveAllowedAdminPath('/admin/orders') === '/admin/orders');
+const canView = (path: string) => resolveAllowedAdminPath(path) === path;
+const summaryPaths = {
+  orders: '/admin/orders',
+  services: '/admin/products',
+  users: '/admin/users/platform',
+};
+const suppliersPath = '/admin/basic/suppliers';
 
 const summary = reactive<Record<SummaryKey, SummaryState>>({
   orders: { value: null, loading: true, failed: false },
@@ -289,12 +295,13 @@ const loadSummary = async () => {
       serviceTimeEnd: todayKey,
     }),
     services: () => getProductsPage({ pageNum: 1, pageSize: 1, shelfStatus: '1' }),
-    users: () => getUsersPage({ pageNum: 1, pageSize: 1 }),
+    users: () => getUsersPage({ pageNum: 1, pageSize: 1, accountKind: 'platform' }),
   };
 
-  pendingOnboarding.loading = true;
+  pendingOnboarding.loading = canView(suppliersPath);
+  pendingOnboarding.value = null;
   pendingOnboarding.failed = false;
-  void onboardingPage({ pageNum: 1, pageSize: 1, status: 1 }).then((payload) => {
+  if (pendingOnboarding.loading) void onboardingPage({ pageNum: 1, pageSize: 1, status: 1 }).then((payload) => {
     if (requestId !== summaryRequestId) return;
     const total = extractTotal(payload);
     pendingOnboarding.value = total == null ? 0 : total;
@@ -309,7 +316,7 @@ const loadSummary = async () => {
 
   await Promise.all((Object.keys(requests) as SummaryKey[]).map(async (key) => {
     try {
-      if (key === 'orders' && !canViewOrders.value) return;
+      if (!canView(summaryPaths[key])) return;
       const total = extractTotal(await requests[key]());
       if (total === null) throw new Error(`Missing total for ${key}`);
       if (requestId !== summaryRequestId) return;
@@ -332,11 +339,11 @@ watch(
 );
 
 const goTo = (path: string) => {
-  if (route.path !== path) void router.push(path);
+  if (route.path !== path && canView(path)) void router.push(path);
 };
 
 const openPendingSuppliers = () => {
-  void router.push({ path: '/admin/basic/suppliers', query: { onboardingStatus: '1' } });
+  if (canView(suppliersPath)) void router.push({ path: suppliersPath, query: { onboardingStatus: '1' } });
 };
 
 const formattedDate = computed(() => new Intl.DateTimeFormat(
@@ -374,19 +381,19 @@ const metrics = computed(() => [
     key: 'orders', tone: 'navy', icon: Tickets,
     label: t('admin.home.stats.orders.label'), hint: t('admin.home.stats.orders.hint'),
     displayValue: displayCount(summary.orders), loading: summary.orders.loading,
-    state: metricSignal(summary.orders), path: '/admin/orders',
+    state: metricSignal(summary.orders), path: summaryPaths.orders,
   },
   {
     key: 'services', tone: 'gold', icon: Goods,
     label: t('admin.home.stats.services.label'), hint: t('admin.home.stats.services.hint'),
     displayValue: displayCount(summary.services), loading: summary.services.loading,
-    state: metricSignal(summary.services), path: '/admin/products',
+    state: metricSignal(summary.services), path: summaryPaths.services,
   },
   {
     key: 'users', tone: 'blue', icon: UserFilled,
     label: t('admin.home.stats.users.label'), hint: t('admin.home.stats.users.hint'),
     displayValue: displayCount(summary.users), loading: summary.users.loading,
-    state: metricSignal(summary.users), path: '/admin/users/platform',
+    state: metricSignal(summary.users), path: summaryPaths.users,
   },
   {
     key: 'health', tone: 'green', icon: CircleCheck,
@@ -394,21 +401,21 @@ const metrics = computed(() => [
     displayValue: healthValue.value, loading: summaryLoading.value,
     state: healthSignal.value, path: '',
   },
-].filter(item => item.key !== 'orders' || canViewOrders.value));
+].filter(item => !item.path || canView(item.path)));
 
 const quickEntries = computed(() => [
   {
-    key: 'orders', path: '/admin/orders', icon: Document,
+    key: 'orders', path: summaryPaths.orders, icon: Document,
     title: t('admin.home.quickEntry.orders.title'),
     description: t('admin.home.quickEntry.orders.desc'), cta: t('admin.home.quickEntry.orders.cta'),
   },
   {
-    key: 'products', path: '/admin/products', icon: Goods,
+    key: 'products', path: summaryPaths.services, icon: Goods,
     title: t('admin.home.quickEntry.products.title'),
     description: t('admin.home.quickEntry.products.desc'), cta: t('admin.home.quickEntry.products.cta'),
   },
   {
-    key: 'users', path: '/admin/users/platform', icon: User,
+    key: 'users', path: summaryPaths.users, icon: User,
     title: t('admin.home.quickEntry.users.title'),
     description: t('admin.home.quickEntry.users.desc'), cta: t('admin.home.quickEntry.users.cta'),
   },
@@ -417,7 +424,7 @@ const quickEntries = computed(() => [
     title: t('admin.home.quickEntry.basic.title'),
     description: t('admin.home.quickEntry.basic.desc'), cta: t('admin.home.quickEntry.basic.cta'),
   },
-].filter(item => item.key !== 'orders' || canViewOrders.value));
+].filter(item => canView(item.path)));
 
 const focusItems = computed(() => [
   {
@@ -834,6 +841,7 @@ const systemItems = computed(() => [
 
 .dashboard-grid { display: grid; gap: 16px; margin-top: 16px; }
 .dashboard-grid--primary { grid-template-columns: minmax(0, 1.25fr) minmax(340px, 0.75fr); }
+.focus-panel:only-child { grid-column: 1 / -1; }
 .dashboard-grid--secondary { grid-template-columns: minmax(360px, 0.78fr) minmax(0, 1.22fr); }
 
 .dashboard-panel {

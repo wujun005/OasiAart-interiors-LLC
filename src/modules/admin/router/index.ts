@@ -1,5 +1,5 @@
-import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router';
-// import { useAuthStore } from '@/stores/auth';
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import { adminSectionPaths } from '@/modules/admin/utils/adminMenuGroups';
 import {
   ADMIN_NO_ACCESS_PATH,
   adminMenuState,
@@ -66,10 +66,14 @@ const routes: RouteRecordRaw[] = [
         name: 'admin-comments',
         component: () => import('@/modules/admin/pages/comment/index.vue'),
       },
-      {
-        path: 'marketing',
-        redirect: '/admin/marketing/coupons',
-      },
+      // Group links are resolved in beforeEach after loading exact page grants.
+      // Basic settings already has its own nested route below.
+      ...adminSectionPaths.filter((path) => path !== '/admin/basic').map((path) => ({
+        path,
+        component: () => import('@/modules/admin/pages/basic/Layout.vue'),
+      })),
+      { path: 'overview', redirect: '/admin' },
+      { path: 'suppliers', redirect: '/admin/basic/suppliers' },
       {
         path: 'marketing/coupons',
         name: 'admin-marketing-coupons',
@@ -122,7 +126,6 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'package',
         component: () => import('@/modules/admin/pages/basic/Layout.vue'),
-        redirect: '/admin/package/categories',
         children: [
           {
             path: 'categories',
@@ -158,13 +161,7 @@ const routes: RouteRecordRaw[] = [
       },
       {
         path: 'users',
-        redirect: () => {
-          if (adminMenuState.allowedPaths.includes('/admin/users/suppliers')
-            && !adminMenuState.allowedPaths.includes('/admin/users/platform')) {
-            return '/admin/users/suppliers';
-          }
-          return '/admin/users/platform';
-        },
+        component: () => import('@/modules/admin/pages/basic/Layout.vue'),
       },
       {
         path: 'users/platform',
@@ -196,7 +193,6 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'developer',
         component: () => import('@/modules/admin/pages/basic/Layout.vue'),
-        redirect: '/admin/developer/supplier-registration-whitelist',
         children: [
           {
             path: 'supplier-registration-whitelist',
@@ -281,10 +277,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/modules/admin/pages/basic/Layout.vue'),
         children: [
           {
-            path: '',
-            redirect: 'categories',
-          },
-          {
             path: 'categories',
             name: 'admin-basic-categories',
             component: () => import('@/modules/admin/pages/category/index.vue'),
@@ -364,8 +356,8 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const supplierLocation = /^\/admin\/supplier-management(?:\/|$)/i.test(to.path);
-  if (!to.path.startsWith('/admin') && !supplierLocation) return true;
-  if (to.path === '/admin/login') return true;
+  if (!/^\/admin(?:\/|$)/i.test(to.path)) return true;
+  if (to.name === 'login' || to.path === '/admin/login') return true;
 
   const ordersPath = '/admin/orders';
   const ordersH5Path = '/admin/orders/h5';
@@ -409,18 +401,6 @@ router.beforeEach(async (to) => {
     return true;
   }
 
-  if (
-    (to.path === '/admin/developer/dev-config'
-      || to.path === '/admin/supplier-coverage'
-      || to.path === '/admin/comments'
-      || to.name === 'admin-account-deletions'
-      || to.name === 'admin-supplier-account-deletions'
-      || to.path === '/admin/customers')
-    && !adminMenuState.superAdmin
-  ) {
-    return { path: getFirstAllowedAdminPath(), replace: true };
-  }
-
   const staffOrdersOnly = isSupplierStaffOrdersOnly();
   const supplierSection = supplierSectionFromPath(to.path);
   if (supplierSection) {
@@ -447,7 +427,9 @@ router.beforeEach(async (to) => {
   if (to.path === ordersH5Path && targetPath === ordersPath) return true;
   if (targetPath) {
     if (targetPath !== to.path) {
-      return { path: targetPath };
+      return targetPath === '/admin'
+        ? { path: targetPath }
+        : { path: targetPath, query: to.query, hash: to.hash, replace: true };
     }
     return true;
   }

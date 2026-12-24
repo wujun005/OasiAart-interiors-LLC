@@ -8,17 +8,17 @@ import {
 import { buttonAllowed } from '@/modules/admin/utils/admin-button-permission';
 import { getAdminAuthStorageValue } from '@/utils/auth-state';
 import { useAdminSessionStore } from '@/modules/admin/stores/session';
-import { ADMIN_NO_ACCESS_PATH, pickAdminEntryPath } from '@/modules/admin/utils/adminEntry';
+import { ADMIN_NO_ACCESS_PATH, PLATFORM_ROLE_CODES, pickAdminEntryPath } from '@/modules/admin/utils/adminEntry';
+import { adminGroupPaths, groupAdminMenus, type AdminMenuNode } from '@/modules/admin/utils/adminMenuGroups';
 
-export type AdminMenuPermissionItem = {
-  id: number | string;
-  name: string;
-  path: string;
-  icon?: string;
-  parentId: number | string;
-  sortOrder: number;
-  children: AdminMenuPermissionItem[];
-};
+export type AdminMenuPermissionItem = AdminMenuNode;
+
+// Augment Vue from a module so template checks retain Vue's own declarations.
+declare module 'vue' {
+  interface ComponentCustomProperties {
+    canAction: typeof canAction;
+  }
+}
 
 type RawMenuItem = {
   id?: number | string;
@@ -47,41 +47,21 @@ type AdminMenuPermissionState = {
   allowedPaths: string[];
   firstPath: string;
   superAdmin: boolean;
+  supplierStaffOnly: boolean;
+  grantedIds: Set<string>;
   buttonCodes: string[];
   buttonCatalog: string[];
 };
 
 const ROOT_PATH = '/admin';
 const LOGIN_PATH = '/admin/login';
-const USER_PLATFORM_PATH = '/admin/users/platform';
-const USER_SUPPLIER_PATH = '/admin/users/suppliers';
 const SUPPLIER_PATH = '/admin/supplier-management';
 const SUPPLIER_COVERAGE_PATH = `${SUPPLIER_PATH}/coverage-availability`;
-const FIXED_OVERVIEW_MENU_ID = 'fixed-overview';
-const FIXED_DEVELOPER_MENU_ID = 'fixed-developer-tools';
-const FIXED_WHITELIST_MENU_ID = 'fixed-supplier-registration-whitelist';
-const DEVELOPER_PATH = '/admin/developer';
-const WHITELIST_PATH = '/admin/developer/supplier-registration-whitelist';
-const DEV_CONFIG_PATH = '/admin/developer/dev-config';
-const FIXED_DEV_CONFIG_MENU_ID = 'fixed-dev-config';
-const PACKAGE_PATH = '/admin/package';
-const PACKAGE_CATEGORY_PATH = '/admin/package/categories';
-const PACKAGE_SERVICE_SUBCATEGORY_PATH = '/admin/package/service-subcategories';
-const PACKAGE_SPEC_TYPE_PATH = '/admin/package/spec-types';
-const PACKAGE_SPEC_PATH = '/admin/package/specs';
-const PACKAGE_SERVICE_PATH = '/admin/package/services';
 const PACKAGE_LIST_PATH = '/admin/package/packages';
-const FIXED_PACKAGE_MENU_ID = 'fixed-packages';
-const FIXED_PACKAGE_CATEGORY_MENU_ID = 'fixed-package-categories';
-const FIXED_PACKAGE_SERVICE_SUBCATEGORY_MENU_ID = 'fixed-package-service-subcategories';
-const FIXED_PACKAGE_SPEC_TYPE_MENU_ID = 'fixed-package-spec-types';
-const FIXED_PACKAGE_SPEC_MENU_ID = 'fixed-package-specs';
-const FIXED_PACKAGE_SERVICE_MENU_ID = 'fixed-package-services';
-const FIXED_PACKAGE_LIST_MENU_ID = 'fixed-package-list';
-const SUPPLIER_MENU_PATH = '/admin/basic/suppliers';
-const QUOTE_MENU_PATH = '/admin/basic/quotes';
-const FIXED_QUOTE_MENU_ID = 'fixed-supplier-quotes';
+const MENU_GROUPS = new Set([...adminGroupPaths, SUPPLIER_PATH]);
 const MENU_PATH_ALIASES: Record<string, string> = {
+  '/admin/overview': ROOT_PATH,
+  '/admin/packages': PACKAGE_LIST_PATH,
   '/admin/supplier': '/admin/supplier-management',
   '/admin/supplier/profile': '/admin/supplier-management/profile',
   '/admin/supplier/overview': '/admin/supplier-management/overview',
@@ -104,6 +84,8 @@ export const adminMenuState = reactive<AdminMenuPermissionState>({
   allowedPaths: [],
   firstPath: ROOT_PATH,
   superAdmin: false,
+  supplierStaffOnly: false,
+  grantedIds: new Set(),
   buttonCodes: [],
   buttonCatalog: [],
 });
@@ -116,7 +98,7 @@ const normalizePath = (rawPath?: unknown): string => {
   const trimmed = rawPath.trim();
   if (!trimmed || trimmed === '#') return '';
   if (/^https?:\/\//i.test(trimmed)) return '';
-  const withoutQuery = trimmed.split('?')[0].split('#')[0].trim();
+  const withoutQuery = trimmed.split(/[?#]/, 1)[0]?.trim();
   if (!withoutQuery) return '';
 
   let path = withoutQuery;
@@ -227,7 +209,7 @@ const findFirstPath = (list: AdminMenuPermissionItem[]): string => {
   for (const item of list) {
     const childPath = findFirstPath(item.children);
     if (childPath) return childPath;
-    if (item.path && item.path !== LOGIN_PATH) return item.path;
+    if (!item.disabled && !item.children.length && item.path && item.path !== LOGIN_PATH) return item.path;
   }
   return '';
 };
@@ -242,7 +224,7 @@ const pruneMenus = (
     }))
     .filter((item) => {
       if (item.children.length > 0) return true;
-      return !!item.path && item.path.startsWith(ROOT_PATH) && item.path !== LOGIN_PATH;
+      return !!item.path && item.path.startsWith(ROOT_PATH) && item.path !== LOGIN_PATH && !MENU_GROUPS.has(item.path);
     });
 
 const unwrap = (payload: any) => (
@@ -266,30 +248,8 @@ const currentUserRoleCodes = async () => {
     .filter(Boolean);
 };
 
-const hasOverviewLeaf = (nodes: AdminMenuPermissionItem[]): boolean =>
-  nodes.some((node) => (
-    (node.path === ROOT_PATH && node.children.length === 0) || hasOverviewLeaf(node.children)
-  ));
-
 const hasMenuPath = (nodes: AdminMenuPermissionItem[], path: string): boolean =>
   nodes.some((node) => node.path === path || hasMenuPath(node.children, path));
-
-const releaseOverviewPathFromGroups = (nodes: AdminMenuPermissionItem[]) => {
-  nodes.forEach((node) => {
-    if (node.path === ROOT_PATH && node.children.length > 0) {
-      node.path = '';
-    }
-    releaseOverviewPathFromGroups(node.children);
-  });
-};
-
-const collectPaths = (nodes: AdminMenuPermissionItem[], target: string[] = []) => {
-  nodes.forEach((node) => {
-    if (node.path) target.push(node.path);
-    if (node.children.length) collectPaths(node.children, target);
-  });
-  return target;
-};
 
 const findMenuByPath = (
   nodes: AdminMenuPermissionItem[],
@@ -342,310 +302,54 @@ const orderSupplierPortalMenus = (roots: AdminMenuPermissionItem[]) => {
   });
 };
 
-const pinPackageMenu = (roots: AdminMenuPermissionItem[]) => {
-  const paths = collectPaths(roots);
-  if (!paths.length) return;
-  const supplierOnly = paths.every((path) => path.startsWith('/admin/supplier-management'));
-  if (supplierOnly) return;
-  let parent = findMenuByPath(roots, PACKAGE_PATH);
-  if (!parent) {
-    parent = {
-      id: FIXED_PACKAGE_MENU_ID,
-      name: '套餐管理',
-      path: PACKAGE_PATH,
-      icon: 'present',
-      parentId: 0,
-      sortOrder: 0,
-      children: [],
-    };
-    const productIndex = roots.findIndex((node) => node.path === '/admin/products');
-    if (productIndex >= 0) roots.splice(productIndex + 1, 0, parent);
-    else roots.push(parent);
-  }
-
+// Preserve legacy super-admin shortcuts without replacing server IDs or
+// manufacturing any authorizations for other roles. The shared grouping pass
+// handles their placement just like it handles an explicitly granted page.
+const addLegacySuperAdminPages = (roots: AdminMenuPermissionItem[]) => {
   const defaults = [
-    { id: FIXED_PACKAGE_CATEGORY_MENU_ID, name: '套餐分类', path: PACKAGE_CATEGORY_PATH, icon: 'collection' },
-    { id: FIXED_PACKAGE_SERVICE_SUBCATEGORY_MENU_ID, name: '套餐服务子类', path: PACKAGE_SERVICE_SUBCATEGORY_PATH, icon: 'folder-opened' },
-    { id: FIXED_PACKAGE_SPEC_TYPE_MENU_ID, name: '套餐计价方式类型', path: PACKAGE_SPEC_TYPE_PATH, icon: 'ticket' },
-    { id: FIXED_PACKAGE_SPEC_MENU_ID, name: '套餐计价方式', path: PACKAGE_SPEC_PATH, icon: 'tickets' },
-    { id: FIXED_PACKAGE_SERVICE_MENU_ID, name: '套餐服务管理', path: PACKAGE_SERVICE_PATH, icon: 'goods' },
-    { id: FIXED_PACKAGE_LIST_MENU_ID, name: '套餐列表', path: PACKAGE_LIST_PATH, icon: 'tickets' },
-  ];
-  const existing = new Map(defaults.map((item) => [item.path, findMenuByPath(roots, item.path)]));
-  const childPaths = new Set(defaults.map((item) => item.path));
-  // Reuse server menu IDs even when an older menu response puts pages at the root.
-  // Remove duplicate destinations before attaching them to the package group.
-  const detachPackageChildren = (nodes: AdminMenuPermissionItem[]) => {
-    for (let index = nodes.length - 1; index >= 0; index -= 1) {
-      const node = nodes[index]!;
-      detachPackageChildren(node.children);
-      if (childPaths.has(node.path)) nodes.splice(index, 1);
+    ['overview', ROOT_PATH, '工作台', 'house'],
+    ['supplier-registration-whitelist', '/admin/developer/supplier-registration-whitelist', '供应商注册白名单', 'setting'],
+    ['dev-config', '/admin/developer/dev-config', '研发配置', 'setting'],
+    ['package-categories', '/admin/package/categories', '套餐分类', 'collection'],
+    ['package-service-subcategories', '/admin/package/service-subcategories', '套餐服务子类', 'folder-opened'],
+    ['package-spec-types', '/admin/package/spec-types', '套餐计价方式类型', 'ticket'],
+    ['package-specs', '/admin/package/specs', '套餐计价方式', 'tickets'],
+    ['package-services', '/admin/package/services', '套餐服务管理', 'goods'],
+    ['package-list', PACKAGE_LIST_PATH, '套餐列表', 'tickets'],
+    ['supplier-coverage', '/admin/supplier-coverage', '数据大盘', 'data-analysis'],
+    ['comments', '/admin/comments', '评论管理', 'chat-dot-round'],
+    ['marketing-coupons', '/admin/marketing/coupons', '优惠券', 'ticket'],
+    ['marketing-campaigns', '/admin/marketing/campaigns', '限时活动', 'clock'],
+    ['marketing-banners', '/admin/marketing/banners', '横幅广告和弹出窗口', 'picture'],
+    ['customers', '/admin/customers', '客户档案', 'user'],
+  ] as const;
+  const add = (id: string, path: string, name: string, icon: string) => {
+    if (!hasMenuPath(roots, path)) {
+      roots.push({ id: 'fixed-' + id, path, name, icon, parentId: 0, sortOrder: 0, children: [] });
     }
   };
-  detachPackageChildren(roots);
-  const packageParent = parent;
-  defaults.forEach((item, index) => {
-    const child = existing.get(item.path) || { ...item, children: [] };
-    packageParent.children.push({
-      ...child,
-      parentId: packageParent.id,
-      sortOrder: index + 1,
-    });
-  });
-  sortMenus(parent.children);
-};
-
-const COVERAGE_PATH = '/admin/supplier-coverage';
-const COMMENT_PATH = '/admin/comments';
-const MARKETING_PATH = '/admin/marketing';
-const COUPON_PATH = '/admin/marketing/coupons';
-const CAMPAIGN_PATH = '/admin/marketing/campaigns';
-const BANNER_PATH = '/admin/marketing/banners';
-const CUSTOMER_PATH = '/admin/customers';
-
-const pinCoverageMenu = (roots: AdminMenuPermissionItem[]) => {
-  const paths = collectPaths(roots);
-  if (!paths.length) return;
-  if (paths.every((path) => path.startsWith('/admin/supplier-management'))) {
-    removeMenuByPath(roots, COVERAGE_PATH);
-    return;
-  }
-  removeMenuByPath(roots, COVERAGE_PATH);
-  const item: AdminMenuPermissionItem = {
-    id: 'fixed-supplier-coverage',
-    name: '数据大盘',
-    path: COVERAGE_PATH,
-    icon: 'data-analysis',
-    parentId: 0,
-    sortOrder: -0.5,
-    children: [],
-  };
-  const overviewIndex = roots.findIndex(
-    (node) => node.path === ROOT_PATH && node.children.length === 0,
-  );
-  if (overviewIndex >= 0) roots.splice(overviewIndex + 1, 0, item);
-  else roots.unshift(item);
-};
-
-const removeMenuByPath = (nodes: AdminMenuPermissionItem[], path: string) => {
-  for (let index = nodes.length - 1; index >= 0; index -= 1) {
-    const node = nodes[index]!;
-    removeMenuByPath(node.children, path);
-    if (node.path === path) nodes.splice(index, 1);
+  for (const [id, path, name, icon] of defaults) add(id, path, name, icon);
+  if (hasMenuPath(roots, '/admin/basic/suppliers')) {
+    add('supplier-quotes', '/admin/basic/quotes', '报价管理', 'price-tag');
   }
 };
 
-const pinCommentMenu = (roots: AdminMenuPermissionItem[]) => {
-  const paths = collectPaths(roots);
-  if (!paths.length) return;
-  if (paths.every((path) => path.startsWith('/admin/supplier-management'))) {
-    removeMenuByPath(roots, COMMENT_PATH);
-    return;
-  }
-  removeMenuByPath(roots, COMMENT_PATH);
-  const product = findMenuByPath(roots, '/admin/products');
-  const item: AdminMenuPermissionItem = {
-    id: 'fixed-comments',
-    name: '评论管理',
-    path: COMMENT_PATH,
-    icon: 'chat-dot-round',
-    parentId: product?.parentId ?? 0,
-    sortOrder: Number(product?.sortOrder ?? 0) + 0.5,
-    children: [],
-  };
-  const insertAfterProduct = (nodes: AdminMenuPermissionItem[], parentId: number | string = 0): boolean => {
-    const index = nodes.findIndex((node) => node.path === '/admin/products');
-    if (index >= 0) {
-      item.parentId = parentId || nodes[index]!.parentId;
-      nodes.splice(index + 1, 0, item);
-      return true;
-    }
-    return nodes.some((node) => insertAfterProduct(node.children, node.id));
-  };
-  if (insertAfterProduct(roots)) return;
-  const overviewIndex = roots.findIndex((node) => node.path === ROOT_PATH && node.children.length === 0);
-  if (overviewIndex >= 0) roots.splice(overviewIndex + 1, 0, item);
-  else roots.unshift(item);
-};
-
-const pinMarketingMenu = (roots: AdminMenuPermissionItem[]) => {
-  const paths = collectPaths(roots);
-  if (!paths.length) return;
-  if (paths.every((path) => path.startsWith('/admin/supplier-management'))) {
-    removeMenuByPath(roots, COUPON_PATH);
-    removeMenuByPath(roots, CAMPAIGN_PATH);
-    removeMenuByPath(roots, BANNER_PATH);
-    removeMenuByPath(roots, MARKETING_PATH);
-    return;
-  }
-  const couponItem = (parentId: number | string): AdminMenuPermissionItem => ({
-    id: 'fixed-marketing-coupons',
-    name: '优惠券',
-    path: COUPON_PATH,
-    icon: 'ticket',
-    parentId,
-    sortOrder: 1,
-    children: [],
-  });
-  const campaignItem = (parentId: number | string): AdminMenuPermissionItem => ({
-    id: 'fixed-marketing-campaigns',
-    name: '限时活动',
-    path: CAMPAIGN_PATH,
-    icon: 'clock',
-    parentId,
-    sortOrder: 2,
-    children: [],
-  });
-  const bannerItem = (parentId: number | string): AdminMenuPermissionItem => ({
-    id: 'fixed-marketing-banners',
-    name: '横幅广告和弹出窗口',
-    path: BANNER_PATH,
-    icon: 'picture',
-    parentId,
-    sortOrder: 3,
-    children: [],
-  });
-  const parent = findMenuByPath(roots, MARKETING_PATH);
-  if (parent) {
-    if (!hasMenuPath(roots, COUPON_PATH)) parent.children.push(couponItem(parent.id));
-    if (!hasMenuPath(roots, CAMPAIGN_PATH)) parent.children.push(campaignItem(parent.id));
-    if (!hasMenuPath(roots, BANNER_PATH)) parent.children.push(bannerItem(parent.id));
-    sortMenus(parent.children);
-    return;
-  }
-  const product = findMenuByPath(roots, '/admin/products');
-  roots.push({
-    id: 'fixed-marketing',
-    name: '营销中心',
-    path: MARKETING_PATH,
-    icon: 'ticket',
-    parentId: 0,
-    sortOrder: Number(product?.sortOrder ?? 0) + 2,
-    children: [couponItem('fixed-marketing'), campaignItem('fixed-marketing'), bannerItem('fixed-marketing')],
-  });
-};
-
-const pinCustomerMenu = (roots: AdminMenuPermissionItem[]) => {
-  const paths = collectPaths(roots);
-  if (!paths.length) return;
-  if (paths.every((path) => path.startsWith('/admin/supplier-management'))) {
-    removeMenuByPath(roots, CUSTOMER_PATH);
-    return;
-  }
-  removeMenuByPath(roots, CUSTOMER_PATH);
-  const users = findMenuByPath(roots, '/admin/users')
-    || findMenuByPath(roots, USER_PLATFORM_PATH)
-    || findMenuByPath(roots, USER_SUPPLIER_PATH);
-  const item: AdminMenuPermissionItem = {
-    id: 'fixed-customers',
-    name: '客户管理',
-    path: CUSTOMER_PATH,
-    icon: 'user',
-    parentId: users?.parentId ?? 0,
-    sortOrder: Number(users?.sortOrder ?? 0) + 0.5,
-    children: [],
-  };
-  const insertAfterUsers = (nodes: AdminMenuPermissionItem[], parentId: number | string = 0): boolean => {
-    const index = nodes.findIndex((node) =>
-      node.path === '/admin/users'
-      || node.path === USER_PLATFORM_PATH
-      || node.path === USER_SUPPLIER_PATH);
-    if (index >= 0) {
-      item.parentId = parentId || nodes[index]!.parentId;
-      nodes.splice(index + 1, 0, item);
-      return true;
-    }
-    return nodes.some((node) => insertAfterUsers(node.children, node.id));
-  };
-  if (insertAfterUsers(roots)) return;
-  const overviewIndex = roots.findIndex((node) => node.path === ROOT_PATH && node.children.length === 0);
-  if (overviewIndex >= 0) roots.splice(overviewIndex + 1, 0, item);
-  else roots.unshift(item);
-};
-
-const pinSupplierQuoteMenu = (roots: AdminMenuPermissionItem[]) => {
-  if (!hasMenuPath(roots, SUPPLIER_MENU_PATH) || hasMenuPath(roots, QUOTE_MENU_PATH)) return;
-  const supplier = findMenuByPath(roots, SUPPLIER_MENU_PATH);
-  if (!supplier) return;
-  const item: AdminMenuPermissionItem = {
-    id: FIXED_QUOTE_MENU_ID,
-    name: '报价管理',
-    path: QUOTE_MENU_PATH,
-    icon: 'price-tag',
-    parentId: supplier.parentId,
-    sortOrder: Number(supplier.sortOrder || 0) + 1,
-    children: [],
-  };
-  const insertAfter = (nodes: AdminMenuPermissionItem[]): boolean => {
-    const index = nodes.findIndex((node) => node.path === SUPPLIER_MENU_PATH);
-    if (index >= 0) {
-      nodes.splice(index + 1, 0, item);
-      return true;
-    }
-    return nodes.some((node) => insertAfter(node.children));
-  };
-  insertAfter(roots);
-};
-
-const pinSuperAdminOverview = (roots: AdminMenuPermissionItem[]) => {
-  releaseOverviewPathFromGroups(roots);
-  if (!hasOverviewLeaf(roots)) {
-    roots.push({
-      id: FIXED_OVERVIEW_MENU_ID,
-      name: '概览',
-      path: ROOT_PATH,
-      icon: 'house',
-      parentId: 0,
-      sortOrder: -1,
-      children: [],
-    });
-  }
-  let developer = findMenuByPath(roots, DEVELOPER_PATH);
-  if (!developer) {
-    developer = {
-      id: FIXED_DEVELOPER_MENU_ID,
-      name: '开发工具',
-      path: DEVELOPER_PATH,
-      icon: 'setting',
-      parentId: 0,
-      sortOrder: 90,
-      children: [],
-    };
-    roots.push(developer);
-  }
-  developer.children = developer.children || [];
-  if (!hasMenuPath(roots, WHITELIST_PATH)) {
-    developer.children.push({
-      id: FIXED_WHITELIST_MENU_ID,
-      name: '供应商注册白名单',
-      path: WHITELIST_PATH,
-      icon: 'setting',
-      parentId: developer.id,
-      sortOrder: 1,
-      children: [],
-    });
-  }
-  if (!hasMenuPath(roots, DEV_CONFIG_PATH)) {
-    developer.children.push({
-      id: FIXED_DEV_CONFIG_MENU_ID,
-      name: '研发配置',
-      path: DEV_CONFIG_PATH,
-      icon: 'setting',
-      parentId: developer.id,
-      sortOrder: 2,
-      children: [],
-    });
-  }
-};
-
-const hydrateMenuState = (list: RawMenuItem[], pinOverview = false, pinStaff = false, supplierOnly = false) => {
+const hydrateMenuState = (list: RawMenuItem[], roleCodes: string[] = []) => {
+  const superAdmin = roleCodes.includes('SUPER_ADMIN');
+  const platform = superAdmin || roleCodes.some((code) => PLATFORM_ROLE_CODES.has(code));
+  const supplier = roleCodes.includes('SUPPLIER');
+  adminMenuState.supplierStaffOnly = !platform && !supplier && roleCodes.includes('SUPPLIER_STAFF');
+  adminMenuState.grantedIds = new Set(flattenRawMenus(list).map((item) => String(item.id)));
   adminMenuState.buttonCodes = Array.from(new Set(collectButtonPaths(list)));
   const rawFlatItems = flattenRawMenus(withoutButtonMenus(list));
   const nodeMap = new Map<string, AdminMenuPermissionItem>();
 
   rawFlatItems.forEach((item) => {
     const key = String(item.id);
-    const normalizedPath = normalizePath(item.path);
+    let normalizedPath = normalizePath(item.path);
+    // /admin is the historical container even when the last child was
+    // revoked or the catalog is unavailable. Only /admin/overview is a grant.
+    if (normalizedPath === ROOT_PATH && item.path?.trim() !== '/admin/overview') normalizedPath = '';
     const normalizedParentId =
       item.parentId === undefined || item.parentId === null ? 0 : item.parentId;
     const existing = nodeMap.get(key);
@@ -702,37 +406,33 @@ const hydrateMenuState = (list: RawMenuItem[], pinOverview = false, pinStaff = f
     }
   });
 
-  if (supplierOnly) {
-    // A stale platform menu is not a grant to call the platform order endpoints.
-    removeMenuByPath(roots, '/admin/orders');
-    removeMenuByPath(roots, '/admin/orders/h5');
+  if (!platform) {
+    // Supplier and staff credentials must not inherit stale platform grants.
+    const keepPortal = (nodes: AdminMenuPermissionItem[]) => {
+      for (let index = nodes.length - 1; index >= 0; index--) {
+        const node = nodes[index]!;
+        keepPortal(node.children);
+        if (node.path === SUPPLIER_PATH || node.path.startsWith(SUPPLIER_PATH + '/')) continue;
+        if (node.children.length) node.path = '';
+        else nodes.splice(index, 1);
+      }
+    };
+    keepPortal(roots);
   }
-  if (pinOverview) {
-    pinSuperAdminOverview(roots);
+  if (superAdmin) addLegacySuperAdminPages(roots);
+  if (supplier) {
+    if (superAdmin) pinSupplierStaffMenu(roots);
+    orderSupplierPortalMenus(roots);
   }
-  const prunedRoots = pruneMenus(roots);
-  sortMenus(prunedRoots);
-  pinPackageMenu(prunedRoots);
-  pinSupplierQuoteMenu(prunedRoots);
-  if (pinStaff) {
-    pinSupplierStaffMenu(prunedRoots);
-    orderSupplierPortalMenus(prunedRoots);
-    sortMenus(prunedRoots);
-  }
-  if (pinOverview) {
-    pinCoverageMenu(prunedRoots);
-    pinCommentMenu(prunedRoots);
-    pinMarketingMenu(prunedRoots);
-    pinCustomerMenu(prunedRoots);
-  } else {
-    removeMenuByPath(prunedRoots, COVERAGE_PATH);
-    removeMenuByPath(prunedRoots, COMMENT_PATH);
-    removeMenuByPath(prunedRoots, CUSTOMER_PATH);
-  }
-  const flat = flattenMenus(prunedRoots, []);
+  sortMenus(roots);
+  const menus = platform
+    ? groupAdminMenus(pruneMenus(roots), { showUnavailable: superAdmin })
+    : pruneMenus(roots);
+  const flat = flattenMenus(menus);
   const allowedPaths = Array.from(
     new Set(
       flat
+        .filter((item) => !item.disabled && !item.children.length && !MENU_GROUPS.has(item.path))
         .map((item) => item.path)
         .filter(
           (path) =>
@@ -741,10 +441,10 @@ const hydrateMenuState = (list: RawMenuItem[], pinOverview = false, pinStaff = f
     ),
   );
 
-  adminMenuState.menus = prunedRoots;
+  adminMenuState.menus = menus;
   adminMenuState.flatMenus = flat;
   adminMenuState.allowedPaths = allowedPaths;
-  adminMenuState.firstPath = findFirstPath(prunedRoots) || ROOT_PATH;
+  adminMenuState.firstPath = findFirstPath(menus) || ROOT_PATH;
 };
 
 export const resetAdminMenuPermissions = () => {
@@ -757,6 +457,8 @@ export const resetAdminMenuPermissions = () => {
   adminMenuState.allowedPaths = [];
   adminMenuState.firstPath = ROOT_PATH;
   adminMenuState.superAdmin = false;
+  adminMenuState.supplierStaffOnly = false;
+  adminMenuState.grantedIds = new Set();
   adminMenuState.buttonCodes = [];
   adminMenuState.buttonCatalog = [];
 };
@@ -806,7 +508,8 @@ export const loadAdminMenuPermissions = async (force = false) => {
     let catalog: string[] = [];
     if (typeof getAll === 'function') {
       try {
-        catalog = collectButtonPaths(parseMenuList(await getAll()));
+        const all = parseMenuList(await getAll());
+        catalog = collectButtonPaths(all);
       } catch (error) {
         console.error('Failed to load the button permission catalog:', error);
         catalog = [];
@@ -815,12 +518,7 @@ export const loadAdminMenuPermissions = async (force = false) => {
     if (version !== loadVersion) return;
     adminMenuState.superAdmin = superAdmin;
     adminMenuState.buttonCatalog = Array.from(new Set(catalog));
-    hydrateMenuState(
-      parseMenuList(res),
-      superAdmin,
-      roleCodes.includes('SUPPLIER'),
-      roleCodes.length > 0 && roleCodes.every((code) => code === 'SUPPLIER' || code === 'SUPPLIER_STAFF'),
-    );
+    hydrateMenuState(parseMenuList(res), roleCodes);
     adminMenuState.lastToken = token;
     adminMenuState.loaded = true;
   })()
@@ -833,6 +531,8 @@ export const loadAdminMenuPermissions = async (force = false) => {
       adminMenuState.allowedPaths = [];
       adminMenuState.firstPath = ROOT_PATH;
       adminMenuState.superAdmin = false;
+      adminMenuState.supplierStaffOnly = false;
+      adminMenuState.grantedIds = new Set();
       adminMenuState.buttonCodes = [];
       adminMenuState.buttonCatalog = [];
       throw error;
@@ -845,15 +545,6 @@ export const loadAdminMenuPermissions = async (force = false) => {
   await pendingLoad;
   return adminMenuState;
 };
-
-const SUPPLIER_OWNER_PATHS = [
-  `${SUPPLIER_PATH}/overview`,
-  `${SUPPLIER_PATH}/profile`,
-  `${SUPPLIER_PATH}/pricing`,
-  `${SUPPLIER_PATH}/package-pricing`,
-  `${SUPPLIER_PATH}/staff`,
-  SUPPLIER_COVERAGE_PATH,
-];
 
 export { ADMIN_NO_ACCESS_PATH };
 
@@ -870,18 +561,9 @@ export const canAction = (code: string) => {
 export const getFirstAllowedAdminPath = () =>
   pickAdminEntryPath(adminMenuState.allowedPaths, adminMenuState.firstPath);
 
-/** 纯员工子账号只有工作台父菜单和订单，没有资料、报价、区域或平台菜单。 */
-export const isSupplierStaffOrdersOnly = () => {
-  const allowed = adminMenuState.allowedPaths;
-  const inSupplier = allowed.some(
-    (path) => path === SUPPLIER_PATH || path.startsWith(`${SUPPLIER_PATH}/`),
-  );
-  if (!inSupplier) return false;
-  if (SUPPLIER_OWNER_PATHS.some((path) => allowed.includes(path))) return false;
-  return allowed.every(
-    (path) => path === ROOT_PATH || path === SUPPLIER_PATH || path.startsWith(`${SUPPLIER_PATH}/`),
-  );
-};
+/** 只分配订单菜单的主账号不能因此取得员工工作台的其他入口。 */
+export const isSupplierStaffOrdersOnly = () =>
+  adminMenuState.supplierStaffOnly && adminMenuState.allowedPaths.includes(`${SUPPLIER_PATH}/orders`);
 
 export const resolveAllowedAdminPath = (path: string) => {
   const normalized = normalizePath(path);
@@ -889,37 +571,26 @@ export const resolveAllowedAdminPath = (path: string) => {
   if (normalized === LOGIN_PATH) return LOGIN_PATH;
   if (!normalized.startsWith(ROOT_PATH)) return normalized;
   if (normalized === ADMIN_NO_ACCESS_PATH) return ADMIN_NO_ACCESS_PATH;
-  if (normalized === '/admin/review-notices' || normalized === QUOTE_MENU_PATH) {
-    return adminMenuState.allowedPaths.includes(SUPPLIER_MENU_PATH) || adminMenuState.allowedPaths.includes(normalized)
-      ? normalized
-      : '';
+  if (adminMenuState.allowedPaths.includes(normalized)) return normalized;
+  if (adminMenuState.superAdmin && (normalized === '/admin/review-notices' ||
+      normalized === '/admin/account-deletions/suppliers')) return normalized;
+
+  // A section can include pages with unrelated legacy URLs. Never infer
+  // access from a URL prefix or turn a directory into a wildcard grant.
+  if (normalized === ROOT_PATH) return adminMenuState.allowedPaths[0] || '';
+  if (MENU_GROUPS.has(normalized)) {
+    const group = findMenuByPath(adminMenuState.menus, normalized);
+    const target = group && findFirstPath(group.children);
+    if (target && adminMenuState.allowedPaths.includes(target)) return target;
+    // Older bookmarks used /admin/users for both account types.
+    if (normalized === '/admin/users' && adminMenuState.allowedPaths.includes('/admin/users/suppliers')) {
+      return '/admin/users/suppliers';
+    }
   }
-
-  if (adminMenuState.allowedPaths.includes(normalized)) {
-    return normalized;
-  }
-  if (normalized === USER_PLATFORM_PATH || normalized === USER_SUPPLIER_PATH) {
-    return '';
-  }
-
-  const childPath = adminMenuState.allowedPaths.find((allowedPath) =>
-    allowedPath.startsWith(`${normalized}/`),
-  );
-  if (childPath) return childPath;
-
-  const parentMatched = adminMenuState.allowedPaths.find(
-    (allowedPath) =>
-      allowedPath !== ROOT_PATH &&
-      (normalized === allowedPath || normalized.startsWith(`${allowedPath}/`)),
-  );
-  // Stay on the requested child. Sending it back to a parent that redirects
-  // here again aborts the navigation and leaves the user on the login page.
-  if (parentMatched && normalized.startsWith(`${parentMatched}/`)) return normalized;
-  if (parentMatched) return parentMatched;
-
-  const overview = adminMenuState.allowedPaths.find((allowedPath) => allowedPath === ROOT_PATH);
-  return overview && normalized.startsWith(`${ROOT_PATH}/`) ? overview : '';
+  return '';
 };
 
-export const hasAdminMenuAccess = (path: string) =>
-  !!resolveAllowedAdminPath(path);
+export const hasAdminMenuAccess = (path: string) => {
+  const normalized = normalizePath(path);
+  return !!normalized && resolveAllowedAdminPath(normalized) === normalized;
+};
